@@ -105,7 +105,7 @@ if __name__ == "__main__":
     )
     parser.add_argument(
             "--dt",
-            type=int,
+            type=float,
             default=0.2,
             help="Length of one time step"
     )
