@@ -72,4 +72,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     # run data generator
-    generate(n_samples=args.n_samples, fileSubStr=args.fileSubStr)
+    generate(**vars(args))
