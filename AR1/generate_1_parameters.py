@@ -5,7 +5,7 @@ import numpy as np
 
 # set prior parameters
 prior_mean = np.array([
-    0.8,
+    0.7,
     0.07
 ])
 prior_stddev = np.array([

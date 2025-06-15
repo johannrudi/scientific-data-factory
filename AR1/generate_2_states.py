@@ -94,7 +94,7 @@ if __name__ == "__main__":
     parser.add_argument(
             "--n_vars",
             type=int,
-            default=1,
+            default=2,
             help="Number of state variables"
     )
     parser.add_argument(
