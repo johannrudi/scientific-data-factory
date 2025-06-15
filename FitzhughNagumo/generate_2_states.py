@@ -6,9 +6,9 @@ from tqdm import tqdm
 
 
 # set time parameters
-time_begin   =   0.0  # [ms]
-time_end     = 400.0  # [ms]
-dt           =   0.2  # [ms]
+time_begin =   0.0  # [ms]
+time_end   = 400.0  # [ms]
+dt         =   0.2  # [ms]
 
 # set model parameters
 parameter = np.array([
@@ -48,7 +48,7 @@ def generate(n_samples=1000, fileSubStr='Ntrain', dtype=np.float32):
     # create FHN model
     fhn = FitzhughNagumo(parameter, activation, stimulus)
 
-    print(f"{dt=}, {Nt=}, {time_begin=}, {timesteps.shape=}")
+    print(f"{Nt=}, {dt=}, {time_begin=}, {time_end=}, {timesteps.shape=}")
 
     # generate states
     state = np.empty((n_samples, 2, Nt), dtype=dtype)
