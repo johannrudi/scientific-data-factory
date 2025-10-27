@@ -32,12 +32,25 @@ class FitzhughNagumo:
 #
 
     def ode_eq(self, t, state_t):
-        ''' Computes right-hand side of the ODE.
-            d/dt x = gamma * (x - x^3/3 + y + zeta)
-            d/dt y = -1/gamma * (x - alpha + beta*y)
-        where the conditions for stability of a singular point are
-            1 - 2/3*beta < alpha < 1,
-            0 < beta < 1,
+        ''' Computes right-hand side of the FitzHugh-Nagumo equations.
+        
+        The system models neuron dynamics with voltage x and recovery variable y:
+            dx/dt = gamma * (x - x^3/3 + y + zeta)
+            dy/dt = -1/gamma * (x - alpha + beta*y)
+        
+        Parameters:
+            t: current time
+            state_t: [x, y] current state vector
+            
+        Model parameters (self.parameter = [alpha, beta, gamma]):
+            alpha: excitation threshold
+            beta: recovery rate
+            gamma: time scale separation
+            zeta: external stimulus (self.stimulus)
+            
+        Stability constraints for equilibrium point:
+            1 - 2*beta/3 < alpha < 1
+            0 < beta < 1
             beta < gamma^2
         '''
         assert not np.isnan(state_t).any()
