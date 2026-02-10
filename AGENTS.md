@@ -1,14 +1,22 @@
-# WARP.md
+# AGENTS.md
 
-This file provides guidance to WARP (warp.dev) when working with code in this repository.
+This file provides guidance to AI agents when working with code in this repository.
 
 ## Overview
-
-This repository generates synthetic data for various dynamical systems and stochastic processes. The primary purpose is to create training and test datasets for inverse problems and machine learning applications with:
-- **FitzhughNagumo**: neuron spiking models (2D ODE system)
-- **AR1**: autoregressive time series models
-- **Lorenz**: chaotic dynamical systems (currently empty)
+This repository generates synthetic data for dynamical systems and stochastic processes. The main use case is producing training and test datasets for inverse problems and machine learning.
+Supported models and utilities:
+- **FitzhughNagumo**: neuron spiking model (2D ODE system)
+- **AR1**: autoregressive time series model
+- **Lorenz**: chaotic dynamical system (currently empty / stub)
 - **generate_SG_points**: sparse grid (SG) point generation using weighted Leja sequences
+
+## Agent guidelines
+Follow these rules when modifying or adding code in this repository.
+- Avoid leaking secrets: do not print environment variables, API keys, tokens, or credentials.
+- Document what you write: add clear docstrings for public functions, scripts, and modules; define inputs and outputs.
+- Use concise comments: most comments should start with a lowercase verb (for example, `# solve the ode`), and act like short section headings.
+- Keep outputs reproducible: avoid hard-coded absolute paths; prefer `pathlib.Path` and explicit CLI arguments.
+- Keep array files safe and portable: do not rely on pickling; prefer `numpy.save(..., allow_pickle=False)`.
 
 ## Architecture
 
@@ -45,12 +53,14 @@ Each model follows a three-stage pipeline:
 - Configuration in `config/config.py` specifies dimension, level, bounds, and weight functions
 
 ### File Naming Convention
-
 Generated files follow the pattern:
 ```
 {model}_{fileSubStr}{n_samples}_{datatype}_Nt{Nt}_dt{dt}.npy
 ```
 Example: `fhn_Ntrain20000_state_Nt2000_dt0.2.npy`
+Notes:
+- `fileSubStr` is a user-provided tag (for example, `Ntrain`, `Ntest`, or `custom`).
+- `datatype` is usually `param`, `state`, or `stats`.
 
 Output files are stored in `generated_data/` subdirectories within each model folder.
 
@@ -95,11 +105,10 @@ python3 get_SG_points.py
 ```
 
 ### Dependencies
-
 Install requirements per model:
 ```bash
-pip install -r AR1/requirements.txt          # numpy, pathlib, tqdm
-pip install -r FitzhughNagumo/requirements.txt  # numpy, pathlib, scipy, tqdm
+pip install -r AR1/requirements.txt
+pip install -r FitzhughNagumo/requirements.txt
 ```
 
 ## Code Patterns
@@ -112,14 +121,12 @@ All models use rejection sampling with Gaussian priors. The FitzhughNagumo model
 - `beta < gamma^2`
 
 ### Numerical Integration
-
 The FitzhughNagumo solver uses `scipy.integrate.solve_ivp` with:
 - BDF (Backward Differentiation Formula) method for stiff ODEs
 - Time evaluation points specified via `t_eval`
-- Initial condition at origin: `[0.0, 0.0]`
+- Initial condition at the origin: `[0.0, 0.0]`
 
 ### Array Storage
-
 All data is stored using `numpy.save()` with:
 - `allow_pickle=False` for security and portability
 - Default dtype: `np.float32` (configurable)
@@ -129,9 +136,13 @@ All data is stored using `numpy.save()` with:
   - Statistics: `(n_samples, n_stats)`
 
 ### Sparse Grid Construction
-
 The sparse grid library uses:
-- Weighted Leja sequences for 1D node selection (optimizes Lebesgue constant)
+- Weighted Leja sequences for 1D node selection (optimizes the Lebesgue constant)
 - Multi-index sets with admissibility constraints for tensor products
-- Linear growth factor controls grid density (1, 2, or 'sym')
+- Linear growth factor controls grid density (1, 2, or `sym`)
 - Support for arbitrary weight functions and variable bounds
+
+## Quality checks
+If you change scripts or core logic, run at least one quick check.
+- `python -m compileall .` to catch syntax errors.
+- Run the relevant `generate_all.sh` (or an individual stage with a small `--n_samples`) to ensure end-to-end execution still works.
