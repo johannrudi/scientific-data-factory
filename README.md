@@ -19,10 +19,15 @@ Each model folder contains scripts that follow a small pipeline:
 2. `generate_2_states.py`: simulate the model for each parameter set and save states
 3. `generate_3_state_statistics.py`: compute summary statistics (FitzhughNagumo only)
 
+### Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
 ### FitzhughNagumo
 
 ```bash
-pip install -r FitzhughNagumo/requirements.txt
 cd FitzhughNagumo
 ./generate_all.sh
 ```
@@ -30,7 +35,6 @@ cd FitzhughNagumo
 ### AR1
 
 ```bash
-pip install -r AR1/requirements.txt
 cd AR1
 ./generate_all.sh
 ```

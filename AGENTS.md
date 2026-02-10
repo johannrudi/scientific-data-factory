@@ -105,10 +105,10 @@ python3 get_SG_points.py
 ```
 
 ### Dependencies
-Install requirements per model:
+
+Install requirements:
 ```bash
-pip install -r AR1/requirements.txt
-pip install -r FitzhughNagumo/requirements.txt
+pip install -r requirements.txt
 ```
 
 ## Code Patterns
