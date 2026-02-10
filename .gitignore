@@ -1,5 +1,5 @@
 pyrightconfig.json
-*/generated_data/*
+*/generated_data*
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
