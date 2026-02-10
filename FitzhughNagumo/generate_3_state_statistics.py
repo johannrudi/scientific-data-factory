@@ -1,10 +1,9 @@
 import argparse
 import pathlib
 
+import FitzhughNagumo as FHN
 import numpy as np
 from tqdm import tqdm
-
-from FitzhughNagumo import FitzhughNagumo
 
 # set time parameters
 time_begin = 0.0  # [ms]
@@ -40,7 +39,7 @@ def generate(n_samples=1000, fileSubStr="Ntrain", dtype=np.float32):
     # generate statistics
     state_stats = np.empty((n_samples, 2), dtype=dtype)
     for i in tqdm(range(n_samples)):
-        spike_rate, spike_duration = FitzhughNagumo.compute_spike_rate_and_duration(
+        spike_rate, spike_duration = FHN.FitzhughNagumo.compute_spike_rate_and_duration(
             state[i, 0],
             timesteps,
             spike_threshold,
