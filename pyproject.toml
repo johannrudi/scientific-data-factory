@@ -1,0 +1,49 @@
+[project]
+name = "data-generator"
+version = "0.1.0"
+authors = [
+    { name = "Johann Rudi", email = "jrudi@vt.edu" },
+]
+description = "Synthetic data generation for dynamical systems and stochastic processes"
+readme = "README.md"
+license = "GPL-3.0-only"
+license-files = ["LICEN[CS]E*"]
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib>=3,<4",
+    "numpy>=2,<3",
+    "scipy>=1,<2",
+    "tqdm>=4,<5",
+]
+
+# Development dependencies
+# (https://docs.astral.sh/uv/concepts/projects/dependencies/#development-dependencies)
+[dependency-groups]
+dev = [
+    "basedpyright>=1,<2",
+    "black>=25,<26",
+    "ipykernel>=6,<8",
+    "isort>=5,<8",
+]
+
+# --------------------------------------
+# Tools
+# --------------------------------------
+
+[tool.basedpyright]
+pythonVersion = "3.11"
+typeCheckingMode = "basic"
+venvPath = "."
+venv = ".venv"
+
+[tool.black]
+line-length = 88
+target-version = ["py311"]
+
+[tool.isort]
+profile = "black"
+src_paths = ["."]
+
+[tool.uv]
+# run the scripts in place; do not build or install this project
+package = false
