@@ -41,6 +41,7 @@ def generate(n_samples=1000, n_repeat=1, fileSubStr='Ntrain', dtype=np.float32):
     print(f"{file_param=}")
 
     # save files
+    outputDir.mkdir(parents=True, exist_ok=True)
     np.save(outputDir/file_param, param, allow_pickle=False)
 
 ###############################################################################

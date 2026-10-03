@@ -6,7 +6,7 @@ from tqdm import tqdm
 from Lorenz import Lorenz63
 
 # set directory
-filesDir = pathlib.Path('.')
+filesDir = pathlib.Path('./generated_data')
 
 # set filename substring
 file_substr = 'Ntrain20000'
@@ -63,5 +63,6 @@ print(f"{state.shape=}, {state.dtype=}")
 
 
 # save files
+filesDir.mkdir(parents=True, exist_ok=True)
 #np.save(filesDir/f"lorenz63_{file_substr}_state_Nt{Nt}_dt{dt}.npy", state, allow_pickle=False)
 #np.save(filesDir/f"lorenz63_timesteps_Nt{Nt}_dt{dt}.npy", time_steps, allow_pickle=False)

@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 from Prior import Prior
 
 # set directory
-filesDir = pathlib.Path('.')
+filesDir = pathlib.Path('./generated_data')
 
 # set filename substring
 file_substr = 'Ntrain20000'
@@ -49,4 +49,5 @@ print(f"{param.shape=}, {param.dtype=}")
 
 
 # save files
+filesDir.mkdir(parents=True, exist_ok=True)
 #np.save(filesDir/f"lorenz63_{file_substr}_param.npy", param, allow_pickle=False)

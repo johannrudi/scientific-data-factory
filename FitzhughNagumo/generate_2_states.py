@@ -67,6 +67,7 @@ def generate(n_samples=1000, fileSubStr="Ntrain", dtype=np.float32):
     print(f"{file_timesteps=}")
 
     # save files
+    outputDir.mkdir(parents=True, exist_ok=True)
     np.save(outputDir / file_state, state, allow_pickle=False)
     np.save(outputDir / file_timesteps, timesteps, allow_pickle=False)
 

@@ -71,6 +71,7 @@ def generate(n_samples=1000, n_repeat=1, n_vars=1, Nt=2000, dt=0.2, fileSubStr='
     print(f"{file_timesteps=}")
 
     # save files
+    outputDir.mkdir(parents=True, exist_ok=True)
     np.save(outputDir/file_state, state, allow_pickle=False)
     np.save(outputDir/file_timesteps, timesteps, allow_pickle=False)
 
