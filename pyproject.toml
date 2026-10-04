@@ -21,7 +21,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "basedpyright>=1,<2",
-    "black>=25,<26",
+    "black[jupyter]>=25,<26",
     "ipykernel>=6,<8",
     "isort>=5,<8",
 ]
