@@ -10,7 +10,6 @@ license = "GPL-3.0-only"
 license-files = ["LICEN[CS]E*"]
 requires-python = ">=3.11"
 dependencies = [
-    "matplotlib>=3,<4",
     "numpy>=2,<3",
     "scipy>=1,<2",
     "tqdm>=4,<5",
@@ -24,6 +23,7 @@ dev = [
     "black[jupyter]>=25,<26",
     "ipykernel>=6,<8",
     "isort>=5,<8",
+    "matplotlib>=3,<4",
 ]
 
 # --------------------------------------

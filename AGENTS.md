@@ -57,7 +57,8 @@ After changing code, run:
 
 - Never commit or push.
 - Do not print environment variables, API keys, tokens, or credentials.
-- Add docstrings to public functions, scripts, and modules, defining inputs and outputs.
+- Add Google style docstrings to public functions, scripts, and modules, defining inputs and outputs (`Args:`, `Returns:`, `Raises:` sections).
+- Add type annotations to all function parameters and return values when writing new or editing code.
 - Keep comments short and start them with a lowercase verb (for example, `# solve the ode`).
 - Use `pathlib.Path` with relative paths or CLI arguments; never hard-code absolute paths.
 - Create output directories before writing (`mkdir(parents=True, exist_ok=True)`).
