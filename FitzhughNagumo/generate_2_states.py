@@ -1,9 +1,10 @@
 import argparse
 import pathlib
 
-import FitzhughNagumo as FHN
 import numpy as np
 from tqdm import tqdm
+
+from .FitzhughNagumo import FitzhughNagumo
 
 # set time parameters
 time_begin = 0.0  # [ms]
@@ -51,7 +52,7 @@ def generate(n_samples=1000, fileSubStr="Ntrain", dtype=np.float32):
     assert param.shape[0] == n_samples
 
     # create FHN model
-    fhn = FHN.FitzhughNagumo(parameter, activation, stimulus)
+    fhn = FitzhughNagumo(parameter, activation, stimulus)
 
     print(f"{Nt=}, {dt=}, {time_begin=}, {time_end=}, {timesteps.shape=}")
 

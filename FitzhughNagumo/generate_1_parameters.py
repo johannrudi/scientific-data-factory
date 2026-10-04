@@ -2,7 +2,8 @@ import argparse
 import pathlib
 
 import numpy as np
-from Prior import Prior
+
+from .Prior import Prior
 
 # set prior parameters
 prior_mean = np.array(

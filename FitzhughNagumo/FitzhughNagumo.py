@@ -59,6 +59,7 @@ class FitzhughNagumo:
             0 < beta < 1
             beta < gamma^2
         """
+        del t  # unused
         assert not np.isnan(state_t).any()
         x_dt = self.parameter[2] * (
             state_t[0] - state_t[0] ** 3 / 3.0 + state_t[1] + self.stimulus
@@ -88,6 +89,7 @@ class FitzhughNagumo:
         return sol.y
 
     def create_empty_solution(self, t0, ts):
+        del t0  # unused
         return np.empty([2, ts.size])
 
     #
