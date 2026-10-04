@@ -63,3 +63,7 @@ After changing code, run:
 - Create output directories before writing (`mkdir(parents=True, exist_ok=True)`).
 - Save arrays with `np.save(..., allow_pickle=False)`, default dtype `np.float32`.
 - Keep array shapes: parameters `(n_samples, n_params)`, states `(n_samples, n_state_vars, n_timesteps)`, statistics `(n_samples, n_stats)`.
+
+## Documentation rules
+
+- Do not hard-wrap prose in Markdown files: write each paragraph and each list item on a single line. Code blocks and tables keep their own line structure.
