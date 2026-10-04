@@ -1,0 +1,128 @@
+"""Tests for the array store."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from numpy.typing import DTypeLike
+
+from scientific_data_factory.io import ArrayInfo, NpyStore, writing
+
+DATA = np.arange(7 * 3 * 4, dtype=np.float32).reshape(7, 3, 4)
+
+
+def leftovers(directory: Path) -> list[Path]:
+    """Return the sorted entries of a directory, empty if it does not exist."""
+    return sorted(directory.iterdir()) if directory.exists() else []
+
+
+def test_blocks_equal_single_write(tmp_path: Path) -> None:
+    """Check that blocks of different sizes give the same file as one write."""
+    store = NpyStore()
+    with writing(store, tmp_path / "one.npy", DATA.shape, np.float32) as w:
+        w.write(slice(0, 7), DATA)
+    with writing(store, tmp_path / "many" / "blocks.npy", DATA.shape, np.float32) as w:
+        w.write(slice(0, 3), DATA[0:3])
+        w.write(slice(3, 6), DATA[3:6])
+        w.write(slice(6, 7), DATA[6:7])
+    np.testing.assert_array_equal(store.open(tmp_path / "one.npy", n_rows=7), DATA)
+    assert (tmp_path / "one.npy").read_bytes() == (
+        tmp_path / "many" / "blocks.npy"
+    ).read_bytes()
+    assert [p.name for p in leftovers(tmp_path)] == ["many", "one.npy"]
+
+
+def test_close_returns_info_and_hides_tmp(tmp_path: Path) -> None:
+    """Check that the file appears under its final name only on close."""
+    writer = NpyStore().create(tmp_path / "a.npy", (2, 2), np.float32)
+    assert not (tmp_path / "a.npy").exists()
+    writer.write(slice(0, 2), np.ones((2, 2), dtype=np.float32))
+    info = writer.close()
+    assert info.path == tmp_path / "a.npy"
+    assert info.shape == (2, 2)
+    assert info.dtype == "float32"
+    assert [p.name for p in leftovers(tmp_path)] == ["a.npy"]
+
+
+@pytest.mark.parametrize("how", ["abort", "exception"])
+def test_incomplete_write_leaves_nothing(tmp_path: Path, how: str) -> None:
+    """Check that abort and an exception inside writing leave no file."""
+    path = tmp_path / "out" / "a.npy"
+    block = np.ones((1, 2), dtype=np.float32)
+    if how == "abort":
+        writer = NpyStore().create(path, (2, 2), np.float32)
+        writer.write(slice(0, 1), block)
+        writer.abort()
+    else:
+        with pytest.raises(RuntimeError, match="boom"):
+            with writing(NpyStore(), path, (2, 2), np.float32) as w:
+                w.write(slice(0, 1), block)
+                raise RuntimeError("boom")
+    assert leftovers(tmp_path / "out") == []
+
+
+def test_failing_close_leaves_nothing(tmp_path: Path) -> None:
+    """Check that a failing close in writing removes the temporary file."""
+
+    class FailingWriter:
+        """Writer whose close raises after creating the temporary file."""
+
+        def __init__(self, path: Path) -> None:
+            """Create a temporary file next to path."""
+            self.tmp = path.with_name(path.name + ".tmp")
+            self.tmp.write_bytes(b"x")
+
+        def write(self, rows: slice, block: np.ndarray) -> None:
+            """Ignore the block."""
+
+        def close(self) -> ArrayInfo:
+            """Raise an error."""
+            raise OSError("disk full")
+
+        def abort(self) -> None:
+            """Delete the temporary file."""
+            self.tmp.unlink()
+
+    class FailingStore:
+        """Store returning failing writers."""
+
+        format = "npy"
+        ext = "npy"
+
+        def create(
+            self, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+        ) -> FailingWriter:
+            """Return a failing writer."""
+            return FailingWriter(path)
+
+        def open(
+            self, path: Path, *, n_rows: int | None = None, mmap: bool = False
+        ) -> np.ndarray:
+            """Raise an error, as the store is never read."""
+            raise NotImplementedError
+
+    with pytest.raises(OSError, match="disk full"):
+        with writing(FailingStore(), tmp_path / "a.npy", (1,), np.float32):
+            pass
+    assert leftovers(tmp_path) == []
+
+
+def test_write_rejects_wrong_block_shape(tmp_path: Path) -> None:
+    """Check that write rejects a block that does not match the slice."""
+    writer = NpyStore().create(tmp_path / "a.npy", (4, 2), np.float32)
+    with pytest.raises(ValueError, match="shape"):
+        writer.write(slice(0, 3), np.ones((2, 2), dtype=np.float32))
+    writer.abort()
+
+
+def test_open_checks_rows_and_existence(tmp_path: Path) -> None:
+    """Check that open validates existence and the number of rows."""
+    store = NpyStore()
+    path = tmp_path / "a.npy"
+    np.save(path, np.zeros((5, 2), dtype=np.float32), allow_pickle=False)
+    assert store.open(path, n_rows=5).shape == (5, 2)
+    assert isinstance(store.open(path, mmap=True), np.memmap)
+    with pytest.raises(ValueError, match="a.npy"):
+        store.open(path, n_rows=6)
+    with pytest.raises(FileNotFoundError, match="nope.npy"):
+        store.open(tmp_path / "nope.npy")

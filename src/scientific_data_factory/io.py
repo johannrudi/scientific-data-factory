@@ -1,0 +1,230 @@
+"""Storage-neutral array stores; ``NpyStore`` is the only implementation in M1."""
+
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+import numpy as np
+from numpy.typing import DTypeLike
+
+from scientific_data_factory.spec import FactorySpec
+
+
+@dataclass(frozen=True)
+class ArrayInfo:
+    """Description of a finished array.
+
+    Attributes:
+        path: Final path of the array.
+        shape: Array shape.
+        dtype: Name of the dtype.
+        sha256: Checksum; filled from M2 on.
+    """
+
+    path: Path
+    shape: tuple[int, ...]
+    dtype: str
+    sha256: str | None = None
+
+
+class ArrayWriter(Protocol):
+    """Writer of one array in blocks of rows."""
+
+    def write(self, rows: slice, block: np.ndarray) -> None:
+        """Write a block of consecutive rows.
+
+        Args:
+            rows: Row slice with explicit start and stop.
+            block: Data with ``block.shape[0] == rows.stop - rows.start``.
+        """
+        ...
+
+    def close(self) -> ArrayInfo:
+        """Finalize the array and make it visible under its final name.
+
+        Returns:
+            Description of the finished array.
+        """
+        ...
+
+    def abort(self) -> None:
+        """Discard the incomplete array."""
+        ...
+
+
+class ArrayStore(Protocol):
+    """Factory of array writers and readers."""
+
+    format: str
+    ext: str
+
+    def create(
+        self, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+    ) -> ArrayWriter:
+        """Create a writer for an array of the given shape and dtype.
+
+        Args:
+            path: Final path of the array.
+            shape: Array shape.
+            dtype: Array dtype.
+
+        Returns:
+            A writer for the array.
+        """
+        ...
+
+    def open(
+        self, path: Path, *, n_rows: int | None = None, mmap: bool = False
+    ) -> np.ndarray:
+        """Return an array-like and check shape[0] == n_rows.
+
+        Args:
+            path: Path of the array.
+            n_rows: Expected number of rows; not checked if ``None``.
+            mmap: Open as a read-only memory map.
+
+        Returns:
+            The array.
+        """
+        ...
+
+
+class NpyWriter:
+    """Writer for a ``.npy`` file that appears under its final name only on close."""
+
+    def __init__(self, path: Path, shape: tuple[int, ...], dtype: DTypeLike) -> None:
+        """Create the temporary memory map.
+
+        Args:
+            path: Final path of the array.
+            shape: Array shape.
+            dtype: Array dtype.
+        """
+        self._path = path
+        self._tmp = path.with_name(path.name + ".tmp")
+        self._shape = shape
+        self._dtype = np.dtype(dtype)
+        self._array: np.memmap | None = np.lib.format.open_memmap(
+            self._tmp, mode="w+", dtype=self._dtype, shape=shape
+        )
+
+    def write(self, rows: slice, block: np.ndarray) -> None:
+        """Write a block of consecutive rows.
+
+        Args:
+            rows: Row slice with explicit start and stop.
+            block: Data of shape ``(rows.stop - rows.start, *shape[1:])``.
+
+        Raises:
+            ValueError: If the block shape does not match the slice.
+        """
+        if self._array is None:
+            raise ValueError("writer is already closed")
+        expected = (rows.stop - rows.start, *self._shape[1:])
+        if block.shape != expected:
+            raise ValueError(f"block has shape {block.shape}, expected {expected}")
+        self._array[rows] = block
+
+    def close(self) -> ArrayInfo:
+        """Flush the array and move it to its final path.
+
+        Returns:
+            Description of the finished array.
+        """
+        if self._array is not None:
+            self._array.flush()
+            self._array = None
+        os.replace(self._tmp, self._path)
+        return ArrayInfo(self._path, self._shape, self._dtype.name)
+
+    def abort(self) -> None:
+        """Delete the temporary file."""
+        self._array = None
+        self._tmp.unlink(missing_ok=True)
+
+
+class NpyStore:
+    """Array store for ``.npy`` files."""
+
+    format = "npy"
+    ext = "npy"
+
+    def create(self, path: Path, shape: tuple[int, ...], dtype: DTypeLike) -> NpyWriter:
+        """Create a writer and the parent directory.
+
+        Args:
+            path: Final path of the array.
+            shape: Array shape.
+            dtype: Array dtype.
+
+        Returns:
+            A writer; the file appears at ``path`` on ``close``.
+        """
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return NpyWriter(path, shape, dtype)
+
+    def open(
+        self, path: Path, *, n_rows: int | None = None, mmap: bool = False
+    ) -> np.ndarray:
+        """Load an array.
+
+        Args:
+            path: Path of the file.
+            n_rows: Expected number of rows; not checked if ``None``.
+            mmap: Open as a read-only memory map.
+
+        Returns:
+            The array.
+
+        Raises:
+            FileNotFoundError: If the file does not exist.
+            ValueError: If the number of rows differs from ``n_rows``.
+        """
+        if not path.is_file():
+            raise FileNotFoundError(f"array file not found: {path.resolve()}")
+        array = np.load(path, allow_pickle=False, mmap_mode="r" if mmap else None)
+        if n_rows is not None and array.shape[0] != n_rows:
+            raise ValueError(
+                f"array file {path.resolve()} has {array.shape[0]} rows, expected {n_rows}"
+            )
+        return array
+
+
+@contextmanager
+def writing(
+    store: ArrayStore, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+) -> Iterator[ArrayWriter]:
+    """Yield a writer, closing it on success and aborting it on any exception.
+
+    Args:
+        store: Array store.
+        path: Final path of the array.
+        shape: Array shape.
+        dtype: Array dtype.
+
+    Yields:
+        The writer.
+    """
+    writer = store.create(path, shape, dtype)
+    try:
+        yield writer
+        writer.close()
+    except BaseException:
+        writer.abort()
+        raise
+
+
+def factory_dir(save_dir: Path, spec: FactorySpec) -> Path:
+    """Return the directory of a factory's files.
+
+    Args:
+        save_dir: Root output directory.
+        spec: Factory spec.
+
+    Returns:
+        ``save_dir / spec.name``.
+    """
+    return save_dir / spec.name
