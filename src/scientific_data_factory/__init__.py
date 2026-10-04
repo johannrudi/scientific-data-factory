@@ -1,5 +1,6 @@
 """Scientific data factory: synthetic training and test data for inverse problems."""
 
+from scientific_data_factory.cli import run
 from scientific_data_factory.ode import solve_ode
 from scientific_data_factory.prior import (
     GaussianPrior,
@@ -7,12 +8,23 @@ from scientific_data_factory.prior import (
     TruncatedGaussianPrior,
 )
 from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.stages import (
+    RunSettings,
+    generate_params,
+    generate_states,
+    generate_stats,
+)
 
 __all__ = [
     "FactorySpec",
     "GaussianPrior",
     "LoadedParams",
+    "RunSettings",
     "TimeGrid",
     "TruncatedGaussianPrior",
+    "generate_params",
+    "generate_states",
+    "generate_stats",
+    "run",
     "solve_ode",
 ]

@@ -29,10 +29,22 @@ def solve_ode(
         The solution of shape ``(n_state_vars, len(timesteps))``.
 
     Raises:
-        SimulationError: If the solver reports failure.
+        SimulationError: If the solver reports failure or the right-hand side
+            returns non-finite values.
     """
+
+    def checked_rhs(t: float, y: np.ndarray) -> np.ndarray:
+        """Return ``rhs(t, y)`` unchanged, raising if it is not finite."""
+        dy = rhs(t, y)
+        if not np.all(np.isfinite(dy)):
+            raise SimulationError(
+                f"right-hand side returned non-finite values at t={t}"
+            )
+        return dy
+
+    # check the rhs, since BDF fails on inf/NaN with a scipy ValueError
     sol = scipy.integrate.solve_ivp(
-        rhs, [timesteps[0], timesteps[-1]], y0, method=method, t_eval=timesteps
+        checked_rhs, [timesteps[0], timesteps[-1]], y0, method=method, t_eval=timesteps
     )
     if not sol.success:
         raise SimulationError(sol.message)

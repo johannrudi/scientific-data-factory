@@ -156,7 +156,8 @@ class FactorySpec:
         if self.n_replicas > 1 and not type(self.model).stochastic:
             raise ValueError(
                 f"factory {self.name!r}: n_replicas={self.n_replicas} needs a stochastic "
-                "model, its replicas would be identical"
+                f"model; {type(self.model).__name__} is not stochastic, its replicas "
+                "would be identical"
             )
 
 
