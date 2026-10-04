@@ -2,16 +2,11 @@
 
 ## Overview
 
-Scripts that generate synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each model lives in its own directory: (currently)
-
-- `AR1/`
-- `FitzhughNagumo/`
-- `Lorenz/`
-- `SparseGridPoints/`
+One installable package `scientific_data_factory` with the command `data-factory` generates synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each factory is one `FactorySpec` in `src/scientific_data_factory/factories/<model>/factory.py` (`fhn/` holds both `fhn` and `fhnsg`), registered in `factories/__init__.py`; the factories are `ar1`, `fhn`, `fhnsg`, and `lorenz63`. `SparseGridPoints/` is separate and unchanged. `FitzhughNagumo/generated_data_*/` are untracked archives; never delete them.
 
 ## Environment
 
-The project is managed with uv (`pyproject.toml`, `uv.lock`); it is a virtual project, nothing is installed as a package.
+The project is managed with uv (`pyproject.toml`, `uv.lock`); `uv sync` installs the package in editable mode from `src/`.
 
 - Set up or update the environment: `uv sync` (creates `.venv/`, includes the `dev` group).
 - Run every Python command through `uv run`; do not use bare `python3` or `pip install`.
@@ -19,39 +14,43 @@ The project is managed with uv (`pyproject.toml`, `uv.lock`); it is a virtual pr
 
 ## Running the code
 
-Run scripts from inside their model directory: they import sibling modules by bare name and write to `./generated_data/`.
+Run `data-factory` commands from the repository root; files go to `<save-dir>/<factory>/`, by default `./generated_data/<factory>/`.
 
 ```bash
 # full pipeline (2000 test + 20000 train samples; slow)
-cd FitzhughNagumo && uv run ./generate_all.sh
-cd AR1 && uv run ./generate_all.sh
+uv run data-factory fhn all
+uv run data-factory ar1 all
+uv run data-factory lorenz63 all
 
-# single stages with a small sample count (use these for checks)
-cd FitzhughNagumo
-uv run python generate_1_parameters.py --n_samples 10 --fileSubStr=check
-uv run python generate_2_states.py --n_samples 10 --fileSubStr=check
-uv run python generate_3_state_statistics.py --n_samples 10 --fileSubStr=check
+# small checks
+uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
+uv run data-factory lorenz63 all --split check --n-samples 10 --save-dir <tmp dir>
+uv run data-factory ar1 all --split check --n-samples 10 --n-vars 2 --save-dir <tmp dir>
 
-cd AR1
-uv run python generate_1_parameters.py --n_samples 10 --fileSubStr=check
-uv run python generate_2_states.py --n_samples 10 --n_repeat 1 --n_vars 2 --Nt 2000 --dt 0.2 --fileSubStr=check
+# fhnsg with a parameter file
+uv run data-factory fhnsg all --split test --load-params <params file> --save-dir <tmp dir>
+
+# print settings and paths without computing anything
+uv run data-factory fhn all --dry-run
 
 # sparse grid points (edit config/config.py first)
 cd SparseGridPoints && uv run python get_SG_points.py
 ```
 
-- Stages must run in order; each stage loads the previous stage's output.
-- `Lorenz/` scripts take no CLI arguments (settings are currently hard-coded).
-- Output names follow `{model}_{fileSubStr}{n_samples}_{datatype}_Nt{Nt}_dt{dt}.npy`, with `datatype` one of `param`, `state`, `stats`.
-- Delete any test outputs you create (for example, `generated_data/*check*` and timesteps files with non-default `Nt`/`dt`).
+- Stages run in order, each loading the previous stage's output; `all` runs every stage.
+- Output names follow `{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_Nt{Nt}_dt{dt}].npy`, with `datatype` one of `params`, `states`, `timesteps`, `stats`.
+- Use `--save-dir` in a scratch or temp directory for checks, and delete it afterwards.
+- Delete any outputs you create under `./generated_data/`.
 
 ## Quality checks
 
 After changing code, run:
-- `uv run python -m compileall -q AR1 FitzhughNagumo Lorenz SparseGridPoints` (do not compile `.`, which includes `.venv/`).
-- One affected stage with a small `--n_samples`, as shown above.
+
+- `uv run python -m compileall -q src tests` (do not compile `.`, which includes `.venv/`).
+- `uv run pytest`.
+- One small `data-factory` run of the affected factory into a scratch `--save-dir`, as shown above.
 - `uv run black <files>` and `uv run isort <files>` on the files you changed only.
-- `uv run basedpyright <files>` for type checks.
+- `uv run basedpyright src tests` for type checks.
 
 ## Coding rules
 
@@ -62,8 +61,10 @@ After changing code, run:
 - Keep comments short and start them with a lowercase verb (for example, `# solve the ode`).
 - Use `pathlib.Path` with relative paths or CLI arguments; never hard-code absolute paths.
 - Create output directories before writing (`mkdir(parents=True, exist_ok=True)`).
-- Save arrays with `np.save(..., allow_pickle=False)`, default dtype `np.float32`.
-- Keep array shapes: parameters `(n_samples, n_params)`, states `(n_samples, n_state_vars, n_timesteps)`, statistics `(n_samples, n_stats)`.
+- Write arrays only through the stages and their `ArrayStore` (`NpyStore` saves without pickling); default dtype `np.float32`.
+- Keep array shapes: parameters `(rows, n_params)`, states `(rows, n_state_vars, n_timesteps)`, statistics `(rows, n_stats)`, with `rows = n_samples * n_replicas`.
+- A new factory is one spec file, one model file (plus a statistics file if it has statistics), and one registry line; do not add per-factory argparse, file names, sample loops, seeding, or save code.
+- Import from submodules inside the package (e.g. `scientific_data_factory.spec`), never from the package root.
 
 ## Documentation rules
 
