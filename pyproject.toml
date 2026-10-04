@@ -1,5 +1,5 @@
 [project]
-name = "data-generator"
+name = "scientific-data-factory"
 version = "0.1.0"
 authors = [
     { name = "Johann Rudi", email = "jrudi@vt.edu" },
@@ -15,6 +15,13 @@ dependencies = [
     "tqdm>=4,<5",
 ]
 
+[project.scripts]
+data-factory = "scientific_data_factory.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
 # Development dependencies
 # (https://docs.astral.sh/uv/concepts/projects/dependencies/#development-dependencies)
 [dependency-groups]
@@ -24,6 +31,7 @@ dev = [
     "ipykernel>=6,<8",
     "isort>=5,<8",
     "matplotlib>=3,<4",
+    "pytest>=9,<10",
 ]
 
 # --------------------------------------
@@ -42,8 +50,7 @@ target-version = ["py311"]
 
 [tool.isort]
 profile = "black"
-src_paths = ["."]
+src_paths = ["src", "tests"]
 
-[tool.uv]
-# run the scripts in place; do not build or install this project
-package = false
+[tool.pytest.ini_options]
+testpaths = ["tests"]

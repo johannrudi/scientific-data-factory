@@ -1,4 +1,6 @@
 */generated_data*
+/generated_data/
+/logs/
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
