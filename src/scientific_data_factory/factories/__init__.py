@@ -5,7 +5,12 @@ Factory modules import from the submodules (``scientific_data_factory.spec``,
 package does not cycle; ``cli.main`` imports this registry lazily.
 """
 
+from scientific_data_factory.factories import ar1, fhn, lorenz63
 from scientific_data_factory.spec import FactorySpec
 
-# filled with FactorySpec objects in later steps
-FACTORIES: dict[str, FactorySpec] = {}
+FACTORIES: dict[str, FactorySpec] = {
+    "ar1": ar1.SPEC,
+    "fhn": fhn.SPEC,
+    "fhnsg": fhn.SG_SPEC,
+    "lorenz63": lorenz63.SPEC,
+}

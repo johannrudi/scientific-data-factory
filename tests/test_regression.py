@@ -1,32 +1,31 @@
-"""Baseline regression tests against the legacy generator code.
+"""Baseline regression tests against constants frozen from the legacy code.
 
-This is a migration test (plan 2026.001 M1, decision #48): it freezes what the
-legacy FitzHugh-Nagumo, Lorenz-63 and AR(1) code produces, so that the port to
-the ``scientific_data_factory`` package can be proven equivalent. It is deleted
-at the end of M1 (plan step 12).
+This is a migration test (plan 2026.001 M1, decision #48): the constants below
+were frozen from the legacy FitzHugh-Nagumo and Lorenz-63 code at commit
+``f37a380``, so that the port to the ``scientific_data_factory`` package can be
+proven equivalent. The AR(1) check is statistical. It is deleted at the end of
+M1 (plan step 12).
 
-The adapters below are the only code that touches the legacy modules; step 7 and
-step 8 of the plan rewire them to the new API, the frozen constants stay.
+The adapters below call the new package (rewired in plan steps 7 and 8); the
+frozen constants are unchanged.
 
-Run ``uv run python tests/test_regression.py`` to print the frozen constants
-block for regeneration (paste it between the begin and end markers).
+Run ``uv run python tests/test_regression.py`` to print the constants block as
+the new code computes it (same layout as between the begin and end markers).
 """
 
 # generated the frozen constants with Python 3.12.13, numpy 2.5.3, scipy 1.18.1
 
-import importlib.util
-from pathlib import Path
-from types import ModuleType
-
 import numpy as np
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.factories.fhn.model import FitzhughNagumo
+from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
+from scientific_data_factory.factories.lorenz63.model import Lorenz63
+from scientific_data_factory.spec import TimeGrid, embed
 
 FHN_NT = 2000
 FHN_DT = 0.2
-FHN_THRESHOLD = 1.5
-FHN_DELTA_THRESHOLD = 1.0
 LORENZ_NT = 400
 LORENZ_DT = 0.025
 SUBSAMPLE = 100
@@ -53,59 +52,31 @@ assert np.array_equal(
 )
 
 
-def _load_legacy(name: str, relative_path: str) -> ModuleType:
-    """Load a legacy module from its file path.
-
-    Args:
-        name: Name given to the loaded module.
-        relative_path: Path of the file relative to the repository root.
-
-    Returns:
-        The executed module.
-
-    Raises:
-        ImportError: If the file cannot be loaded.
-    """
-    path = ROOT / relative_path
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_legacy_fhn = _load_legacy("legacy_fhn", "FitzhughNagumo/FitzhughNagumo.py")
-_legacy_lorenz = _load_legacy("legacy_lorenz", "Lorenz/Lorenz.py")
-_legacy_ar1 = _load_legacy("legacy_ar1", "AR1/generate_2_states.py")
-
-
 # -- adapters (rewired to the new API in steps 7 and 8) ------------------------
 
 
 def fhn_simulate(param: np.ndarray, ts: np.ndarray) -> np.ndarray:
-    """Simulate FitzHugh-Nagumo with the legacy code.
+    """Simulate FitzHugh-Nagumo with the new package.
 
     Args:
         param: Row ``(alpha, beta)``; ``gamma`` and the stimulus keep their
-            legacy driver values.
+            nominal values.
         ts: Float64 timesteps.
 
     Returns:
         Float64 trajectory of shape ``(2, Nt)``.
     """
-    model = _legacy_fhn.FitzhughNagumo(
-        np.array([0.7, 0.8, 3.0]), np.array([1, 1, 0]), -0.4
+    model = FitzhughNagumo()
+    return model.simulate(
+        embed(model.nominal, ("alpha", "beta"), param), ts, np.random.default_rng(0)
     )
-    model.set_parameters(np.array(param, dtype=np.float64))
-    return model.solve(float(ts[0]), ts)
 
 
 def fhn_stats(state: np.ndarray, ts: np.ndarray) -> np.ndarray:
-    """Compute the FitzHugh-Nagumo spike statistics with the legacy code.
+    """Compute the FitzHugh-Nagumo spike statistics with the new package.
 
-    The state is cast to float32 first, as the legacy pipeline works on the
-    saved float32 states.
+    The state is cast to float32 first, as the pipeline works on the saved
+    float32 states.
 
     Args:
         state: Trajectory of shape ``(2, Nt)``.
@@ -114,14 +85,11 @@ def fhn_stats(state: np.ndarray, ts: np.ndarray) -> np.ndarray:
     Returns:
         Float64 array ``(spike_rate, spike_duration)`` of shape ``(2,)``.
     """
-    rate, duration = _legacy_fhn.FitzhughNagumo.compute_spike_rate_and_duration(
-        state.astype(np.float32)[0], ts, FHN_THRESHOLD, FHN_DELTA_THRESHOLD
-    )
-    return np.array([rate, duration], dtype=np.float64)
+    return SpikeStatistics().compute(state.astype(np.float32), ts)
 
 
 def lorenz_simulate(param: np.ndarray, ts: np.ndarray) -> np.ndarray:
-    """Simulate Lorenz-63 with the legacy code.
+    """Simulate Lorenz-63 with the new package.
 
     Args:
         param: Row ``(sigma, rho, beta)``.
@@ -130,35 +98,29 @@ def lorenz_simulate(param: np.ndarray, ts: np.ndarray) -> np.ndarray:
     Returns:
         Float64 trajectory of shape ``(3, Nt)``.
     """
-    model = _legacy_lorenz.Lorenz63(
-        np.array([10.0, 28.0, 8.0 / 3.0]),
-        np.array([1, 1, 1]),
-        np.array([0.0, 1.0, 1.0]),
+    return Lorenz63().simulate(
+        np.asarray(param, dtype=np.float64), ts, np.random.default_rng(0)
     )
-    model.set_parameters(np.array(param, dtype=np.float64))
-    return model.solve(float(ts[0]), ts)
 
 
 def ar1_simulate(
     param: np.ndarray, n_vars: int, Nt: int, dt: float, rng: np.random.Generator
 ) -> np.ndarray:
-    """Simulate AR(1) noise with the legacy code.
-
-    The legacy code draws from the global ``np.random`` state, so it is seeded
-    from an integer drawn from ``rng``.
+    """Simulate AR(1) noise with the new package.
 
     Args:
         param: Row ``(rho, stddev)``.
         n_vars: Number of state variables.
         Nt: Number of timesteps.
         dt: Timestep length.
-        rng: Generator that provides the seed.
+        rng: Generator of the noise.
 
     Returns:
         Float64 trajectory of shape ``(n_vars, Nt)``.
     """
-    np.random.seed(int(rng.integers(2**32)))
-    return _legacy_ar1.simulate_ar1(param, n_vars, Nt, dt)
+    return AR1(n_vars=n_vars).simulate(
+        np.asarray(param, dtype=np.float64), TimeGrid(Nt=Nt, dt=dt).timesteps(), rng
+    )
 
 
 # -- frozen constants ----------------------------------------------------------
@@ -251,7 +213,7 @@ def _format_array(name: str, array: np.ndarray) -> str:
 
 
 def print_constants() -> None:
-    """Print the frozen constants block computed from the legacy code."""
+    """Print the constants block as the new code computes it."""
     ts = fhn_timesteps()
     fhn_state = np.stack([fhn_simulate(p, ts) for p in FHN_PARAMS])
     fhn_stats_all = np.stack([fhn_stats(s, ts) for s in fhn_state])

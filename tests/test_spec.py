@@ -1,5 +1,6 @@
 """Tests for the factory spec."""
 
+import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, ClassVar
@@ -7,7 +8,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
-from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.factories import FACTORIES, fhn
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.spec import FactorySpec, TimeGrid, embed, model_tag
 
@@ -126,7 +127,6 @@ def test_model_tag() -> None:
         (dict(splits={"train": 2.5}), "split"),
         (dict(splits={"train": True}), "split"),
         (dict(n_replicas=0), "n_replicas"),
-        (dict(n_replicas=3), "stochastic"),
     ],
 )
 def test_spec_rejects(kwargs: dict, match: str) -> None:
@@ -149,7 +149,14 @@ def test_spec_accepts(kwargs: dict) -> None:
     assert spec.name == "dummy"
 
 
+def test_replicas_rejected_for_non_stochastic_model() -> None:
+    """Check that n_replicas > 1 with the non-stochastic FHN model raises."""
+    with pytest.raises(ValueError, match="FitzhughNagumo"):
+        dataclasses.replace(fhn.SPEC, n_replicas=2)
+
+
 def test_registry_keys_equal_spec_names() -> None:
     """Check that every registry key is the name of its spec."""
+    assert set(FACTORIES) == {"ar1", "fhn", "fhnsg", "lorenz63"}
     for key, spec in FACTORIES.items():
         assert key == spec.name

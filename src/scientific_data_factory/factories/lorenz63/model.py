@@ -1,0 +1,88 @@
+"""Lorenz-63 model."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import ClassVar
+
+import numpy as np
+
+from scientific_data_factory.ode import solve_ode
+
+
+@dataclass(frozen=True)
+class Lorenz63:
+    """Lorenz-63 system with state ``(x, y, z)``.
+
+    Attributes:
+        nominal: Nominal values of the full parameter vector, in model order.
+        initial_condition: Initial state ``(x, y, z)``.
+    """
+
+    nominal: Mapping[str, float] = field(
+        default_factory=lambda: {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
+    )
+    initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
+    cli_options: ClassVar[tuple[str, ...]] = ()
+    stochastic: ClassVar[bool] = False
+
+    @property
+    def state_names(self) -> tuple[str, ...]:
+        """Names of the state variables, ``("x", "y", "z")``."""
+        return ("x", "y", "z")
+
+    @staticmethod
+    def parameters_valid(param: np.ndarray) -> np.ndarray:
+        """Check that all parameters are positive.
+
+        Args:
+            param: Full parameter vectors ``(sigma, rho, beta)``, shape ``(..., 3)``.
+
+        Returns:
+            Boolean array of shape ``param.shape[:-1]``.
+        """
+        return np.all(param > 0, axis=-1)
+
+    def rhs(self, t: float, y: np.ndarray, param: np.ndarray) -> np.ndarray:
+        """Computes the right-hand side of the ODE.
+
+        d/dt x = sigma * (y - x)
+        d/dt y = x * (rho - z) - y
+        d/dt z = x*y - beta*z
+
+        Args:
+            t: Current time (unused).
+            y: Current state vector ``[x, y, z]``.
+            param: Full parameter vector ``[sigma, rho, beta]``.
+
+        Returns:
+            The time derivative ``[dx/dt, dy/dt, dz/dt]``.
+        """
+        del t  # unused
+        x_dt = param[0] * (y[1] - y[0])
+        y_dt = y[0] * (param[1] - y[2]) - y[1]
+        z_dt = y[0] * y[1] - param[2] * y[2]
+        # return right-hand side
+        return np.array([x_dt, y_dt, z_dt])
+
+    def simulate(
+        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Solve the ODE for one full parameter vector.
+
+        Args:
+            param: Full parameter vector ``[sigma, rho, beta]``.
+            timesteps: Time points, shape ``(Nt,)``.
+            rng: Random number generator (unused, the model is deterministic).
+
+        Returns:
+            Trajectory of shape ``(3, Nt)``.
+
+        Raises:
+            SimulationError: If the solver fails.
+        """
+        del rng  # unused
+        return solve_ode(
+            lambda t, y: self.rhs(t, y, param),
+            np.array(self.initial_condition, dtype=np.float64),
+            timesteps,
+        )
