@@ -2,9 +2,9 @@
 
 Usage::
 
-    data-factory                                  # lists factories
-    data-factory <factory>                        # lists stages
-    data-factory <factory> <stage> [options]      # stage: params | states | stats | all
+    data-factory                              # lists factories
+    data-factory <factory>                    # lists stages
+    data-factory <factory> <stage> [options]  # stage: params | states | stats | all
 """
 
 import argparse
@@ -16,7 +16,7 @@ from typing import Any
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
-    RunSettings,
+    RunConfig,
     generate_params,
     generate_states,
     generate_stats,
@@ -25,9 +25,9 @@ from scientific_data_factory.stages import (
 STAGES = ("params", "states", "stats", "all")
 
 USAGE = """\
-data-factory                                  # lists factories
-data-factory <factory>                        # lists stages
-data-factory <factory> <stage> [options]      # stage: params | states | stats | all"""
+data-factory                              # lists factories
+data-factory <factory>                    # lists stages
+data-factory <factory> <stage> [options]  # stage: params | states | stats | all"""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if argv[0] not in FACTORIES:
         print(
-            f"unknown factory {argv[0]}; known: {', '.join(FACTORIES)}",
+            f"unknown factory {argv[0]}; known factories: {', '.join(FACTORIES)}",
             file=sys.stderr,
         )
         return 2
@@ -80,7 +80,7 @@ class _SpecDefaultsFormatter(argparse.ArgumentDefaultsHelpFormatter):
         return super()._get_help_string(action)
 
 
-def _build_parser(spec: FactorySpec) -> argparse.ArgumentParser:
+def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     """Build the argument parser of a factory with defaults from its spec.
 
     Args:
@@ -97,7 +97,11 @@ def _build_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         formatter_class=_SpecDefaultsFormatter,
     )
     split_sizes = ", ".join(f"{k}={v}" for k, v in spec.splits.items())
-    parser.add_argument("stage", choices=STAGES, help="stage to run")
+    parser.add_argument(
+        "stage",
+        choices=STAGES,
+        help="stage to run",
+    )
     parser.add_argument(
         "--split",
         default=None,
@@ -117,10 +121,23 @@ def _build_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         help="replicas per sample; above 1 only for stochastic models",
     )
     parser.add_argument(
-        "--Nt", type=int, default=spec.time_grid.Nt, help="number of time points"
+        "--Nt",
+        type=int,
+        default=spec.time_grid.Nt,
+        help="number of time points",
     )
-    parser.add_argument("--dt", type=float, default=spec.time_grid.dt, help="time step")
-    parser.add_argument("--seed", type=int, default=spec.seed, help="base seed")
+    parser.add_argument(
+        "--dt",
+        type=float,
+        default=spec.time_grid.dt,
+        help="time step",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=spec.seed,
+        help="base seed",
+    )
     parser.add_argument(
         "--save-dir",
         type=Path,
@@ -138,7 +155,7 @@ def _build_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print settings and paths, compute nothing",
+        help="print the config and paths, compute nothing",
     )
     model = spec.model
     for opt in type(model).cli_options:
@@ -158,7 +175,7 @@ def _build_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     return parser
 
 
-def _run_spec(spec: FactorySpec, args: argparse.Namespace) -> FactorySpec:
+def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> FactorySpec:
     """Return the spec with the model options, loaded file, and replicas applied.
 
     Args:
@@ -212,7 +229,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         for stage in STAGES:
             print(stage)
         return 0
-    parser = _build_parser(spec)
+    parser = _build_argument_parser(spec)
     args = parser.parse_args(argv)
 
     if args.stage != "all" and args.split is None:
@@ -227,19 +244,19 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         )
         if n_samples is None:
             parser.error(
-                f"split {split!r} is not in the spec, give --n-samples; known "
-                f"splits: {', '.join(spec.splits)}"
+                f"split {split!r} is not in the spec, give --n-samples; "
+                f"known splits: {', '.join(spec.splits)}"
             )
         sizes[split] = n_samples
 
     try:
-        run_spec = _run_spec(spec, args)
+        effective_spec = _apply_cli_overrides(spec, args)
         time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
         runs = [
-            RunSettings(
+            RunConfig(
                 split=split,
                 n_samples=n_samples,
-                n_replicas=run_spec.n_replicas,
+                n_replicas=effective_spec.n_replicas,
                 time_grid=time_grid,
                 seed=args.seed,
                 save_dir=args.save_dir,
@@ -250,11 +267,11 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    for settings in runs:
+    for config in runs:
         if args.stage in ("params", "all"):
-            generate_params(run_spec, settings)
+            generate_params(effective_spec, config)
         if args.stage in ("states", "all"):
-            generate_states(run_spec, settings)
+            generate_states(effective_spec, config)
         if args.stage in ("stats", "all"):
-            generate_stats(run_spec, settings)
+            generate_stats(effective_spec, config)
     return 0

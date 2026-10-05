@@ -13,7 +13,7 @@ from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
-    RunSettings,
+    RunConfig,
     generate_params,
     generate_states,
     generate_stats,
@@ -21,8 +21,8 @@ from scientific_data_factory.stages import (
 )
 
 
-def settings(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunSettings:
-    """Return run settings for the test split with spec defaults."""
+def config(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
+    """Return a run config for the test split with spec defaults."""
     base: dict[str, Any] = dict(
         split="test",
         n_samples=spec.splits["test"],
@@ -31,7 +31,7 @@ def settings(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunSettings:
         seed=spec.seed,
         save_dir=save_dir,
     )
-    return RunSettings(**{**base, **kwargs})
+    return RunConfig(**{**base, **kwargs})
 
 
 @dataclass(frozen=True)
@@ -107,7 +107,7 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
 def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
     """Check that NaN rows 1 and 3 raise with those indices and leave no file."""
     spec = loaded_spec_with(MarkedNanModel(), tmp_path / "rows.npy", 5)
-    run = settings(spec, tmp_path / "out", block_rows=2)
+    run = config(spec, tmp_path / "out", block_rows=2)
     generate_params(spec, run)
     with pytest.raises(SimulationError, match=r"2 of 5 .*first rows: \[1, 3\]"):
         generate_states(spec, run)
@@ -118,7 +118,7 @@ def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
 def test_ode_nan_rhs_is_a_failed_row(tmp_path: Path) -> None:
     """Check that a NaN ODE right-hand side under BDF is a failed row (#49)."""
     spec = loaded_spec_with(NanRhsOdeModel(), tmp_path / "rows.npy", 4)
-    run = settings(spec, tmp_path / "out")
+    run = config(spec, tmp_path / "out")
     generate_params(spec, run)
     with pytest.raises(SimulationError, match=r"1 of 4 .*first rows: \[2\]"):
         generate_states(spec, run)
@@ -130,7 +130,7 @@ def test_stats_skipped_without_statistics(
     det_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Check that stats is skipped with a message for a factory without them."""
-    assert generate_stats(det_spec, settings(det_spec, tmp_path)) is None
+    assert generate_stats(det_spec, config(det_spec, tmp_path)) is None
     assert "stats: skipped, factory det has no statistics" in capsys.readouterr().out
     assert list(tmp_path.iterdir()) == []
 
@@ -140,8 +140,8 @@ def test_params_replicas_contiguous_without_shuffle(
 ) -> None:
     """Check that n_replicas = 3 repeats each distinct row in 3 contiguous rows."""
     spec = dataclasses.replace(toy_spec, n_replicas=3)
-    path3 = generate_params(spec, settings(spec, tmp_path))
-    path1 = generate_params(spec, settings(spec, tmp_path, n_replicas=1))
+    path3 = generate_params(spec, config(spec, tmp_path))
+    path1 = generate_params(spec, config(spec, tmp_path, n_replicas=1))
     assert path3.name == "toy_test_N4_R3_params.npy"
     params3 = np.load(path3)
     params1 = np.load(path1)
@@ -158,7 +158,7 @@ def test_states_replicas(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that replica 0 equals the R=1 row and the two replicas differ."""
     states = {}
     for n_replicas in (1, 2):
-        run = settings(toy_spec, tmp_path, n_replicas=n_replicas)
+        run = config(toy_spec, tmp_path, n_replicas=n_replicas)
         generate_params(toy_spec, run)
         states[n_replicas] = np.load(generate_states(toy_spec, run))
     assert states[2].shape == (8, 1, 20)
@@ -171,7 +171,7 @@ def test_block_rows_do_not_change_states(toy_spec: FactorySpec, tmp_path: Path) 
     """Check that block_rows 2 and 256 give byte-identical states files."""
     paths = []
     for block_rows in (2, 256):
-        run = settings(
+        run = config(
             toy_spec, tmp_path / str(block_rows), n_samples=5, block_rows=block_rows
         )
         generate_params(toy_spec, run)
@@ -187,17 +187,15 @@ def test_states_without_params_names_command(
     with pytest.raises(
         FileNotFoundError, match="data-factory toy params --split test .* --n-vars 1"
     ):
-        generate_states(toy_spec, settings(toy_spec, tmp_path))
+        generate_states(toy_spec, config(toy_spec, tmp_path))
     with pytest.raises(FileNotFoundError, match="--load-params missing.npy"):
-        generate_states(loaded_spec, settings(loaded_spec, tmp_path))
+        generate_states(loaded_spec, config(loaded_spec, tmp_path))
 
 
 @pytest.mark.parametrize(
     "kwargs", [dict(n_samples=0), dict(n_replicas=0), dict(block_rows=0)]
 )
-def test_run_settings_reject(
-    toy_spec: FactorySpec, tmp_path: Path, kwargs: dict
-) -> None:
-    """Check that invalid run settings raise."""
+def test_run_config_reject(toy_spec: FactorySpec, tmp_path: Path, kwargs: dict) -> None:
+    """Check that an invalid run config raises."""
     with pytest.raises(ValueError):
-        settings(toy_spec, tmp_path, **kwargs)
+        config(toy_spec, tmp_path, **kwargs)

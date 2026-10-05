@@ -167,6 +167,6 @@ def test_user_errors_exit_2(
 def test_unknown_factory(capsys: pytest.CaptureFixture[str]) -> None:
     """Check that an unknown factory returns status 2 and names the known ones."""
     assert cli.main(["nope"]) == 2
-    assert "unknown factory nope; known: toy, det, toyloaded" in (
+    assert "unknown factory nope; known factories: toy, det, toyloaded" in (
         capsys.readouterr().err
     )

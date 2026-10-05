@@ -9,7 +9,7 @@ from scientific_data_factory.prior import (
 )
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
-    RunSettings,
+    RunConfig,
     generate_params,
     generate_states,
     generate_stats,
@@ -19,7 +19,7 @@ __all__ = [
     "FactorySpec",
     "GaussianPrior",
     "LoadedParams",
-    "RunSettings",
+    "RunConfig",
     "TimeGrid",
     "TruncatedGaussianPrior",
     "generate_params",

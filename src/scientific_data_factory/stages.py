@@ -1,7 +1,7 @@
 """Shared pipeline stages: parameters, states, and statistics.
 
-Each stage reads only the spec, the run settings, and the files on disk. It
-prints the resolved settings and the exact input and output paths, then returns
+Each stage reads only the spec, the run config, and the files on disk. It
+prints the resolved config and the exact input and output paths, then returns
 early on a dry run.
 """
 
@@ -21,10 +21,12 @@ from scientific_data_factory.prior import LoadedParams, rejection_sample
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.spec import FactorySpec, TimeGrid, embed, model_tag
 
+_RULE_WIDTH = 60
+
 
 @dataclass(frozen=True)
-class RunSettings:
-    """Settings of one stage run for one split.
+class RunConfig:
+    """Config of one stage run for one split.
 
     Attributes:
         split: Split name.
@@ -35,7 +37,7 @@ class RunSettings:
         seed: Base seed.
         save_dir: Root directory of the generated files.
         dtype: Dtype of the saved ``params``, ``states``, and ``stats``.
-        dry_run: Print settings and paths only, compute nothing.
+        dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
     """
@@ -52,7 +54,7 @@ class RunSettings:
     block_rows: int = 256
 
     def __post_init__(self) -> None:
-        """Validate the settings.
+        """Validate the config.
 
         Raises:
             ValueError: If the split is not a valid identifier or a count is
@@ -72,12 +74,12 @@ class RunSettings:
         return self.n_samples * self.n_replicas
 
 
-def _path(spec: FactorySpec, run: RunSettings, datatype: str, **kwargs: Any) -> Path:
+def _path(spec: FactorySpec, run: RunConfig, datatype: str, **kwargs: Any) -> Path:
     """Return the path of a file in the factory directory.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
         datatype: Datatype of the file.
         **kwargs: Further keyword arguments of ``naming.file_name``.
 
@@ -88,12 +90,12 @@ def _path(spec: FactorySpec, run: RunSettings, datatype: str, **kwargs: Any) -> 
     return factory_dir(run.save_dir, spec) / name
 
 
-def params_path(spec: FactorySpec, run: RunSettings) -> Path:
+def params_path(spec: FactorySpec, run: RunConfig) -> Path:
     """Return the path of the ``params`` file.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path; the name carries no model tag and no time grid.
@@ -108,12 +110,12 @@ def params_path(spec: FactorySpec, run: RunSettings) -> Path:
     )
 
 
-def states_path(spec: FactorySpec, run: RunSettings) -> Path:
+def states_path(spec: FactorySpec, run: RunConfig) -> Path:
     """Return the path of the ``states`` file.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path; the name carries the model tag and the time grid.
@@ -130,12 +132,12 @@ def states_path(spec: FactorySpec, run: RunSettings) -> Path:
     )
 
 
-def timesteps_path(spec: FactorySpec, run: RunSettings) -> Path:
+def timesteps_path(spec: FactorySpec, run: RunConfig) -> Path:
     """Return the path of the ``timesteps`` file.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path; the name carries only the time grid.
@@ -143,12 +145,12 @@ def timesteps_path(spec: FactorySpec, run: RunSettings) -> Path:
     return _path(spec, run, "timesteps", time_grid=run.time_grid)
 
 
-def stats_path(spec: FactorySpec, run: RunSettings) -> Path:
+def stats_path(spec: FactorySpec, run: RunConfig) -> Path:
     """Return the path of the ``stats`` file.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path; the name carries the model tag and the time grid.
@@ -165,26 +167,26 @@ def stats_path(spec: FactorySpec, run: RunSettings) -> Path:
     )
 
 
-def _print_settings(
+def _print_config(
     spec: FactorySpec,
-    run: RunSettings,
+    run: RunConfig,
     stage: str,
     inputs: list[Path],
     outputs: list[Path],
 ) -> None:
-    """Print the resolved settings, the input and output paths, and the dry run.
+    """Print the resolved config, the input and output paths, and the dry run.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
         stage: Stage name.
         inputs: Paths read by the stage.
         outputs: Paths written by the stage.
     """
-    settings = {
+    config = {
         "factory": spec.name,
-        "stage": stage,
         "split": run.split,
+        "stage": stage,
         "n_samples": run.n_samples,
         "n_replicas": run.n_replicas,
         "rows": run.n_rows,
@@ -196,7 +198,8 @@ def _print_settings(
         "save_dir": run.save_dir,
         "format": run.store.format,
     }
-    for key, value in settings.items():
+    print(f" {spec.name} - {run.split} - {stage} ".center(_RULE_WIDTH, "="))
+    for key, value in config.items():
         print(f"{key}: {value}")
     for path in inputs:
         print(f"input: {path}")
@@ -206,12 +209,12 @@ def _print_settings(
         print("dry run: nothing written")
 
 
-def _create_command(spec: FactorySpec, run: RunSettings, stage: str) -> str:
+def _create_command(spec: FactorySpec, run: RunConfig, stage: str) -> str:
     """Return the command that creates the input of a stage.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
         stage: Stage that creates the missing file, ``params`` or ``states``.
 
     Returns:
@@ -246,7 +249,7 @@ def _create_command(spec: FactorySpec, run: RunSettings, stage: str) -> str:
 
 def _open_input(
     spec: FactorySpec,
-    run: RunSettings,
+    run: RunConfig,
     path: Path,
     stage: str,
     *,
@@ -257,7 +260,7 @@ def _open_input(
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
         path: Path of the input.
         stage: Stage that creates the input.
         n_rows: Expected number of rows; not checked if ``None``.
@@ -278,7 +281,7 @@ def _open_input(
         ) from exc
 
 
-def generate_params(spec: FactorySpec, run: RunSettings) -> Path:
+def generate_params(spec: FactorySpec, run: RunConfig) -> Path:
     """Draw the parameter rows of a split and save them.
 
     The ``n_samples`` distinct rows come from one generator per split and do not
@@ -287,7 +290,7 @@ def generate_params(spec: FactorySpec, run: RunSettings) -> Path:
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path of the ``params`` file.
@@ -295,25 +298,38 @@ def generate_params(spec: FactorySpec, run: RunSettings) -> Path:
     Raises:
         ValueError: If the prior returns an array of the wrong shape.
     """
+    stage_desc = f"{spec.name} {run.split} params"
+
     out_path = params_path(spec, run)
     inputs: list[Path] = []
     if isinstance(spec.prior, LoadedParams) and run.split in spec.prior.param_files:
         inputs.append(spec.prior.param_files[run.split])
-    _print_settings(spec, run, "params", inputs, [out_path])
+    _print_config(spec, run, "params", inputs, [out_path])
     if run.dry_run:
         return out_path
 
     rng = rng_for(run.seed, run.split, PARAMS_STAGE)
     prior = spec.prior
+    accept = spec.accept
 
-    def draw(n: int) -> np.ndarray:
-        """Draw ``n`` candidate rows from the prior."""
-        return prior.sample(n, rng, run.split)
+    with tqdm(total=run.n_samples, desc=stage_desc) as bar:
+        if accept is None:
+            param = prior.sample(run.n_samples, rng, run.split)
+            bar.update(run.n_samples)
+        else:
 
-    if spec.accept is not None:
-        param = rejection_sample(draw, spec.accept, run.n_samples)
-    else:
-        param = draw(run.n_samples)
+            def accept_with_bar_update(rows: np.ndarray) -> np.ndarray:
+                """Return the acceptance mask and count the accepted rows."""
+                mask = np.asarray(accept(rows), dtype=bool)
+                bar.update(int(mask.sum()))
+                return mask
+
+            param = rejection_sample(
+                lambda n: prior.sample(n, rng, run.split),
+                accept_with_bar_update,
+                run.n_samples,
+            )
+
     expected = (run.n_samples, len(spec.prior.names))
     if param.shape != expected:
         raise ValueError(
@@ -321,12 +337,13 @@ def generate_params(spec: FactorySpec, run: RunSettings) -> Path:
             f"expected {expected}"
         )
     out = np.repeat(param, run.n_replicas, axis=0).astype(run.dtype)
+
     with writing(run.store, out_path, out.shape, run.dtype) as writer:
         writer.write(slice(0, out.shape[0]), out)
     return out_path
 
 
-def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
+def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
     """Simulate one trajectory per parameter row and save the states.
 
     Row ``i`` is sample ``i // n_replicas``, replica ``i % n_replicas``, with its
@@ -336,7 +353,7 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path of the ``states`` file.
@@ -346,10 +363,12 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
         ValueError: If the ``params`` file or a trajectory has the wrong shape.
         SimulationError: If any trajectory failed or is not finite.
     """
+    stage_desc = f"{spec.name} {run.split} states"
+
     in_path = params_path(spec, run)
     out_path = states_path(spec, run)
     ts_path = timesteps_path(spec, run)
-    _print_settings(spec, run, "states", [in_path], [out_path, ts_path])
+    _print_config(spec, run, "states", [in_path], [out_path, ts_path])
     if run.dry_run:
         return out_path
 
@@ -369,7 +388,7 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
 
     with (
         writing(run.store, out_path, (n_rows, *state_shape), run.dtype) as writer,
-        tqdm(total=n_rows, desc=f"{spec.name} states {run.split}") as bar,
+        tqdm(total=n_rows, desc=stage_desc) as bar,
     ):
         for start in range(0, n_rows, run.block_rows):
             stop = min(start + run.block_rows, n_rows)
@@ -381,6 +400,8 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
                 except SimulationError:
                     failed.append(i)
                     block[i - start] = np.nan
+                    bar.set_postfix(failed=len(failed), refresh=False)
+                    bar.update(1)
                     continue
                 if state.shape != state_shape:
                     raise ValueError(
@@ -392,8 +413,9 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
                     block[i - start] = state
                 if not np.isfinite(block[i - start]).all():
                     failed.append(i)
+                bar.set_postfix(failed=len(failed), refresh=False)
+                bar.update(1)
             writer.write(slice(start, stop), block[: stop - start])
-            bar.update(stop - start)
         if failed:
             raise SimulationError(
                 f"{len(failed)} of {n_rows} trajectories failed (SimulationError or "
@@ -405,14 +427,14 @@ def generate_states(spec: FactorySpec, run: RunSettings) -> Path:
     return out_path
 
 
-def generate_stats(spec: FactorySpec, run: RunSettings) -> Path | None:
+def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
     """Compute the statistics of every trajectory and save them.
 
     ``NaN`` statistics are allowed.
 
     Args:
         spec: Factory spec.
-        run: Run settings.
+        run: Run config.
 
     Returns:
         The path of the ``stats`` file, or ``None`` if the factory has no
@@ -422,14 +444,17 @@ def generate_stats(spec: FactorySpec, run: RunSettings) -> Path | None:
         FileNotFoundError: If the ``states`` or ``timesteps`` file is missing.
         ValueError: If the timesteps or a statistics vector have the wrong shape.
     """
+    stage_desc = f"{spec.name} {run.split} stats"
+
     if spec.statistics is None:
-        print(f"stats: skipped, factory {spec.name} has no statistics")
+        print(f"{stage_desc}: skipped, factory {spec.name} has no statistics")
         return None
+
     statistics = spec.statistics
     states_in = states_path(spec, run)
     ts_in = timesteps_path(spec, run)
     out_path = stats_path(spec, run)
-    _print_settings(spec, run, "stats", [states_in, ts_in], [out_path])
+    _print_config(spec, run, "stats", [states_in, ts_in], [out_path])
     if run.dry_run:
         return out_path
 
@@ -446,7 +471,7 @@ def generate_stats(spec: FactorySpec, run: RunSettings) -> Path | None:
 
     with (
         writing(run.store, out_path, (n_rows, *stats_shape), run.dtype) as writer,
-        tqdm(total=n_rows, desc=f"{spec.name} stats {run.split}") as bar,
+        tqdm(total=n_rows, desc=stage_desc) as bar,
     ):
         for start in range(0, n_rows, run.block_rows):
             stop = min(start + run.block_rows, n_rows)
@@ -460,6 +485,6 @@ def generate_stats(spec: FactorySpec, run: RunSettings) -> Path | None:
                         f"{stats.shape} for row {i}, expected {stats_shape}"
                     )
                 block[i - start] = stats
+                bar.update(1)
             writer.write(slice(start, stop), block[: stop - start])
-            bar.update(stop - start)
     return out_path

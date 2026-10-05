@@ -23,9 +23,11 @@ def compute_spike_indicator(
     indicator = np.empty_like(state0)
     indicator[state0 <= threshold] = 0.0
     indicator[state0 > threshold] = 1.0
+
     # compute gradient of indicator
     indicator_grad = np.zeros_like(indicator)
     indicator_grad[1:] = indicator[1:] - indicator[0:-1]
+
     # eliminate spikes below delta threshold
     idx_begin = np.where(0.0 < indicator_grad)[0]
     for i in range(len(idx_begin) - 1):
@@ -33,6 +35,7 @@ def compute_spike_indicator(
         state_max = np.amax(state0[idx_begin[i] : idx_begin[i + 1]])
         if state_max - state_min < delta_threshold:
             indicator[idx_begin[i] : idx_begin[i + 1]] = 0.0
+
     # re-compute gradient of indicator
     indicator_grad[1:] = indicator[1:] - indicator[0:-1]
     return indicator, indicator_grad

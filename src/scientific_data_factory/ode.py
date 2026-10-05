@@ -14,19 +14,23 @@ class SimulationError(RuntimeError):
 def solve_ode(
     rhs: Callable[[float, np.ndarray], np.ndarray],
     y0: ArrayLike,
-    timesteps: np.ndarray,
+    timesteps_eval: np.ndarray,
     method: str = "BDF",
 ) -> np.ndarray:
     """Integrate an ODE and evaluate it at the given time points.
 
+    Wrapper for ``scipy.integrate.solve_ivp`` with error checking.
+
     Args:
-        rhs: Right-hand side ``f(t, y)``.
-        y0: Initial state.
-        timesteps: Increasing time points; the first and last bound the integration.
+        rhs: Right-hand side ``f(t, y)``, wrapped into a function checking
+            for NaN's and Inf's, ``fun`` of ``scipy.integrate.solve_ivp``.
+        y0: Initial state, ``y0`` of ``scipy.integrate.solve_ivp``.
+        timesteps_eval: Increasing time points; the first and last bound the
+            integration, ``t_eval`` of ``scipy.integrate.solve_ivp``.
         method: Method name of ``scipy.integrate.solve_ivp``.
 
     Returns:
-        The solution of shape ``(n_state_vars, len(timesteps))``.
+        The solution of shape ``(n_state_vars, len(timesteps_eval))``.
 
     Raises:
         SimulationError: If the solver reports failure or the right-hand side
@@ -44,7 +48,11 @@ def solve_ode(
 
     # check the rhs, since BDF fails on inf/NaN with a scipy ValueError
     sol = scipy.integrate.solve_ivp(
-        checked_rhs, [timesteps[0], timesteps[-1]], y0, method=method, t_eval=timesteps
+        fun=checked_rhs,
+        t_span=[timesteps_eval[0], timesteps_eval[-1]],
+        y0=y0,
+        method=method,
+        t_eval=timesteps_eval,
     )
     if not sol.success:
         raise SimulationError(sol.message)

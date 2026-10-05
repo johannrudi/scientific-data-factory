@@ -54,7 +54,7 @@ data-factory <factory> <stage> [options]      # stage: params | states | stats |
 | `--seed` | factory seed (0) | base seed |
 | `--save-dir` | `generated_data` | base directory; files go to `<save-dir>/<factory>/` |
 | `--load-params` | file of the factory for the split | only for `fhnsg`; parameter file for the given split |
-| `--dry-run` | off | prints settings and paths, computes nothing |
+| `--dry-run` | off | prints the config and paths, computes nothing |
 | model options | factory value | one flag per model option, e.g. `--n-vars` for `ar1` |
 
 Stages run in order, each one loads the output of the previous one, and `all` runs every stage.
@@ -83,7 +83,7 @@ Shapes, with `rows = n_samples * n_replicas`:
 - `stats`: `(rows, n_stats)`
 - `timesteps`: `(Nt,)`, float64
 
-Arrays are float32 except `timesteps`. The same factory, split, seed, and settings give the same files.
+Arrays are float32 except `timesteps`. The same factory, split, seed, and config give the same files.
 
 ## Migrating from the old scripts
 

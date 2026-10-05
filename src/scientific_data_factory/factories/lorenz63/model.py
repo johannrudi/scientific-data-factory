@@ -61,7 +61,6 @@ class Lorenz63:
         x_dt = param[0] * (y[1] - y[0])
         y_dt = y[0] * (param[1] - y[2]) - y[1]
         z_dt = y[0] * y[1] - param[2] * y[2]
-        # return right-hand side
         return np.array([x_dt, y_dt, z_dt])
 
     def simulate(
@@ -82,7 +81,8 @@ class Lorenz63:
         """
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, param),
-            np.array(self.initial_condition, dtype=np.float64),
-            timesteps,
+            rhs=lambda t, y: self.rhs(t, y, param),
+            y0=np.array(self.initial_condition, dtype=np.float64),
+            timesteps_eval=timesteps,
+            method="BDF",
         )

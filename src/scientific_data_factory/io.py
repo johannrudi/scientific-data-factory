@@ -1,7 +1,7 @@
 """Storage-neutral array stores; ``NpyStore`` is the only implementation in M1."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -196,7 +196,7 @@ class NpyStore:
 @contextmanager
 def writing(
     store: ArrayStore, path: Path, shape: tuple[int, ...], dtype: DTypeLike
-) -> Iterator[ArrayWriter]:
+) -> Generator[ArrayWriter]:
     """Yield a writer, closing it on success and aborting it on any exception.
 
     Args:

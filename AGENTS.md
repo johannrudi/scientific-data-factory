@@ -30,7 +30,7 @@ uv run data-factory ar1 all --split check --n-samples 10 --n-vars 2 --save-dir <
 # fhnsg with a parameter file
 uv run data-factory fhnsg all --split test --load-params <params file> --save-dir <tmp dir>
 
-# print settings and paths without computing anything
+# print the config and paths without computing anything
 uv run data-factory fhn all --dry-run
 
 # sparse grid points (edit config/config.py first)
@@ -39,8 +39,8 @@ cd SparseGridPoints && uv run python get_SG_points.py
 
 - Stages run in order, each loading the previous stage's output; `all` runs every stage.
 - Output names follow `{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_Nt{Nt}_dt{dt}].npy`, with `datatype` one of `params`, `states`, `timesteps`, `stats`.
-- Use `--save-dir` in a scratch or temp directory for checks, and delete it afterwards.
-- Delete any outputs you create under `./generated_data/`.
+- Always use `--save-dir` to a scratch or temp directory for checks, and delete it immediately or as the last step in a session.
+- Delete any scratch output you create under `./generated_data/`.
 
 ## Quality checks
 

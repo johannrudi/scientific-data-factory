@@ -84,7 +84,6 @@ class FitzhughNagumo:
         del t  # unused
         x_dt = param[2] * (y[0] - y[0] ** 3 / 3.0 + y[1] + self.stimulus)
         y_dt = -1.0 / param[2] * (y[0] - param[0] + param[1] * y[1])
-        # return right-hand side
         return np.array([x_dt, y_dt])
 
     def simulate(
@@ -105,7 +104,8 @@ class FitzhughNagumo:
         """
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, param),
-            np.array(self.initial_condition, dtype=np.float64),
-            timesteps,
+            rhs=lambda t, y: self.rhs(t, y, param),
+            y0=np.array(self.initial_condition, dtype=np.float64),
+            timesteps_eval=timesteps,
+            method="BDF",
         )

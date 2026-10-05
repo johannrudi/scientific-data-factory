@@ -183,6 +183,7 @@ class GaussianPrior(_GaussianBase):
         Returns:
             Float64 parameters of shape ``(n_samples, n_params)``.
         """
+        del split  # unused
         return self._draw(n_samples, rng)
 
 
@@ -227,6 +228,7 @@ class TruncatedGaussianPrior(_GaussianBase):
         Raises:
             RuntimeError: If the bounds reject almost all draws.
         """
+        del split  # unused
         lo, hi = np.asarray(self.bounds).T
         return rejection_sample(
             lambda n: self._draw(n, rng),
@@ -264,6 +266,7 @@ class LoadedParams:
             ValueError: If the split has no file or the shape does not match.
             FileNotFoundError: If the file does not exist.
         """
+        del rng  # unused
         if split not in self.param_files:
             raise ValueError(
                 f"no parameter file for split {split!r}; known splits: "

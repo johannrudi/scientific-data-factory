@@ -179,7 +179,9 @@ def model_tag(model: Model) -> tuple[str, ...]:
 
 
 def embed(
-    nominal: Mapping[str, float], names: Sequence[str], param: np.ndarray
+    nominal: Mapping[str, float],
+    names: Sequence[str],
+    param: np.ndarray,
 ) -> np.ndarray:
     """Embed sampled parameters into the nominal parameter vector.
 
