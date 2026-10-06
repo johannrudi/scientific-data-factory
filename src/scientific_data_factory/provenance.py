@@ -147,23 +147,69 @@ def spec_to_dict(spec: FactorySpec) -> dict[str, Any]:
     return _convert(spec, "")
 
 
-def spec_sha256(spec: FactorySpec) -> str:
-    """Return the sha256 of the canonical JSON of a spec.
+# spec fields hashed per stage, cumulative: each stage adds the fields it uses
+STAGE_SPEC_FIELDS: dict[str, tuple[str, ...]] = {
+    "params": ("name", "prior", "accept"),
+    "states": ("name", "prior", "accept", "model"),
+    "stats": ("name", "prior", "accept", "model", "statistics"),
+    "finalize": (
+        "name",
+        "prior",
+        "accept",
+        "model",
+        "statistics",
+        "validation_fraction",
+        "scaling",
+        "index_selector",
+    ),
+}
+
+# spec fields never hashed: the command line can override them, and the values
+# actually used are written to each sidecar's config and checked there
+RUN_DEFAULT_FIELDS = ("splits", "seed", "n_replicas", "time_grid")
+
+
+def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:
+    """Return the sha256 of the spec fields a stage depends on.
+
+    The whole spec is converted first, so every field is still validated.
+
+    Args:
+        spec: Factory spec.
+        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+
+    Returns:
+        Hex digest of the sorted, compact JSON of the spec type and the
+        stage's fields of ``spec_to_dict(spec)``.
+
+    Raises:
+        ValueError: If the stage is unknown or a float is not finite.
+        TypeError: If the spec cannot be converted.
+    """
+    if stage not in STAGE_SPEC_FIELDS:
+        raise ValueError(
+            f"unknown stage {stage!r}, known: {', '.join(STAGE_SPEC_FIELDS)}"
+        )
+    full = spec_to_dict(spec)
+    data = {"type": full["type"], **{f: full[f] for f in STAGE_SPEC_FIELDS[stage]}}
+    text = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def stage_spec_hashes(spec: FactorySpec) -> dict[str, str]:
+    """Return the spec hash of every stage.
 
     Args:
         spec: Factory spec.
 
     Returns:
-        Hex digest of the sorted, compact JSON of ``spec_to_dict(spec)``.
+        ``stage_spec_sha256(spec, stage)`` per stage of ``STAGE_SPEC_FIELDS``.
 
     Raises:
         ValueError: If a float is not finite.
         TypeError: If the spec cannot be converted.
     """
-    text = json.dumps(
-        spec_to_dict(spec), sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    return hashlib.sha256(text.encode()).hexdigest()
+    return {stage: stage_spec_sha256(spec, stage) for stage in STAGE_SPEC_FIELDS}
 
 
 def _git(directory: Path, *args: str) -> bytes:

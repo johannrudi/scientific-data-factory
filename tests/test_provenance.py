@@ -17,9 +17,17 @@ from scientific_data_factory import cli
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
-from scientific_data_factory.provenance import git_state, spec_sha256, spec_to_dict
-from scientific_data_factory.sidecar import read_sidecar
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.provenance import (
+    RUN_DEFAULT_FIELDS,
+    STAGE_SPEC_FIELDS,
+    git_state,
+    spec_to_dict,
+    stage_spec_hashes,
+    stage_spec_sha256,
+)
+from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
+from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.subsets import DatasetSlice, IndexSet
 
 
 def module_level_accept(param: np.ndarray) -> np.ndarray:
@@ -150,7 +158,9 @@ def test_equal_fields_different_class_differ() -> None:
     twin = dataclasses.replace(
         spec, prior=Twin(("alpha", "beta"), (0.4, 0.4), (0.3, 0.4))
     )
-    assert spec_sha256(twin) != spec_sha256(other)
+    assert stage_spec_hashes(twin) != stage_spec_hashes(other)
+    for stage in STAGE_SPEC_FIELDS:
+        assert stage_spec_sha256(twin, stage) != stage_spec_sha256(other, stage)
 
 
 def test_stable_callables_are_named() -> None:
@@ -182,11 +192,17 @@ def test_unstable_callables_raise(accept: Callable[[np.ndarray], np.ndarray]) ->
 
 
 def test_hash_stable_and_sensitive() -> None:
-    """Check that the hash is stable and changes with a prior value."""
+    """Check that the stage hashes are stable and change with a prior value."""
     spec = FACTORIES["fhn"]
-    assert spec_sha256(spec) == spec_sha256(spec)
-    assert len(spec_sha256(spec)) == 64
-    assert spec_sha256(with_prior_mean((0.41, 0.4))) != spec_sha256(spec)
+    hashes = stage_spec_hashes(spec)
+    assert list(hashes) == ["params", "states", "stats", "finalize"]
+    assert hashes == stage_spec_hashes(spec)
+    assert all(len(h) == 64 for h in hashes.values())
+    assert len(set(hashes.values())) == 4
+    changed = stage_spec_hashes(with_prior_mean((0.41, 0.4)))
+    assert all(changed[stage] != hashes[stage] for stage in hashes)
+    with pytest.raises(ValueError, match="unknown stage 'all'"):
+        stage_spec_sha256(spec, "all")
 
 
 def test_non_finite_value_raises() -> None:
@@ -196,7 +212,7 @@ def test_non_finite_value_raises() -> None:
 
 
 def test_sidecar_spec_hash_ignores_cli_overrides(tmp_path: Path) -> None:
-    """Check that --n-vars and --n-replicas keep the registry spec hash (#34)."""
+    """Check that --n-vars and --n-replicas keep the registry states hash (#34)."""
     common = ["--split", "check", "--n-samples", "2", "--Nt", "10"]
     hashes = []
     for extra in ([], ["--n-vars", "3"], ["--n-replicas", "2"]):
@@ -206,7 +222,113 @@ def test_sidecar_spec_hash_ignores_cli_overrides(tmp_path: Path) -> None:
         assert cli.main(["ar1", "states", *argv]) == 0
         (states,) = (save_dir / "ar1").glob("*_states_*.npy")
         hashes.append(read_sidecar(states)["spec_sha256"])
-    assert hashes == [spec_sha256(FACTORIES["ar1"])] * 3
+    assert hashes == [stage_spec_sha256(FACTORIES["ar1"], "states")] * 3
+
+
+def test_stage_fields_cover_the_spec() -> None:
+    """Check that every spec field is hashed by finalize or is a run default."""
+    finalize = STAGE_SPEC_FIELDS["finalize"]
+    for f in dataclasses.fields(FactorySpec):
+        assert (f.name in finalize) != (f.name in RUN_DEFAULT_FIELDS), f.name
+    stages = list(STAGE_SPEC_FIELDS.values())
+    for previous, current in zip(stages, stages[1:]):
+        assert current[: len(previous)] == previous
+
+
+def test_run_defaults_leave_hashes_unchanged(toy_spec: FactorySpec) -> None:
+    """Check that seed, splits, replicas, and time grid change no stage hash."""
+    hashes = stage_spec_hashes(toy_spec)
+    for changes in (
+        {"seed": 7},
+        {"splits": {"train": 3}},
+        {"n_replicas": 2},
+        {"time_grid": TimeGrid(Nt=5, dt=0.1)},
+    ):
+        assert stage_spec_hashes(dataclasses.replace(toy_spec, **changes)) == hashes
+
+
+def select_first(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
+    """Select the first sample of every slice."""
+    del data, rng  # unused
+    return {"first": IndexSet(samples=np.array([0]))}
+
+
+def select_last(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
+    """Select the last sample of every slice."""
+    del rng  # unused
+    return {"last": IndexSet(samples=np.array([data.params.shape[0] - 1]))}
+
+
+def toy_record(save_dir: Path, spec: FactorySpec) -> dict[str, Any]:
+    """Run finalize of a toy spec on existing data and return its record.
+
+    Args:
+        save_dir: Save directory with the data of ``toy all``.
+        spec: Spec passed to ``cli.run``.
+
+    Returns:
+        The record.
+    """
+    assert cli.run(spec, ["finalize", "--save-dir", str(save_dir)]) == 0
+    path = save_dir / "toy" / "toy_record_nvars1_Nt20_dt0.5.json"
+    return json.loads(path.read_text())
+
+
+def test_finalize_fields_change_only_finalize_hash(
+    toy_spec: FactorySpec, tmp_path: Path
+) -> None:
+    """Check that finalize reruns on the old data after a finalize-only change."""
+    spec = dataclasses.replace(toy_spec, index_selector=select_first)
+    assert cli.run(spec, ["all", "--save-dir", str(tmp_path)]) == 0
+    base = toy_record(tmp_path, spec)
+    hashes = stage_spec_hashes(spec)
+    for changes in (
+        {"validation_fraction": 0.5},
+        {"scaling": {"params": "none"}},
+        {"index_selector": select_last},
+    ):
+        changed = dataclasses.replace(spec, **changes)
+        new_hashes = stage_spec_hashes(changed)
+        for stage in ("params", "states", "stats"):
+            assert new_hashes[stage] == hashes[stage]
+        assert new_hashes["finalize"] != hashes["finalize"]
+        record = toy_record(tmp_path, changed)
+        assert record["spec_sha256"] == new_hashes["finalize"]
+        assert (record["subsets"], record["scales"], record["index_sets"]) != (
+            base["subsets"],
+            base["scales"],
+            base["index_sets"],
+        )
+    record = toy_record(tmp_path, dataclasses.replace(spec, validation_fraction=0.5))
+    assert record["subsets"]["validation"]["samples"] == [3, 6]
+    record = toy_record(tmp_path, dataclasses.replace(spec, index_selector=select_last))
+    assert list(record["index_sets"]["train"]) == ["last"]
+
+
+@dataclasses.dataclass(frozen=True)
+class OtherToyStats:
+    """Toy statistics of another class, with the same number of values."""
+
+    names: tuple[str, ...] = ("mean", "std")
+
+    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+        """Return the mean and the standard deviation of all entries."""
+        return np.array([state.mean(), state.std()])
+
+
+def test_changed_statistics_reject_old_stats(
+    toy_spec: FactorySpec, tmp_path: Path
+) -> None:
+    """Check that new statistics keep the earlier hashes and reject old stats."""
+    assert cli.run(toy_spec, ["all", "--save-dir", str(tmp_path)]) == 0
+    changed = dataclasses.replace(toy_spec, statistics=OtherToyStats())
+    hashes = stage_spec_hashes(toy_spec)
+    new_hashes = stage_spec_hashes(changed)
+    assert new_hashes["params"] == hashes["params"]
+    assert new_hashes["states"] == hashes["states"]
+    assert new_hashes["stats"] != hashes["stats"]
+    with pytest.raises(ProvenanceError, match="spec_sha256"):
+        cli.run(changed, ["finalize", "--save-dir", str(tmp_path)])
 
 
 def git(repo: Path, *args: str) -> None:

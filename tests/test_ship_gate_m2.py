@@ -1,0 +1,107 @@
+"""Ship gate of plan 2026.001 M2: ``finalize`` is reproducible and detects tampering."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from scientific_data_factory import cli
+from scientific_data_factory.sidecar import ProvenanceError
+
+RECORD = "fhn_record_Nt2000_dt0.2.json"
+N = ["--n-samples", "20"]
+
+
+def load_record(directory: Path) -> dict[str, Any]:
+    """Return the fhn record of a save directory without the run-specific fields.
+
+    Args:
+        directory: Save directory of the run.
+
+    Returns:
+        The record without ``activity.started``, ``duration_s``, and ``command``.
+    """
+    record = json.loads((directory / "fhn" / RECORD).read_text())
+    for key in ("started", "duration_s", "command"):
+        del record["activity"][key]
+    return record
+
+
+def npy_bytes(directory: Path) -> dict[str, bytes]:
+    """Return the bytes of every ``.npy`` file of the fhn directory.
+
+    Args:
+        directory: Save directory of the run.
+
+    Returns:
+        File content per file name.
+    """
+    return {p.name: p.read_bytes() for p in (directory / "fhn").glob("*.npy")}
+
+
+def test_finalize_is_reproducible_and_detects_tampering(tmp_path: Path) -> None:
+    """Check that the split order does not change the record and tampering raises."""
+    dir1 = tmp_path / "all"
+    dir2 = tmp_path / "stages"
+    assert cli.main(["fhn", "all", *N, "--save-dir", str(dir1)]) == 0
+    # run the splits in the reverse order of all
+    for split in ("train", "test"):
+        for stage in ("params", "states", "stats"):
+            argv = ["fhn", stage, "--split", split, *N, "--save-dir", str(dir2)]
+            assert cli.main(argv) == 0
+    assert cli.main(["fhn", "finalize", *N, "--save-dir", str(dir2)]) == 0
+
+    arrays1 = npy_bytes(dir1)
+    arrays2 = npy_bytes(dir2)
+    assert sorted(arrays1) == sorted(arrays2)
+    for name, content in arrays1.items():
+        assert content == arrays2[name], name
+
+    record = load_record(dir1)
+    assert record == load_record(dir2)
+
+    # the scales come from rows [0, 16) of the train files
+    files = dir1 / "fhn"
+    scales = record["scales"]
+    params = np.load(files / "fhn_train_N20_params.npy")[:16].astype(np.float64)
+    states = np.load(files / "fhn_train_N20_states_Nt2000_dt0.2.npy")[:16].astype(
+        np.float64
+    )
+    for datatype, array, axis in [
+        ("params", params, (0,)),
+        ("states", states, (0, 2)),
+    ]:
+        scale = scales[datatype]
+        np.testing.assert_allclose(
+            -np.array(scale["add"]), np.mean(array, axis=axis), rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            1 / np.array(scale["mult"]), np.std(array, axis=axis), rtol=1e-12
+        )
+    stats = np.load(files / "fhn_train_N20_stats_Nt2000_dt0.2.npy")[:16].astype(
+        np.float64
+    )
+    scale = scales["stats"]
+    for col, constant in enumerate(scale["constant"]):
+        if constant:
+            continue
+        np.testing.assert_allclose(
+            -scale["add"][col], np.nanmean(stats[:, col]), rtol=1e-12
+        )
+        np.testing.assert_allclose(
+            1 / scale["mult"][col], np.nanstd(stats[:, col]), rtol=1e-12
+        )
+
+    rows = record["index_sets"]["validation"]["representative"]["rows"]
+    assert rows
+    assert all(16 <= row < 20 for row in rows)
+
+    # flip the last byte of the train states, in the data area after the header
+    path = files / "fhn_train_N20_states_Nt2000_dt0.2.npy"
+    content = bytearray(path.read_bytes())
+    content[-1] ^= 0xFF
+    path.write_bytes(bytes(content))
+    with pytest.raises(ProvenanceError, match="changed after it was written"):
+        cli.main(["fhn", "finalize", *N, "--save-dir", str(dir1)])

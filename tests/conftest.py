@@ -65,6 +65,15 @@ class ToyStats:
         return np.array([state.mean(), state.std()])
 
 
+@pytest.fixture(autouse=True)
+def allow_dirty_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Skip the dirty-tree prompt of ``all``, as stdin is no terminal under pytest.
+
+    Tests of the prompt remove the variable with ``monkeypatch.delenv``.
+    """
+    monkeypatch.setenv("DATA_FACTORY_ALLOW_DIRTY", "1")
+
+
 TOY_PRIOR = GaussianPrior(("a", "b"), (1.0, 2.0), (0.1, 0.1))
 TOY_GRID = TimeGrid(Nt=20, dt=0.5)
 

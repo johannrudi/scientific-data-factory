@@ -135,3 +135,16 @@ def test_file_name_rejects(kwargs: dict) -> None:
     """Check that file_name rejects invalid tokens, counts, and dt collisions."""
     with pytest.raises(ValueError):
         file_name(**kwargs)
+
+
+def test_record_name() -> None:
+    """Check the record name with replicas, a model tag, and the time grid."""
+    name = file_name(
+        "ar1",
+        "record",
+        tag=("nvars2",),
+        n_replicas=10,
+        time_grid=GRID,
+        ext="json",
+    )
+    assert name == "ar1_record_R10_nvars2_Nt2000_dt0.2.json"

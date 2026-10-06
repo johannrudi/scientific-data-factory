@@ -6,6 +6,7 @@ import numpy as np
 
 PARAMS_STAGE = 1
 STATES_STAGE = 2
+FINALIZE_STAGE = 3
 
 
 def rng_for(
@@ -19,8 +20,9 @@ def rng_for(
 
     Args:
         seed: Base seed of the factory.
-        split: Split name.
-        stage: Stage number, ``PARAMS_STAGE`` or ``STATES_STAGE``.
+        split: Split or subset name.
+        stage: Stage number, ``PARAMS_STAGE``, ``STATES_STAGE``, or
+            ``FINALIZE_STAGE``.
         sample: Sample index; ``None`` for a generator shared by the whole stage.
         replica: Replica index of the sample.
 

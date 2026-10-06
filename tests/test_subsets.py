@@ -1,9 +1,31 @@
 """Tests for the subsets and their scales."""
 
+import dataclasses
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
-from scientific_data_factory.subsets import Subset, compute_scale, make_subsets
+from scientific_data_factory import cli
+from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.subsets import (
+    DatasetSlice,
+    IndexSet,
+    Subset,
+    compute_scale,
+    make_subsets,
+)
+
+# stats of every dataset slice seen by record_stats
+SEEN_STATS: list[np.ndarray | None] = []
+
+
+def record_stats(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
+    """Record the stats of the slice and select nothing."""
+    del rng  # unused
+    SEEN_STATS.append(data.stats)
+    return {}
 
 
 def test_subsets_without_replicas() -> None:
@@ -82,3 +104,21 @@ def test_scaling_none_and_unknown() -> None:
     }
     with pytest.raises(ValueError, match="minmax"):
         compute_scale(array, (0, 3), (0,), ["a", "b"], "minmax")
+
+
+def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> None:
+    """Check that a factory without statistics has no stats in its record."""
+    assert "stats" in det_spec.scaling
+    spec = dataclasses.replace(det_spec, index_selector=record_stats)
+    SEEN_STATS.clear()
+    assert cli.run(spec, ["all", "--save-dir", str(tmp_path)]) == 0
+    directory = tmp_path / "det"
+    assert not list(directory.glob("*stats*"))
+    record = json.loads((directory / "det_record_Nt20_dt0.5.json").read_text())
+    assert list(record["artifacts"]) == ["test", "train", "timesteps"]
+    for split in ("test", "train"):
+        assert list(record["artifacts"][split]) == ["params", "states"]
+    assert "stats" not in record["scales"]
+    assert list(record["scales"]) == ["reference_subset", "params", "states"]
+    assert list(record["index_sets"]) == ["train", "validation", "test"]
+    assert SEEN_STATS == [None, None, None]

@@ -29,7 +29,7 @@ from scientific_data_factory.io import (
 from scientific_data_factory.naming import check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams, rejection_sample
-from scientific_data_factory.provenance import software_info, spec_sha256
+from scientific_data_factory.provenance import software_info, stage_spec_hashes
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.sidecar import (
     ProvenanceError,
@@ -67,8 +67,9 @@ class RunConfig:
         dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
-        spec_sha256: Hash of the spec as defined in code, before the command
-            line overrides; ``None`` means the stages hash the spec they get.
+        spec_hashes: Per-stage hashes of the spec as defined in code, before
+            the command line overrides, set by ``cli.run``; ``None`` means the
+            stage computes ``stage_spec_hashes(spec)`` of the spec it receives.
     """
 
     split: str
@@ -81,7 +82,7 @@ class RunConfig:
     dry_run: bool = False
     store: ArrayStore = field(default_factory=NpyStore)
     block_rows: int = 256
-    spec_sha256: str | None = None
+    spec_hashes: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         """Validate the config.
@@ -228,14 +229,35 @@ def _print_config(
         "save_dir": run.save_dir,
         "format": run.store.format,
     }
-    print(f" {spec.name} - {run.split} - {stage} ".center(_RULE_WIDTH, "="))
+    _print_block(
+        f"{spec.name} - {run.split} - {stage}", config, inputs, outputs, run.dry_run
+    )
+
+
+def _print_block(
+    title: str,
+    config: Mapping[str, Any],
+    inputs: Sequence[Path],
+    outputs: Sequence[Path],
+    dry_run: bool,
+) -> None:
+    """Print a banner, the config, the input and output paths, and the dry run.
+
+    Args:
+        title: Banner text, centered in a rule of ``=``.
+        config: Value per config key, one ``key: value`` line each.
+        inputs: Paths read by the stage.
+        outputs: Paths written by the stage.
+        dry_run: Print that nothing is written.
+    """
+    print(f" {title} ".center(_RULE_WIDTH, "="))
     for key, value in config.items():
         print(f"{key}: {value}")
     for path in inputs:
         print(f"input: {path}")
     for path in outputs:
         print(f"output: {path}")
-    if run.dry_run:
+    if dry_run:
         print("dry run: nothing written")
 
 
@@ -245,7 +267,8 @@ def _create_command(spec: FactorySpec, run: RunConfig, stage: str) -> str:
     Args:
         spec: Factory spec.
         run: Run config.
-        stage: Stage that creates the missing file, ``params`` or ``states``.
+        stage: Stage that creates the missing file, ``params``, ``states``, or
+            ``stats``.
 
     Returns:
         The ``data-factory`` command line.
@@ -260,7 +283,7 @@ def _create_command(spec: FactorySpec, run: RunConfig, stage: str) -> str:
         command += f" --seed {run.seed}"
     command += f" --save-dir {shlex.quote(str(run.save_dir))}"
     grid = run.time_grid
-    if stage == "states" and (
+    if stage in ("states", "stats") and (
         grid.Nt != spec.time_grid.Nt or grid.dt != spec.time_grid.dt
     ):
         command += f" --Nt {grid.Nt} --dt {grid.dt:g}"
@@ -318,13 +341,13 @@ class _Provenance:
     Attributes:
         started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
         t0: ``time.perf_counter()`` at the start.
-        spec_sha256: Hash of the spec as defined in code.
+        spec_hashes: Per-stage hashes of the spec as defined in code.
         software: Git state and software versions of the current run.
     """
 
     started: str
     t0: float
-    spec_sha256: str
+    spec_hashes: Mapping[str, str]
     software: dict[str, Any]
 
     @classmethod
@@ -333,7 +356,7 @@ class _Provenance:
 
         Args:
             spec: Factory spec.
-            run: Run config; its ``spec_sha256``, if set, is used instead of
+            run: Run config; its ``spec_hashes``, if set, are used instead of
                 hashing ``spec``.
 
         Returns:
@@ -342,8 +365,10 @@ class _Provenance:
         return cls(
             started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             t0=time.perf_counter(),
-            spec_sha256=(
-                run.spec_sha256 if run.spec_sha256 is not None else spec_sha256(spec)
+            spec_hashes=(
+                dict(run.spec_hashes)
+                if run.spec_hashes is not None
+                else stage_spec_hashes(spec)
             ),
             software=software_info(),
         )
@@ -372,6 +397,8 @@ class _Provenance:
     ) -> Path:
         """Write the sidecar of a finished array with this run's provenance.
 
+        The sidecar's ``spec_sha256`` is the spec hash of ``stage``.
+
         Args:
             info: Description of the finished array, with its sha256.
             run: Run config.
@@ -396,7 +423,7 @@ class _Provenance:
             run=run,
             config=config,
             seed=seed,
-            spec_sha256=self.spec_sha256,
+            spec_sha256=self.spec_hashes[stage],
             software=self.software,
             started=self.started,
             duration_s=self.elapsed() if duration_s is None else duration_s,
@@ -411,7 +438,7 @@ def _checked_input(
     stage: str,
     expected: Mapping[str, Any],
     prov: _Provenance,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     """Read an input's sidecar, check it, and warn on another git state.
 
     Args:
@@ -423,7 +450,7 @@ def _checked_input(
         prov: Provenance of the current run.
 
     Returns:
-        The input entry ``{"file": name, "sha256": sha256}`` of the sidecar.
+        The checked sidecar.
 
     Raises:
         ProvenanceError: If the sidecar is missing (the message names the
@@ -439,6 +466,19 @@ def _checked_input(
         ) from exc
     check_input(path, sidecar, expected)
     warn_git_state(path, sidecar, prov.software)
+    return sidecar
+
+
+def _input_entry(path: Path, sidecar: Mapping[str, Any]) -> dict[str, str]:
+    """Return the input entry of a checked input.
+
+    Args:
+        path: Path of the input array.
+        sidecar: Its sidecar.
+
+    Returns:
+        ``{"file": name, "sha256": sha256}``.
+    """
     return {"file": path.name, "sha256": sidecar["sha256"]}
 
 
@@ -448,7 +488,8 @@ def _expected(
     """Return the expected sidecar values of an input check.
 
     Args:
-        spec_hash: Spec hash of the current run.
+        spec_hash: Hash of the spec fields the input's stage depends on
+            (``provenance.stage_spec_sha256``), of the spec as defined in code.
         config: Config of the current run, as written to its sidecars.
         keys: Config keys to compare.
 
@@ -624,7 +665,7 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
     Raises:
         FileNotFoundError: If the ``params`` file is missing.
         ProvenanceError: If the ``params`` sidecar is missing, the file changed
-            after it was written, or its spec hash, seed, or ``n_replicas``
+            after it was written, or its ``params`` spec hash, seed, or ``n_replicas``
             differs from this run.
         ValueError: If the ``params`` file or a trajectory has the wrong shape.
         SimulationError: If any trajectory failed or is not finite.
@@ -641,14 +682,15 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
     config = _simulation_config(spec, run)
 
     params = _open_input(spec, run, in_path, "params", n_rows=run.n_rows)
-    params_input = _checked_input(
+    params_sidecar = _checked_input(
         spec,
         run,
         in_path,
         "params",
-        _expected(prov.spec_sha256, config, ("seed", "n_replicas")),
+        _expected(prov.spec_hashes["params"], config, ("seed", "n_replicas")),
         prov,
     )
+    params_input = _input_entry(in_path, params_sidecar)
     n_params = len(spec.prior.names)
     if params.ndim != 2 or params.shape[1] != n_params:
         raise ValueError(
@@ -750,9 +792,9 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
     Raises:
         FileNotFoundError: If the ``states`` or ``timesteps`` file is missing.
         ProvenanceError: If an input sidecar is missing, an input changed after
-            it was written, or a recorded field differs from this run: spec
-            hash, seed, ``n_replicas``, time grid, and model options for
-            ``states``; only the time grid for ``timesteps``.
+            it was written, or a recorded field differs from this run: the
+            ``states`` spec hash, seed, ``n_replicas``, time grid, and model
+            options for ``states``; only the time grid for ``timesteps``.
         ValueError: If the timesteps or a statistics vector have the wrong shape.
     """
     stage_desc = f"{spec.name} {run.split} stats"
@@ -772,20 +814,21 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
     config = _simulation_config(spec, run)
 
     states = _open_input(spec, run, states_in, "states", n_rows=run.n_rows, mmap=True)
-    states_input = _checked_input(
+    states_sidecar = _checked_input(
         spec,
         run,
         states_in,
         "states",
         _expected(
-            prov.spec_sha256,
+            prov.spec_hashes["states"],
             config,
             ("seed", "n_replicas", "time_grid", "model_options"),
         ),
         prov,
     )
+    states_input = _input_entry(states_in, states_sidecar)
     timesteps = _open_input(spec, run, ts_in, "states")
-    ts_input = _checked_input(
+    ts_sidecar = _checked_input(
         spec,
         run,
         ts_in,
@@ -793,6 +836,7 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
         {"config.time_grid": config["time_grid"]},
         prov,
     )
+    ts_input = _input_entry(ts_in, ts_sidecar)
     if timesteps.shape != (run.time_grid.Nt,):
         raise ValueError(
             f"timesteps file {ts_in} has shape {timesteps.shape}, expected "

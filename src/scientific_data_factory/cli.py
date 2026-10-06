@@ -4,7 +4,10 @@ Usage::
 
     data-factory                              # lists factories
     data-factory <factory>                    # lists stages
-    data-factory <factory> <stage> [options]  # stage: params | states | stats | all
+    data-factory <factory> <stage> [options]  # stage: params | states | stats | finalize | all
+
+``all`` runs ``params``, ``states``, and ``stats`` per split, then ``finalize``
+once if it ran every split of the spec.
 """
 
 import argparse
@@ -14,7 +17,8 @@ from pathlib import Path
 from typing import Any
 
 from scientific_data_factory.prior import LoadedParams
-from scientific_data_factory.provenance import spec_sha256
+from scientific_data_factory.provenance import confirm_clean_tree, stage_spec_hashes
+from scientific_data_factory.record import generate_record
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
     RunConfig,
@@ -23,12 +27,12 @@ from scientific_data_factory.stages import (
     generate_stats,
 )
 
-STAGES = ("params", "states", "stats", "all")
+STAGES = ("params", "states", "stats", "finalize", "all")
 
 USAGE = """\
 data-factory                              # lists factories
 data-factory <factory>                    # lists stages
-data-factory <factory> <stage> [options]  # stage: params | states | stats | all"""
+data-factory <factory> <stage> [options]  # stage: params | states | stats | finalize | all"""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,7 +111,8 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         "--split",
         default=None,
         help="split name; required for params, states, stats; for all, omitted "
-        f"means every split of the spec ({', '.join(spec.splits)})",
+        f"means every split of the spec ({', '.join(spec.splits)}); not allowed "
+        "for finalize",
     )
     parser.add_argument(
         "--n-samples",
@@ -157,6 +162,11 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="print the config and paths, compute nothing",
+    )
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="run on a dirty git tree without asking; also DATA_FACTORY_ALLOW_DIRTY=1",
     )
     model = spec.model
     for opt in type(model).cli_options:
@@ -224,6 +234,10 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     Returns:
         The exit status, ``0`` on success. User errors exit with status 2
         through ``argparse``; errors from the stages propagate.
+
+    Raises:
+        SystemExit: On a user error, or if ``all`` runs on a dirty git tree
+            without ``--allow-dirty`` and the run is not confirmed.
     """
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
@@ -233,9 +247,14 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     parser = _build_argument_parser(spec)
     args = parser.parse_args(argv)
 
-    if args.stage != "all" and args.split is None:
+    if args.stage == "finalize" and args.split is not None:
+        parser.error("finalize reads every split of the spec; omit --split")
+    load_params = getattr(args, "load_params", None)
+    if load_params is not None and args.stage in ("states", "stats", "finalize"):
+        parser.error("--load-params applies to the params stage")
+    if args.stage not in ("all", "finalize") and args.split is None:
         parser.error(f"--split is required for stage {args.stage}")
-    if getattr(args, "load_params", None) is not None and args.split is None:
+    if load_params is not None and args.split is None:
         parser.error("--load-params needs --split")
     splits: list[str] = [args.split] if args.split is not None else list(spec.splits)
     sizes: dict[str, int] = {}
@@ -251,7 +270,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         sizes[split] = n_samples
 
     # hash the spec as defined in code, before the overrides
-    registry_sha256 = spec_sha256(spec)
+    registry_hashes = stage_spec_hashes(spec)
     try:
         effective_spec = _apply_cli_overrides(spec, args)
         time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
@@ -264,12 +283,16 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
                 seed=args.seed,
                 save_dir=args.save_dir,
                 dry_run=args.dry_run,
-                spec_sha256=registry_sha256,
+                spec_hashes=registry_hashes,
             )
             for split, n_samples in sizes.items()
         ]
     except ValueError as exc:
         parser.error(str(exc))
+
+    # a dry run writes nothing, so it needs no confirmation
+    if not args.dry_run:
+        confirm_clean_tree(args.stage, args.allow_dirty)
 
     for config in runs:
         if args.stage in ("params", "all"):
@@ -278,4 +301,6 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
             generate_states(effective_spec, config)
         if args.stage in ("stats", "all"):
             generate_stats(effective_spec, config)
+    if args.stage in ("finalize", "all") and set(sizes) == set(spec.splits):
+        generate_record(effective_spec, runs)
     return 0

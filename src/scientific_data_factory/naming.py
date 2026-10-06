@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from scientific_data_factory.spec import TimeGrid
 
-DATATYPES = ("params", "states", "timesteps", "stats")
+DATATYPES = ("params", "states", "timesteps", "stats", "record")
 
 _IDENTIFIER = re.compile(r"^[a-z0-9]+$")
 _TAG_TOKEN = re.compile(r"^[a-z][a-z0-9.]*$")

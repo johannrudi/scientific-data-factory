@@ -6,6 +6,7 @@ from pathlib import Path
 
 from scientific_data_factory.cli import run
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
+from scientific_data_factory.factories.fhn.selectors import select_indices
 from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.prior import LoadedParams, TruncatedGaussianPrior
 from scientific_data_factory.spec import FactorySpec, TimeGrid
@@ -21,6 +22,7 @@ SPEC = FactorySpec(
     model=FitzhughNagumo(),
     time_grid=TimeGrid(Nt=2000, dt=0.2),
     statistics=SpikeStatistics(),
+    index_selector=select_indices,
 )
 
 SG_SPEC = dataclasses.replace(

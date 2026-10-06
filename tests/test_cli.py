@@ -1,13 +1,17 @@
 """Tests for the command line interface, using the toy factories."""
 
 import dataclasses
+import json
 import re
+import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
-from scientific_data_factory import cli
+from scientific_data_factory import cli, provenance
+from scientific_data_factory.sidecar import ProvenanceError
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 
 pytestmark = pytest.mark.usefixtures("toy_registry")
@@ -34,11 +38,12 @@ def test_dry_run_writes_nothing_and_prints_paths(
         "toy_train_N6_params.npy",
         "toy_train_N6_states_nvars1_Nt20_dt0.5.npy",
         "toy_train_N6_stats_nvars1_Nt20_dt0.5.npy",
+        "toy_record_nvars1_Nt20_dt0.5.json",
     ]
     for name in expected:
         assert f"output: {save_dir / 'toy' / name}" in out
     assert f"input: {save_dir / 'toy' / 'toy_test_N4_params.npy'}" in out
-    assert out.count("dry run: nothing written") == 6
+    assert out.count("dry run: nothing written") == 7
 
 
 def test_model_option_tags_states_and_reuses_params(tmp_path: Path) -> None:
@@ -170,3 +175,158 @@ def test_unknown_factory(capsys: pytest.CaptureFixture[str]) -> None:
     assert "unknown factory nope; known factories: toy, det, toyloaded" in (
         capsys.readouterr().err
     )
+
+
+DIRTY_STATE = {
+    "git_commit": "0" * 40,
+    "git_dirty": True,
+    "git_diff_sha256": "f" * 64,
+    "git_untracked": [],
+}
+DIRTY_WARNING = "warning: uncommitted changes in tracked files"
+RECORD = "toy_record_nvars1_Nt20_dt0.5.json"
+
+
+def fake_git_state(directory: Path) -> dict[str, Any]:
+    """Return a dirty git state without running git."""
+    del directory  # unused
+    return dict(DIRTY_STATE)
+
+
+@pytest.fixture
+def dirty_tree(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """Fake a dirty git tree, remove the allow variable, and drop the terminal.
+
+    The git state is faked instead of running git on a dirty repository.
+    """
+    monkeypatch.setattr(provenance, "git_state", fake_git_state)
+    monkeypatch.delenv("DATA_FACTORY_ALLOW_DIRTY", raising=False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    return monkeypatch
+
+
+@pytest.mark.parametrize(
+    ("extra_argv", "env_value", "runs"),
+    [
+        ([], None, False),
+        ([], "0", False),
+        ([], "true", False),
+        ([], "1", True),
+        (["--allow-dirty"], None, True),
+    ],
+)
+def test_dirty_all(
+    dirty_tree: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra_argv: list[str],
+    env_value: str | None,
+    runs: bool,
+) -> None:
+    """Check that all on a dirty tree runs only with the flag or the variable 1."""
+    if env_value is not None:
+        dirty_tree.setenv("DATA_FACTORY_ALLOW_DIRTY", env_value)
+    save_dir = tmp_path / "out"
+    argv = ["toy", "all", *extra_argv, "--save-dir", str(save_dir)]
+    if runs:
+        assert cli.main(argv) == 0
+        record = json.loads((save_dir / "toy" / RECORD).read_text())
+        assert record["software"]["git_dirty"] is True
+        assert record["software"]["git_diff_sha256"] == "f" * 64
+    else:
+        with pytest.raises(SystemExit) as exc:
+            cli.main(argv)
+        assert "--allow-dirty" in str(exc.value)
+        assert "DATA_FACTORY_ALLOW_DIRTY=1" in str(exc.value)
+        assert not save_dir.exists()
+    assert DIRTY_WARNING in capsys.readouterr().err
+    assert not list(tmp_path.rglob("*.patch"))
+
+
+def test_dirty_single_stages_only_warn(
+    dirty_tree: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that single stages on a dirty tree run and warn without asking."""
+    save = ["--save-dir", str(tmp_path)]
+    for split in ("test", "train"):
+        for stage in ("params", "states", "stats"):
+            assert cli.main(["toy", stage, "--split", split, *save]) == 0
+            assert DIRTY_WARNING in capsys.readouterr().err
+    assert cli.main(["toy", "finalize", *save]) == 0
+    assert DIRTY_WARNING in capsys.readouterr().err
+    assert (tmp_path / "toy" / RECORD).is_file()
+    assert not list(tmp_path.rglob("*.patch"))
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["states", "--split", "test"],
+        ["stats", "--split", "test"],
+        ["finalize"],
+    ],
+)
+def test_load_params_rejected_outside_params(
+    argv: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that --load-params with states, stats, or finalize exits with 2."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["toyloaded", *argv, "--load-params", "x.npy"])
+    assert exc.value.code == 2
+    assert "--load-params applies to the params stage" in capsys.readouterr().err
+
+
+def test_load_params_accepted_with_params(tmp_path: Path) -> None:
+    """Check that the params stage accepts --load-params."""
+    rows = np.array([[1.0, 0.5], [2.0, 0.25], [3.0, 0.125]])
+    np.save(tmp_path / "rows.npy", rows, allow_pickle=False)
+    argv = ["toyloaded", "params", "--split", "test", "--save-dir", str(tmp_path)]
+    assert cli.main([*argv, "--load-params", str(tmp_path / "rows.npy")]) == 0
+    np.testing.assert_array_equal(
+        np.load(tmp_path / "toyloaded" / "toyloaded_test_N3_params.npy"), rows
+    )
+
+
+def test_finalize_rejects_split(capsys: pytest.CaptureFixture[str]) -> None:
+    """Check that finalize with --split exits with 2."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["toy", "finalize", "--split", "test"])
+    assert exc.value.code == 2
+    assert "omit --split" in capsys.readouterr().err
+
+
+def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
+    """Check that the record copies the loaded_param_file of the params sidecars."""
+    save = ["--save-dir", str(tmp_path / "out")]
+    for split in ("test", "train"):
+        rows = np.array([[1.0, 0.5], [2.0, 0.25], [3.0, 0.125]])
+        loaded = tmp_path / f"{split}.npy"
+        np.save(loaded, rows, allow_pickle=False)
+        split_argv = ["--split", split, *save]
+        argv = ["toyloaded", "params", *split_argv, "--load-params", str(loaded)]
+        assert cli.main(argv) == 0
+        assert cli.main(["toyloaded", "states", *split_argv]) == 0
+        assert cli.main(["toyloaded", "stats", *split_argv]) == 0
+    assert cli.main(["toyloaded", "finalize", *save]) == 0
+    directory = tmp_path / "out" / "toyloaded"
+    record = json.loads(
+        (directory / "toyloaded_record_nvars1_Nt20_dt0.5.json").read_text()
+    )
+    for split in ("test", "train"):
+        sidecar = json.loads(
+            (directory / f"toyloaded_{split}_N3_params.json").read_text()
+        )
+        entry = sidecar["config"]["loaded_param_file"]
+        assert entry["file"] == str((tmp_path / f"{split}.npy").resolve())
+        assert record["artifacts"][split]["loaded_param_file"] == entry
+
+
+def test_finalize_rejects_changed_sidecar_seed(tmp_path: Path) -> None:
+    """Check that an edited seed in a states sidecar makes finalize raise."""
+    assert cli.main(["toy", "all", "--save-dir", str(tmp_path)]) == 0
+    path = tmp_path / "toy" / "toy_train_N6_states_nvars1_Nt20_dt0.5.json"
+    sidecar = json.loads(path.read_text())
+    sidecar["config"]["seed"] += 1
+    path.write_text(json.dumps(sidecar, indent=2) + "\n")
+    with pytest.raises(ProvenanceError, match="config.seed"):
+        cli.main(["toy", "finalize", "--save-dir", str(tmp_path)])

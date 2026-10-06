@@ -62,7 +62,8 @@ def write_sidecar(
         run: Run config; gives the store format.
         config: Config the array depends on.
         seed: Seed description of the generator; ``None`` if none is used.
-        spec_sha256: Hash of the spec as defined in code.
+        spec_sha256: Hash of the spec fields this artifact's stage depends on
+            (``provenance.stage_spec_sha256``), of the spec as defined in code.
         software: Git state and software versions.
         started: UTC start time of the stage, ``YYYY-MM-DDTHH:MM:SSZ``.
         duration_s: Duration of the stage in seconds.
@@ -100,10 +101,25 @@ def write_sidecar(
         "software": dict(software),
     }
     path = sidecar_path(info.path)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=2, allow_nan=False) + "\n")
-    os.replace(tmp, path)
+    write_json(path, obj)
     return path
+
+
+def write_json(path: Path, obj: Mapping[str, Any]) -> None:
+    """Write a JSON object atomically through a temporary file.
+
+    Args:
+        path: Final path of the file.
+        obj: JSON-serializable object.
+
+    Raises:
+        ValueError: If a value is not finite.
+        TypeError: If a value cannot be written as JSON.
+    """
+    text = json.dumps(obj, indent=2, allow_nan=False) + "\n"
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def read_sidecar(npy_path: Path) -> dict[str, Any]:
