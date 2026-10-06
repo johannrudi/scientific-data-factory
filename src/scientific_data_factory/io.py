@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import DTypeLike
 
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.summary import SummaryAccumulator
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,11 @@ class ArrayStore(Protocol):
     ext: str
 
     def create(
-        self, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+        self,
+        path: Path,
+        shape: tuple[int, ...],
+        dtype: DTypeLike,
+        summary: SummaryAccumulator | None = None,
     ) -> ArrayWriter:
         """Create a writer for an array of the given shape and dtype.
 
@@ -70,6 +75,8 @@ class ArrayStore(Protocol):
             path: Final path of the array.
             shape: Array shape.
             dtype: Array dtype.
+            summary: Accumulator fed with the stored values of every written
+                block (after the cast to the file dtype); not fed if ``None``.
 
         Returns:
             A writer for the array.
@@ -95,15 +102,24 @@ class ArrayStore(Protocol):
 class NpyWriter:
     """Writer for a ``.npy`` file that appears under its final name only on close."""
 
-    def __init__(self, path: Path, shape: tuple[int, ...], dtype: DTypeLike) -> None:
+    def __init__(
+        self,
+        path: Path,
+        shape: tuple[int, ...],
+        dtype: DTypeLike,
+        summary: SummaryAccumulator | None = None,
+    ) -> None:
         """Create the temporary memory map.
 
         Args:
             path: Final path of the array.
             shape: Array shape.
             dtype: Array dtype.
+            summary: Accumulator fed with the stored values of every written
+                block (after the cast to the file dtype); not fed if ``None``.
         """
         self._path = path
+        self._summary = summary
         self._tmp = path.with_name(path.name + ".tmp")
         self._shape = shape
         self._dtype = np.dtype(dtype)
@@ -127,6 +143,9 @@ class NpyWriter:
         if block.shape != expected:
             raise ValueError(f"block has shape {block.shape}, expected {expected}")
         self._array[rows] = block
+        if self._summary is not None:
+            # feed the stored values, after the cast to the file dtype
+            self._summary.update(self._array[rows])
 
     def close(self) -> ArrayInfo:
         """Flush the array and move it to its final path.
@@ -152,19 +171,27 @@ class NpyStore:
     format = "npy"
     ext = "npy"
 
-    def create(self, path: Path, shape: tuple[int, ...], dtype: DTypeLike) -> NpyWriter:
+    def create(
+        self,
+        path: Path,
+        shape: tuple[int, ...],
+        dtype: DTypeLike,
+        summary: SummaryAccumulator | None = None,
+    ) -> NpyWriter:
         """Create a writer and the parent directory.
 
         Args:
             path: Final path of the array.
             shape: Array shape.
             dtype: Array dtype.
+            summary: Accumulator fed with the stored values of every written
+                block (after the cast to the file dtype); not fed if ``None``.
 
         Returns:
             A writer; the file appears at ``path`` on ``close``.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
-        return NpyWriter(path, shape, dtype)
+        return NpyWriter(path, shape, dtype, summary=summary)
 
     def open(
         self, path: Path, *, n_rows: int | None = None, mmap: bool = False
@@ -195,7 +222,11 @@ class NpyStore:
 
 @contextmanager
 def writing(
-    store: ArrayStore, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+    store: ArrayStore,
+    path: Path,
+    shape: tuple[int, ...],
+    dtype: DTypeLike,
+    summary: SummaryAccumulator | None = None,
 ) -> Generator[ArrayWriter]:
     """Yield a writer, closing it on success and aborting it on any exception.
 
@@ -204,11 +235,13 @@ def writing(
         path: Final path of the array.
         shape: Array shape.
         dtype: Array dtype.
+        summary: Accumulator fed with the stored values of every written
+            block (after the cast to the file dtype); not fed if ``None``.
 
     Yields:
         The writer.
     """
-    writer = store.create(path, shape, dtype)
+    writer = store.create(path, shape, dtype, summary=summary)
     try:
         yield writer
         writer.close()

@@ -7,6 +7,7 @@ import pytest
 from numpy.typing import DTypeLike
 
 from scientific_data_factory.io import ArrayInfo, NpyStore, writing
+from scientific_data_factory.summary import SummaryAccumulator
 
 DATA = np.arange(7 * 3 * 4, dtype=np.float32).reshape(7, 3, 4)
 
@@ -90,7 +91,11 @@ def test_failing_close_leaves_nothing(tmp_path: Path) -> None:
         ext = "npy"
 
         def create(
-            self, path: Path, shape: tuple[int, ...], dtype: DTypeLike
+            self,
+            path: Path,
+            shape: tuple[int, ...],
+            dtype: DTypeLike,
+            summary: SummaryAccumulator | None = None,
         ) -> FailingWriter:
             """Return a failing writer."""
             return FailingWriter(path)
@@ -126,3 +131,31 @@ def test_open_checks_rows_and_existence(tmp_path: Path) -> None:
         store.open(path, n_rows=6)
     with pytest.raises(FileNotFoundError, match="nope.npy"):
         store.open(tmp_path / "nope.npy")
+
+
+def test_summary_sees_every_block(tmp_path: Path) -> None:
+    """Check that the accumulator passed as summary sees every written block."""
+    fed = SummaryAccumulator(3, (0, 2))
+    path = tmp_path / "a.npy"
+    with writing(NpyStore(), path, DATA.shape, np.float32, summary=fed) as w:
+        w.write(slice(0, 3), DATA[0:3])
+        w.write(slice(3, 6), DATA[3:6])
+        w.write(slice(6, 7), DATA[6:7])
+    whole = SummaryAccumulator(3, (0, 2))
+    whole.update(DATA)
+    columns = ["x", "y", "z"]
+    assert fed.result(columns) == whole.result(columns)
+
+
+def test_summary_sees_stored_values(tmp_path: Path) -> None:
+    """Check that the summary describes the values after the cast to the file dtype."""
+    fed = SummaryAccumulator(2, (0,))
+    block = np.array([[1.0, 1e300], [3.0, 2.0]], dtype=np.float64)
+    with np.errstate(over="ignore"):
+        with writing(
+            NpyStore(), tmp_path / "a.npy", (2, 2), np.float32, summary=fed
+        ) as w:
+            w.write(slice(0, 2), block)
+    result = fed.result(["a", "b"])
+    assert result["count_nan"] == [0, 1]
+    assert result["max"] == [3.0, 2.0]
