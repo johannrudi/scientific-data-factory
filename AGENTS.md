@@ -27,6 +27,9 @@ uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
 uv run data-factory lorenz63 all --split check --n-samples 10 --save-dir <tmp dir>
 uv run data-factory ar1 all --split check --n-samples 10 --n-vars 2 --save-dir <tmp dir>
 
+# small end-to-end run including finalize
+uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
+
 # fhnsg with a parameter file
 uv run data-factory fhnsg all --split test --load-params <params file> --save-dir <tmp dir>
 
@@ -37,8 +40,9 @@ uv run data-factory fhn all --dry-run
 cd SparseGridPoints && uv run python get_SG_points.py
 ```
 
-- Stages run in order, each loading the previous stage's output; `all` runs every stage.
-- Output names follow `{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_Nt{Nt}_dt{dt}].npy`, with `datatype` one of `params`, `states`, `timesteps`, `stats`.
+- Stages (`params`, `states`, `stats`, `finalize`) run in order, each loading the previous stage's output; `all` runs every stage, and runs `finalize` only when no `--split` is given.
+- Output names follow `{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_Nt{Nt}_dt{dt}].npy`, with `datatype` one of `params`, `states`, `timesteps`, `stats`; each `.npy` has a `.json` sidecar with the same name, and `finalize` writes the record `{name}_record[_R{R}][_{option}{value}…]_Nt{Nt}_dt{dt}.json`.
+- `all` on a dirty git tree asks for confirmation; for a check, pass `--allow-dirty` or set `DATA_FACTORY_ALLOW_DIRTY=1` for that one command.
 - Always use `--save-dir` to a scratch or temp directory for checks, and delete it immediately or as the last step in a session.
 - Delete any scratch output you create under `./generated_data/`.
 
@@ -61,9 +65,11 @@ After changing code, run:
 - Keep comments short and start them with a lowercase verb (for example, `# solve the ode`).
 - Use `pathlib.Path` with relative paths or CLI arguments; never hard-code absolute paths.
 - Create output directories before writing (`mkdir(parents=True, exist_ok=True)`).
-- Write arrays only through the stages and their `ArrayStore` (`NpyStore` saves without pickling); default dtype `np.float32`.
+- Write arrays only through the stages and their `ArrayStore` (`NpyStore` saves without pickling); default dtype `np.float32`; metadata (sidecars, record) is JSON written by the stages, never by the store.
 - Keep array shapes: parameters `(rows, n_params)`, states `(rows, n_state_vars, n_timesteps)`, statistics `(rows, n_stats)`, with `rows = n_samples * n_replicas`.
 - A new factory is one spec file, one model file (plus a statistics file if it has statistics), and one registry line; do not add per-factory argparse, file names, sample loops, seeding, or save code.
+- Models, statistics, and selectors must be frozen dataclasses or module-level functions (static methods are fine; no lambdas, nested functions, or functions defined in `factory.py`), so the spec stays serializable.
+- Add a new `FactorySpec` field to the right stage in `provenance.STAGE_SPEC_FIELDS` (and every later stage), or to `RUN_DEFAULT_FIELDS` if the CLI can override it and the sidecar `config` records it; a test fails until it is assigned.
 - Import from submodules inside the package (e.g. `scientific_data_factory.spec`), never from the package root.
 
 ## Documentation rules

@@ -30,7 +30,9 @@ uv sync                                   # install the package and dev tools
 uv run data-factory                       # list the factories
 uv run data-factory fhn                   # list the stages of a factory
 uv run data-factory fhn all               # full pipeline (2000 test + 20000 train samples; slow)
-# small check run
+# small run of every split, then finalize
+uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
+# small run of one split (no finalize)
 uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
 uv run data-factory fhn --help            # show all options and defaults
 ```
@@ -42,22 +44,26 @@ For sparse grid points, see `SparseGridPoints/README.md`.
 ```
 data-factory                                  # lists factories
 data-factory <factory>                        # lists stages
-data-factory <factory> <stage> [options]      # stage: params | states | stats | all
+data-factory <factory> <stage> [options]      # stage: params | states | stats | finalize | all
 ```
 
 | Option | Default | Notes |
 |---|---|---|
-| `--split` | none | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory |
+| `--split` | none | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory; `finalize` takes none |
 | `--n-samples` | size of the split | distinct parameter samples; required if the split is not defined by the factory |
 | `--n-replicas` | factory value (1) | replicas per sample; above 1 only for stochastic models (`ar1`) |
 | `--Nt`, `--dt` | factory time grid | number of time points and time step |
 | `--seed` | factory seed (0) | base seed |
 | `--save-dir` | `generated_data` | base directory; files go to `<save-dir>/<factory>/` |
-| `--load-params` | file of the factory for the split | only for `fhnsg`; parameter file for the given split |
-| `--dry-run` | off | prints the config and paths, computes nothing |
+| `--load-params` | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split |
+| `--dry-run` | off | prints the config and paths, computes nothing; skips the dirty-tree check |
+| `--allow-dirty` | off | run on a dirty git tree without the prompt of `all`; the warning still prints |
+| `DATA_FACTORY_ALLOW_DIRTY=1` | unset | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
 | model options | factory value | one flag per model option, e.g. `--n-vars` for `ar1` |
 
-Stages run in order, each one loads the output of the previous one, and `all` runs every stage.
+Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split of the factory, so `all --split check` does not run `finalize`. `finalize` reads every split and takes no `--split`.
+
+On a dirty git tree, single stages print a warning, and `all` prints the warning and asks whether to continue; without a terminal, it aborts. The dirty state is also recorded in the sidecars and the record.
 
 ## Outputs
 
@@ -84,6 +90,48 @@ Shapes, with `rows = n_samples * n_replicas`:
 - `timesteps`: `(Nt,)`, float64
 
 Arrays are float32 except `timesteps`. The same factory, split, seed, and config give the same files.
+
+Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one record per factory and run configuration (replicas, model options, time grid) with the subsets, scales, and index sets; to use the data you only need the record (snippet below).
+
+- Sidecars: every `.npy` has a `.json` with the same name. Contents: the sha256, shape, dtype, columns, and a dataset summary (`mean`, `std`, `min`, `max`, `count_nan` per column or state variable; `count_nan` counts non-finite values). Provenance: the command, seed, config, and inputs with their sha256 of the stage, the spec hash of that stage, and the software and git state. `states`, `stats`, and `finalize` refuse inputs whose file or recorded config does not match.
+- Record: `{name}_record[_R{R}][_{option}{value}…]_Nt{Nt}_dt{dt}.json`, written by `finalize`, for example `fhn_record_Nt2000_dt0.2.json` and `ar1_record_R10_nvars2_Nt2000_dt0.2.json`. Its top-level keys include:
+  - `spec`: the factory spec, serialized
+  - `config`: seed, replicas, time grid, model options, and the number of samples per split
+  - `software`: software and git state
+  - `artifacts`: file name and sha256 per split and datatype
+  - `subsets`: sample and row ranges per subset
+  - `scales`: scaling per datatype
+  - `index_sets`: index sets per subset
+- Subsets: `train` and `validation` split the samples of the `train` split: `validation` takes the last 20% by default (`validation_fraction` of the factory spec) and `train` the rest, with all replicas of a sample in the same subset; every other split is one subset of its own.
+- Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`. Columns without spread have `constant = true` and `mult = 1`.
+- Index sets: per subset, chosen by the factory. `fhn` and `fhnsg` give `representative`, the samples nearest to placeholder targets; `ar1` and `lorenz63` give none.
+
+Read the subsets, scales, and index sets from the record:
+
+```python
+import json
+from pathlib import Path
+
+import numpy as np
+
+files = Path("generated_data/fhn")
+param = np.load(files / "fhn_train_N20000_params.npy")
+record = json.loads((files / "fhn_record_Nt2000_dt0.2.json").read_text())
+lo, hi = record["subsets"]["validation"]["rows"]
+param_val = param[lo:hi]
+s = record["scales"]["params"]
+param_val_scaled = (param_val + np.array(s["add"])) * np.array(s["mult"])
+rep = record["index_sets"]["validation"]["representative"]["rows"]   # absolute rows
+
+# with replicas, the same fields are row ranges and absolute rows; to group replicas, reshape
+files = Path("generated_data/ar1")
+record = json.loads((files / "ar1_record_R10_nvars2_Nt2000_dt0.2.json").read_text())
+R = record["config"]["n_replicas"]
+state = np.load(files / "ar1_train_N2000_R10_states_nvars2_Nt2000_dt0.2.npy")
+state_by_sample = state.reshape(-1, R, *state.shape[1:])   # (n_samples, R, n_vars, Nt)
+```
+
+`finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--n-samples`, `--n-replicas`, `--Nt`/`--dt`, model options, `--seed`, `--save-dir`). Each stage hashes only the spec fields its output depends on (see `provenance.STAGE_SPEC_FIELDS`), so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. The record name has no split sizes, so a check run into the default directory would overwrite the real record: run checks with `--save-dir`.
 
 ## Migrating from the old scripts
 
