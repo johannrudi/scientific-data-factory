@@ -32,6 +32,7 @@ SG_SPEC = dataclasses.replace(
             "test": Path("params/sg_2d_l20_n210.npy"),  # TODO: placeholder path
             "train": Path("params/sg_2d_l200_n20100.npy"),  # TODO: placeholder path
         },
+        stddev=(0.3, 0.4),
     ),
     splits={"test": 210, "train": 20100},
 )

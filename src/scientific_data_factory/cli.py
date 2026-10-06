@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from scientific_data_factory.prior import LoadedParams
+from scientific_data_factory.provenance import spec_sha256
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
     RunConfig,
@@ -249,6 +250,8 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
             )
         sizes[split] = n_samples
 
+    # hash the spec as defined in code, before the overrides
+    registry_sha256 = spec_sha256(spec)
     try:
         effective_spec = _apply_cli_overrides(spec, args)
         time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
@@ -261,6 +264,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
                 seed=args.seed,
                 save_dir=args.save_dir,
                 dry_run=args.dry_run,
+                spec_sha256=registry_sha256,
             )
             for split, n_samples in sizes.items()
         ]

@@ -6,7 +6,11 @@ early on a dry run.
 """
 
 import shlex
+import time
+import zlib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,12 +18,35 @@ import numpy as np
 from numpy.typing import DTypeLike
 from tqdm import tqdm
 
-from scientific_data_factory.io import ArrayStore, NpyStore, factory_dir, writing
+from scientific_data_factory.io import (
+    ArrayInfo,
+    ArrayStore,
+    NpyStore,
+    factory_dir,
+    sha256_file,
+    writing,
+)
 from scientific_data_factory.naming import check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams, rejection_sample
+from scientific_data_factory.provenance import software_info, spec_sha256
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
-from scientific_data_factory.spec import FactorySpec, TimeGrid, embed, model_tag
+from scientific_data_factory.sidecar import (
+    ProvenanceError,
+    check_input,
+    read_sidecar,
+    sidecar_path,
+    warn_git_state,
+    write_sidecar,
+)
+from scientific_data_factory.spec import (
+    FactorySpec,
+    TimeGrid,
+    embed,
+    model_options,
+    model_tag,
+)
+from scientific_data_factory.summary import SummaryAccumulator
 
 _RULE_WIDTH = 60
 
@@ -40,6 +67,8 @@ class RunConfig:
         dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
+        spec_sha256: Hash of the spec as defined in code, before the command
+            line overrides; ``None`` means the stages hash the spec they get.
     """
 
     split: str
@@ -52,6 +81,7 @@ class RunConfig:
     dry_run: bool = False
     store: ArrayStore = field(default_factory=NpyStore)
     block_rows: int = 256
+    spec_sha256: str | None = None
 
     def __post_init__(self) -> None:
         """Validate the config.
@@ -281,6 +311,218 @@ def _open_input(
         ) from exc
 
 
+@dataclass(frozen=True)
+class _Provenance:
+    """Provenance of one stage run, shared by its input checks and sidecars.
+
+    Attributes:
+        started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
+        t0: ``time.perf_counter()`` at the start.
+        spec_sha256: Hash of the spec as defined in code.
+        software: Git state and software versions of the current run.
+    """
+
+    started: str
+    t0: float
+    spec_sha256: str
+    software: dict[str, Any]
+
+    @classmethod
+    def start(cls, spec: FactorySpec, run: RunConfig) -> "_Provenance":
+        """Record the start of a stage run.
+
+        Args:
+            spec: Factory spec.
+            run: Run config; its ``spec_sha256``, if set, is used instead of
+                hashing ``spec``.
+
+        Returns:
+            The provenance of the run.
+        """
+        return cls(
+            started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            t0=time.perf_counter(),
+            spec_sha256=(
+                run.spec_sha256 if run.spec_sha256 is not None else spec_sha256(spec)
+            ),
+            software=software_info(),
+        )
+
+    def elapsed(self) -> float:
+        """Return the seconds since the start, rounded to milliseconds.
+
+        Returns:
+            The duration.
+        """
+        return round(time.perf_counter() - self.t0, 3)
+
+    def sidecar(
+        self,
+        info: ArrayInfo,
+        run: RunConfig,
+        *,
+        stage: str,
+        columns: Sequence[str],
+        summary: Mapping[str, Any] | None,
+        inputs: Sequence[Mapping[str, str]],
+        config: Mapping[str, Any],
+        seed: Mapping[str, Any] | None,
+        shared: bool = False,
+        duration_s: float | None = None,
+    ) -> Path:
+        """Write the sidecar of a finished array with this run's provenance.
+
+        Args:
+            info: Description of the finished array, with its sha256.
+            run: Run config.
+            stage: Stage that wrote the array.
+            columns: Column names of the array.
+            summary: Dataset summary, ``None`` if there is none.
+            inputs: File name and sha256 of every input.
+            config: Config the array depends on.
+            seed: Seed description of the generator; ``None`` if none is used.
+            shared: The file is shared by all splits.
+            duration_s: Duration to record; ``None`` means the time elapsed now.
+
+        Returns:
+            The path of the sidecar.
+        """
+        return write_sidecar(
+            info,
+            stage=stage,
+            columns=columns,
+            summary=summary,
+            inputs=inputs,
+            run=run,
+            config=config,
+            seed=seed,
+            spec_sha256=self.spec_sha256,
+            software=self.software,
+            started=self.started,
+            duration_s=self.elapsed() if duration_s is None else duration_s,
+            shared=shared,
+        )
+
+
+def _checked_input(
+    spec: FactorySpec,
+    run: RunConfig,
+    path: Path,
+    stage: str,
+    expected: Mapping[str, Any],
+    prov: _Provenance,
+) -> dict[str, str]:
+    """Read an input's sidecar, check it, and warn on another git state.
+
+    Args:
+        spec: Factory spec.
+        run: Run config.
+        path: Path of the input array.
+        stage: Stage that creates the input.
+        expected: Expected value per dotted sidecar key.
+        prov: Provenance of the current run.
+
+    Returns:
+        The input entry ``{"file": name, "sha256": sha256}`` of the sidecar.
+
+    Raises:
+        ProvenanceError: If the sidecar is missing (the message names the
+            command that regenerates the input), the file changed, or a field
+            differs from the current run.
+    """
+    try:
+        sidecar = read_sidecar(path)
+    except FileNotFoundError as exc:
+        raise ProvenanceError(
+            f"no sidecar {sidecar_path(path)}; regenerate the input with: "
+            f"{_create_command(spec, run, stage)}"
+        ) from exc
+    check_input(path, sidecar, expected)
+    warn_git_state(path, sidecar, prov.software)
+    return {"file": path.name, "sha256": sidecar["sha256"]}
+
+
+def _expected(
+    spec_hash: str, config: Mapping[str, Any], keys: Sequence[str]
+) -> dict[str, Any]:
+    """Return the expected sidecar values of an input check.
+
+    Args:
+        spec_hash: Spec hash of the current run.
+        config: Config of the current run, as written to its sidecars.
+        keys: Config keys to compare.
+
+    Returns:
+        Expected value per dotted key: ``spec_sha256`` and ``config.<key>``.
+    """
+    return {"spec_sha256": spec_hash, **{f"config.{k}": config[k] for k in keys}}
+
+
+def _time_grid_dict(grid: TimeGrid) -> dict[str, Any]:
+    """Return the time grid as a JSON-serializable dict.
+
+    Args:
+        grid: Time grid.
+
+    Returns:
+        Dict with ``Nt``, ``dt``, and ``t0``.
+    """
+    return {"Nt": int(grid.Nt), "dt": float(grid.dt), "t0": float(grid.t0)}
+
+
+def _split_config(run: RunConfig) -> dict[str, Any]:
+    """Return the sidecar config shared by every per-split file.
+
+    Args:
+        run: Run config.
+
+    Returns:
+        Dict with ``split``, ``n_samples``, ``n_replicas``, and ``seed``.
+    """
+    return {
+        "split": run.split,
+        "n_samples": run.n_samples,
+        "n_replicas": run.n_replicas,
+        "seed": run.seed,
+    }
+
+
+def _simulation_config(spec: FactorySpec, run: RunConfig) -> dict[str, Any]:
+    """Return the sidecar config of a ``states`` or ``stats`` file.
+
+    Args:
+        spec: Factory spec.
+        run: Run config.
+
+    Returns:
+        The split config plus ``time_grid`` and ``model_options``.
+    """
+    return {
+        **_split_config(run),
+        "time_grid": _time_grid_dict(run.time_grid),
+        "model_options": model_options(spec.model),
+    }
+
+
+def _seed_info(run: RunConfig, stage: int, rule: str) -> dict[str, Any]:
+    """Return the seed description of a generator.
+
+    Args:
+        run: Run config.
+        stage: Stage number of the generator.
+        rule: Rule of the generator key.
+
+    Returns:
+        Dict with ``base``, ``split_key``, ``stage``, and ``rule``.
+    """
+    return {
+        "base": run.seed,
+        "split_key": zlib.crc32(run.split.encode()),
+        "stage": stage,
+        "rule": rule,
+    }
+
+
 def generate_params(spec: FactorySpec, run: RunConfig) -> Path:
     """Draw the parameter rows of a split and save them.
 
@@ -307,6 +549,7 @@ def generate_params(spec: FactorySpec, run: RunConfig) -> Path:
     _print_config(spec, run, "params", inputs, [out_path])
     if run.dry_run:
         return out_path
+    prov = _Provenance.start(spec, run)
 
     rng = rng_for(run.seed, run.split, PARAMS_STAGE)
     prior = spec.prior
@@ -338,8 +581,28 @@ def generate_params(spec: FactorySpec, run: RunConfig) -> Path:
         )
     out = np.repeat(param, run.n_replicas, axis=0).astype(run.dtype)
 
-    with writing(run.store, out_path, out.shape, run.dtype) as writer:
+    config = _split_config(run)
+    sources: list[dict[str, str]] = []
+    if isinstance(prior, LoadedParams):
+        # record the loaded file, the only input of this stage
+        loaded = prior.param_files[run.split].resolve()
+        entry = {"file": str(loaded), "sha256": sha256_file(loaded)}
+        config["loaded_param_file"] = entry
+        sources.append(entry)
+
+    acc = SummaryAccumulator(len(prior.names), (0,))
+    with writing(run.store, out_path, out.shape, run.dtype, summary=acc) as writer:
         writer.write(slice(0, out.shape[0]), out)
+    prov.sidecar(
+        writer.info,
+        run,
+        stage="params",
+        columns=prior.names,
+        summary=acc.result(prior.names),
+        inputs=sources,
+        config=config,
+        seed=_seed_info(run, PARAMS_STAGE, "per-split: [base, split_key, stage]"),
+    )
     return out_path
 
 
@@ -360,6 +623,9 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
 
     Raises:
         FileNotFoundError: If the ``params`` file is missing.
+        ProvenanceError: If the ``params`` sidecar is missing, the file changed
+            after it was written, or its spec hash, seed, or ``n_replicas``
+            differs from this run.
         ValueError: If the ``params`` file or a trajectory has the wrong shape.
         SimulationError: If any trajectory failed or is not finite.
     """
@@ -371,8 +637,18 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
     _print_config(spec, run, "states", [in_path], [out_path, ts_path])
     if run.dry_run:
         return out_path
+    prov = _Provenance.start(spec, run)
+    config = _simulation_config(spec, run)
 
     params = _open_input(spec, run, in_path, "params", n_rows=run.n_rows)
+    params_input = _checked_input(
+        spec,
+        run,
+        in_path,
+        "params",
+        _expected(prov.spec_sha256, config, ("seed", "n_replicas")),
+        prov,
+    )
     n_params = len(spec.prior.names)
     if params.ndim != 2 or params.shape[1] != n_params:
         raise ValueError(
@@ -385,9 +661,12 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
     state_shape = (len(spec.model.state_names), run.time_grid.Nt)
     block = np.empty((min(run.block_rows, n_rows), *state_shape), dtype=run.dtype)
     failed: list[int] = []
+    acc = SummaryAccumulator(len(spec.model.state_names), (0, 2))
 
     with (
-        writing(run.store, out_path, (n_rows, *state_shape), run.dtype) as writer,
+        writing(
+            run.store, out_path, (n_rows, *state_shape), run.dtype, summary=acc
+        ) as writer,
         tqdm(total=n_rows, desc=stage_desc) as bar,
     ):
         for start in range(0, n_rows, run.block_rows):
@@ -422,8 +701,36 @@ def generate_states(spec: FactorySpec, run: RunConfig) -> Path:
                 f"non-finite); first rows: {failed[:20]}"
             )
 
-    with writing(run.store, ts_path, timesteps.shape, np.float64) as writer:
-        writer.write(slice(0, timesteps.shape[0]), timesteps)
+    duration_s = prov.elapsed()
+    prov.sidecar(
+        writer.info,
+        run,
+        stage="states",
+        columns=spec.model.state_names,
+        summary=acc.result(spec.model.state_names),
+        inputs=[params_input],
+        config=config,
+        seed=_seed_info(
+            run, STATES_STAGE, "per-sample: [base, split_key, stage, sample, replica]"
+        ),
+        duration_s=duration_s,
+    )
+
+    with writing(run.store, ts_path, timesteps.shape, np.float64) as ts_writer:
+        ts_writer.write(slice(0, timesteps.shape[0]), timesteps)
+    # the timesteps file is shared by all splits; its sidecar has no split data
+    prov.sidecar(
+        ts_writer.info,
+        run,
+        stage="states",
+        columns=["t"],
+        summary=None,
+        inputs=(),
+        config={"time_grid": config["time_grid"]},
+        seed=None,
+        shared=True,
+        duration_s=duration_s,
+    )
     return out_path
 
 
@@ -442,6 +749,10 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
 
     Raises:
         FileNotFoundError: If the ``states`` or ``timesteps`` file is missing.
+        ProvenanceError: If an input sidecar is missing, an input changed after
+            it was written, or a recorded field differs from this run: spec
+            hash, seed, ``n_replicas``, time grid, and model options for
+            ``states``; only the time grid for ``timesteps``.
         ValueError: If the timesteps or a statistics vector have the wrong shape.
     """
     stage_desc = f"{spec.name} {run.split} stats"
@@ -457,9 +768,31 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
     _print_config(spec, run, "stats", [states_in, ts_in], [out_path])
     if run.dry_run:
         return out_path
+    prov = _Provenance.start(spec, run)
+    config = _simulation_config(spec, run)
 
     states = _open_input(spec, run, states_in, "states", n_rows=run.n_rows, mmap=True)
+    states_input = _checked_input(
+        spec,
+        run,
+        states_in,
+        "states",
+        _expected(
+            prov.spec_sha256,
+            config,
+            ("seed", "n_replicas", "time_grid", "model_options"),
+        ),
+        prov,
+    )
     timesteps = _open_input(spec, run, ts_in, "states")
+    ts_input = _checked_input(
+        spec,
+        run,
+        ts_in,
+        "states",
+        {"config.time_grid": config["time_grid"]},
+        prov,
+    )
     if timesteps.shape != (run.time_grid.Nt,):
         raise ValueError(
             f"timesteps file {ts_in} has shape {timesteps.shape}, expected "
@@ -468,9 +801,12 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
     n_rows = run.n_rows
     stats_shape = (len(statistics.names),)
     block = np.empty((min(run.block_rows, n_rows), *stats_shape), dtype=run.dtype)
+    acc = SummaryAccumulator(len(statistics.names), (0,))
 
     with (
-        writing(run.store, out_path, (n_rows, *stats_shape), run.dtype) as writer,
+        writing(
+            run.store, out_path, (n_rows, *stats_shape), run.dtype, summary=acc
+        ) as writer,
         tqdm(total=n_rows, desc=stage_desc) as bar,
     ):
         for start in range(0, n_rows, run.block_rows):
@@ -487,4 +823,14 @@ def generate_stats(spec: FactorySpec, run: RunConfig) -> Path | None:
                 block[i - start] = stats
                 bar.update(1)
             writer.write(slice(start, stop), block[: stop - start])
+    prov.sidecar(
+        writer.info,
+        run,
+        stage="stats",
+        columns=statistics.names,
+        summary=acc.result(statistics.names),
+        inputs=[states_input, ts_input],
+        config=config,
+        seed=None,
+    )
     return out_path

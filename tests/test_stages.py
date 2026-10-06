@@ -100,7 +100,7 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
         prior=LoadedParams(("a", "b"), {"test": path}),
         model=model,
         time_grid=TimeGrid(Nt=10, dt=0.5),
-        splits={"test": n},
+        splits={"test": n, "train": n},
     )
 
 
@@ -111,7 +111,9 @@ def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
     generate_params(spec, run)
     with pytest.raises(SimulationError, match=r"2 of 5 .*first rows: \[1, 3\]"):
         generate_states(spec, run)
-    files = sorted(p.name for p in (tmp_path / "out" / "marked").iterdir())
+    files = sorted(
+        p.name for p in (tmp_path / "out" / "marked").iterdir() if p.suffix == ".npy"
+    )
     assert files == [params_path(spec, run).name]
 
 
@@ -122,7 +124,9 @@ def test_ode_nan_rhs_is_a_failed_row(tmp_path: Path) -> None:
     generate_params(spec, run)
     with pytest.raises(SimulationError, match=r"1 of 4 .*first rows: \[2\]"):
         generate_states(spec, run)
-    files = sorted(p.name for p in (tmp_path / "out" / "marked").iterdir())
+    files = sorted(
+        p.name for p in (tmp_path / "out" / "marked").iterdir() if p.suffix == ".npy"
+    )
     assert files == [params_path(spec, run).name]
 
 

@@ -46,7 +46,7 @@ def test_model_option_tags_states_and_reuses_params(tmp_path: Path) -> None:
     save = ["--split", "test", "--save-dir", str(tmp_path)]
     assert cli.main(["toy", "params", *save]) == 0
     assert cli.main(["toy", "states", "--n-vars", "3", *save]) == 0
-    files = names(tmp_path / "toy")
+    files = {name for name in names(tmp_path / "toy") if name.endswith(".npy")}
     assert files == {
         "toy_test_N4_params.npy",
         "toy_test_N4_states_nvars3_Nt20_dt0.5.npy",

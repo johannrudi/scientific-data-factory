@@ -1,12 +1,13 @@
 """Tests for the array store."""
 
+import hashlib
 from pathlib import Path
 
 import numpy as np
 import pytest
 from numpy.typing import DTypeLike
 
-from scientific_data_factory.io import ArrayInfo, NpyStore, writing
+from scientific_data_factory.io import ArrayInfo, NpyStore, sha256_file, writing
 from scientific_data_factory.summary import SummaryAccumulator
 
 DATA = np.arange(7 * 3 * 4, dtype=np.float32).reshape(7, 3, 4)
@@ -84,6 +85,11 @@ def test_failing_close_leaves_nothing(tmp_path: Path) -> None:
             """Delete the temporary file."""
             self.tmp.unlink()
 
+        @property
+        def info(self) -> ArrayInfo:
+            """Raise an error, as the array is never finished."""
+            raise RuntimeError("array is not finished")
+
     class FailingStore:
         """Store returning failing writers."""
 
@@ -159,3 +165,46 @@ def test_summary_sees_stored_values(tmp_path: Path) -> None:
     result = fed.result(["a", "b"])
     assert result["count_nan"] == [0, 1]
     assert result["max"] == [3.0, 2.0]
+
+
+def test_info_has_sha256_of_final_file(tmp_path: Path) -> None:
+    """Check that writer.info after writing describes and hashes the final file."""
+    path = tmp_path / "a.npy"
+    with writing(NpyStore(), path, DATA.shape, np.float32) as w:
+        w.write(slice(0, 7), DATA)
+    info = w.info
+    assert info.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
+    assert info.path == path
+    assert info.shape == DATA.shape
+    assert info.dtype == "float32"
+    assert sha256_file(path) == info.sha256
+
+
+def test_info_raises_before_close_and_after_abort(tmp_path: Path) -> None:
+    """Check that writer.info raises inside the block and after an aborted write."""
+    with writing(NpyStore(), tmp_path / "a.npy", (1, 2), np.float32) as w:
+        with pytest.raises(RuntimeError, match="not finished"):
+            _ = w.info
+        w.write(slice(0, 1), np.ones((1, 2), dtype=np.float32))
+    with pytest.raises(ValueError, match="boom"):
+        with writing(NpyStore(), tmp_path / "b.npy", (1, 2), np.float32) as w:
+            raise ValueError("boom")
+    with pytest.raises(RuntimeError, match="not finished"):
+        _ = w.info
+
+
+def test_failing_hash_leaves_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a hash failing inside close leaves neither file nor tmp."""
+
+    def fail(path: Path) -> str:
+        """Raise an error."""
+        raise OSError("read error")
+
+    monkeypatch.setattr("scientific_data_factory.io.sha256_file", fail)
+    path = tmp_path / "out" / "a.npy"
+    with pytest.raises(OSError, match="read error"):
+        with writing(NpyStore(), path, (1, 2), np.float32) as w:
+            w.write(slice(0, 1), np.ones((1, 2), dtype=np.float32))
+    assert leftovers(tmp_path / "out") == []

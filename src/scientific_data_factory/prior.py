@@ -9,7 +9,11 @@ import numpy as np
 
 
 class Prior(Protocol):
-    """Distribution of the sampled parameters."""
+    """Distribution of the sampled parameters.
+
+    ``stddev``, if present and not ``None``, is the per-parameter scale for
+    nearest-parameter distances.
+    """
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -244,10 +248,29 @@ class LoadedParams:
     Attributes:
         names: Names of the sampled parameters.
         param_files: Path of the parameter file for each split.
+        stddev: Optional positive scale per parameter for nearest-parameter
+            distances, one value per entry of ``names``.
     """
 
     names: tuple[str, ...]
     param_files: Mapping[str, Path]
+    stddev: tuple[float, ...] | None = None
+
+    def __post_init__(self) -> None:
+        """Validate the scale.
+
+        Raises:
+            ValueError: If ``stddev`` is given and its length differs from
+                ``len(names)`` or a value is not positive.
+        """
+        if self.stddev is None:
+            return
+        if len(self.stddev) != len(self.names):
+            raise ValueError(
+                f"stddev must have length {len(self.names)}, got {len(self.stddev)}"
+            )
+        if not all(s > 0 for s in self.stddev):
+            raise ValueError(f"stddev must be positive, got {self.stddev}")
 
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str

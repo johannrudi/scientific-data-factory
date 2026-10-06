@@ -1,14 +1,18 @@
 """Specification of a data factory: prior, model, time grid, and statistics."""
 
+import json
 import numbers
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import ClassVar, Protocol
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
+from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
+
+SCALED_DATATYPES = ("params", "states", "stats")
 
 
 @dataclass(frozen=True)
@@ -112,6 +116,13 @@ class FactorySpec:
         splits: Number of distinct parameter samples per split.
         seed: Base seed.
         n_replicas: Replicas per parameter sample.
+        validation_fraction: Fraction of the ``train`` split, at its end, that
+            forms the validation subset; in ``[0, 1)``.
+        scaling: Scaling method per datatype (``"params"``, ``"states"``,
+            ``"stats"``), ``"standardize"`` or ``"none"``; a missing key means
+            ``"standardize"``. The ``"stats"`` entry is ignored without
+            statistics.
+        index_selector: Optional function selecting named index sets.
     """
 
     name: str
@@ -125,6 +136,15 @@ class FactorySpec:
     )
     seed: int = 0
     n_replicas: int = 1
+    validation_fraction: float = 0.2
+    scaling: Mapping[str, str] = field(
+        default_factory=lambda: {
+            "params": "standardize",
+            "states": "standardize",
+            "stats": "standardize",
+        }
+    )
+    index_selector: IndexSelector | None = None
 
     def __post_init__(self) -> None:
         """Validate the spec.
@@ -159,6 +179,52 @@ class FactorySpec:
                 f"model; {type(self.model).__name__} is not stochastic, its replicas "
                 "would be identical"
             )
+        if "train" not in self.splits:
+            raise ValueError(
+                f"factory {self.name!r}: splits {list(self.splits)} need a 'train' "
+                "split, it defines the training subset"
+            )
+        if "validation" in self.splits:
+            raise ValueError(
+                f"factory {self.name!r}: split name 'validation' is reserved for the "
+                "validation subset of the train split"
+            )
+        if not 0 <= self.validation_fraction < 1:
+            raise ValueError(
+                f"factory {self.name!r}: validation_fraction must be in [0, 1), got "
+                f"{self.validation_fraction}"
+            )
+        for key, method in self.scaling.items():
+            if key not in SCALED_DATATYPES:
+                raise ValueError(
+                    f"factory {self.name!r}: scaling key {key!r} is not one of "
+                    f"{SCALED_DATATYPES}"
+                )
+            if method not in SCALING_METHODS:
+                raise ValueError(
+                    f"factory {self.name!r}: scaling method {method!r} for {key!r} is "
+                    f"not one of {SCALING_METHODS}"
+                )
+
+
+def model_options(model: Model) -> dict[str, Any]:
+    """Return the model options as JSON values.
+
+    The values pass through a JSON round trip, so they compare equal to the
+    values read back from a sidecar (a tuple becomes a list).
+
+    Args:
+        model: Model whose ``cli_options`` are read.
+
+    Returns:
+        Value per option name.
+
+    Raises:
+        TypeError: If a value cannot be written as JSON.
+        ValueError: If a value is not finite.
+    """
+    options = {opt: getattr(model, opt) for opt in type(model).cli_options}
+    return json.loads(json.dumps(options, allow_nan=False))
 
 
 def model_tag(model: Model) -> tuple[str, ...]:

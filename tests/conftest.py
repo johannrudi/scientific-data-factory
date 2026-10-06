@@ -103,7 +103,7 @@ def loaded_spec() -> FactorySpec:
         model=ToyModel(),
         time_grid=TOY_GRID,
         statistics=ToyStats(),
-        splits={"test": 3},
+        splits={"test": 3, "train": 3},
     )
 
 

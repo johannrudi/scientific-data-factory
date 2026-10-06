@@ -13,10 +13,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from scientific_data_factory import cli
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import git_state, spec_sha256, spec_to_dict
+from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.spec import FactorySpec
 
 
@@ -191,6 +193,20 @@ def test_non_finite_value_raises() -> None:
     """Check that a NaN in the spec raises naming the field path."""
     with pytest.raises(ValueError, match=r"field 'prior.mean\[0\]'"):
         spec_to_dict(with_prior_mean((float("nan"), 0.4)))
+
+
+def test_sidecar_spec_hash_ignores_cli_overrides(tmp_path: Path) -> None:
+    """Check that --n-vars and --n-replicas keep the registry spec hash (#34)."""
+    common = ["--split", "check", "--n-samples", "2", "--Nt", "10"]
+    hashes = []
+    for extra in ([], ["--n-vars", "3"], ["--n-replicas", "2"]):
+        save_dir = tmp_path / ("_".join(extra) or "default")
+        argv = [*common, *extra, "--save-dir", str(save_dir)]
+        assert cli.main(["ar1", "params", *argv]) == 0
+        assert cli.main(["ar1", "states", *argv]) == 0
+        (states,) = (save_dir / "ar1").glob("*_states_*.npy")
+        hashes.append(read_sidecar(states)["spec_sha256"])
+    assert hashes == [spec_sha256(FACTORIES["ar1"])] * 3
 
 
 def git(repo: Path, *args: str) -> None:

@@ -127,6 +127,12 @@ def test_model_tag() -> None:
         (dict(splits={"train": 2.5}), "split"),
         (dict(splits={"train": True}), "split"),
         (dict(n_replicas=0), "n_replicas"),
+        (dict(validation_fraction=1.0), "validation_fraction"),
+        (dict(validation_fraction=-0.1), "validation_fraction"),
+        (dict(scaling={"params": "minmax"}), "scaling method"),
+        (dict(scaling={"inputs": "none"}), "scaling key"),
+        (dict(splits={"test": 5}), "'train'"),
+        (dict(splits={"train": 5, "validation": 2}), "'validation' is reserved"),
     ],
 )
 def test_spec_rejects(kwargs: dict, match: str) -> None:

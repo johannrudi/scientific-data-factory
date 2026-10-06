@@ -1,5 +1,6 @@
 """Storage-neutral array stores; ``NpyStore`` is the only implementation in M1."""
 
+import hashlib
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -31,6 +32,25 @@ class ArrayInfo:
     sha256: str | None = None
 
 
+def sha256_file(path: Path) -> str:
+    """Return the sha256 of a file's bytes, read in 1 MiB chunks.
+
+    Args:
+        path: Path of the file.
+
+    Returns:
+        Hex digest.
+
+    Raises:
+        OSError: If the file cannot be read.
+    """
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 class ArrayWriter(Protocol):
     """Writer of one array in blocks of rows."""
 
@@ -53,6 +73,15 @@ class ArrayWriter(Protocol):
 
     def abort(self) -> None:
         """Discard the incomplete array."""
+        ...
+
+    @property
+    def info(self) -> ArrayInfo:
+        """Description of the finished array, with its sha256.
+
+        Raises:
+            RuntimeError: If ``close()`` has not succeeded.
+        """
         ...
 
 
@@ -123,6 +152,7 @@ class NpyWriter:
         self._tmp = path.with_name(path.name + ".tmp")
         self._shape = shape
         self._dtype = np.dtype(dtype)
+        self._info: ArrayInfo | None = None
         self._array: np.memmap | None = np.lib.format.open_memmap(
             self._tmp, mode="w+", dtype=self._dtype, shape=shape
         )
@@ -148,21 +178,37 @@ class NpyWriter:
             self._summary.update(self._array[rows])
 
     def close(self) -> ArrayInfo:
-        """Flush the array and move it to its final path.
+        """Flush the array, hash it, and move it to its final path.
+
+        The sha256 is computed from the temporary file before the rename, so a
+        failed hash leaves no file under the final name.
 
         Returns:
-            Description of the finished array.
+            Description of the finished array, with its sha256.
         """
         if self._array is not None:
             self._array.flush()
             self._array = None
+        sha256 = sha256_file(self._tmp)
         os.replace(self._tmp, self._path)
-        return ArrayInfo(self._path, self._shape, self._dtype.name)
+        self._info = ArrayInfo(self._path, self._shape, self._dtype.name, sha256)
+        return self._info
 
     def abort(self) -> None:
         """Delete the temporary file."""
         self._array = None
         self._tmp.unlink(missing_ok=True)
+
+    @property
+    def info(self) -> ArrayInfo:
+        """Description of the finished array, with its sha256.
+
+        Raises:
+            RuntimeError: If ``close()`` has not succeeded.
+        """
+        if self._info is None:
+            raise RuntimeError(f"array is not finished: {self._path}")
+        return self._info
 
 
 class NpyStore:
