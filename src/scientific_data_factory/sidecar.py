@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING, Any
 from scientific_data_factory.io import ArrayInfo, sha256_file
 from scientific_data_factory.provenance import git_state_differs
 
+# NOTE: Import for the annotation only. Stages imports this module, so this avoid
+#       circular imports. Use double-quotes in the type annotations.
 if TYPE_CHECKING:
-    # import for the annotation only, as stages imports this module
     from scientific_data_factory.stages import RunConfig
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"
@@ -42,7 +43,7 @@ def write_sidecar(
     columns: Sequence[str],
     summary: Mapping[str, Any] | None,
     inputs: Sequence[Mapping[str, str]],
-    run: "RunConfig",
+    runconfig: "RunConfig",
     config: Mapping[str, Any],
     seed: Mapping[str, Any] | None,
     spec_sha256: str,
@@ -59,7 +60,7 @@ def write_sidecar(
         columns: Column names of the array.
         summary: Dataset summary, ``None`` if there is none.
         inputs: File name and sha256 of every input.
-        run: Run config; gives the store format.
+        runconfig: Run config; gives the store format.
         config: Config the array depends on.
         seed: Seed description of the generator; ``None`` if none is used.
         spec_sha256: Hash of the spec fields this artifact's stage depends on
@@ -90,7 +91,7 @@ def write_sidecar(
         "schema_version": SCHEMA_VERSION,
         "file": info.path.name,
         "sha256": info.sha256,
-        "format": run.store.format,
+        "format": runconfig.store.format,
         "shape": list(info.shape),
         "dtype": info.dtype,
         "columns": list(columns),

@@ -9,7 +9,11 @@ from scientific_data_factory.spec import FactorySpec, TimeGrid
 
 SPEC = FactorySpec(
     name="ar1",
-    prior=GaussianPrior(names=("rho", "stddev"), mean=(0.7, 0.07), stddev=(0.05, 0.01)),
+    prior=GaussianPrior(
+        names=("rho", "stddev"),
+        mean=(0.7, 0.07),
+        stddev=(0.05, 0.01),
+    ),
     model=AR1(),
     time_grid=TimeGrid(Nt=2000, dt=0.2),
     accept=AR1.parameters_valid,

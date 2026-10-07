@@ -31,7 +31,7 @@ from scientific_data_factory.stages import (
 )
 
 
-def config(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
+def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
     """Return a run config for the test split with spec defaults."""
     base: dict[str, Any] = dict(
         split="test",
@@ -109,7 +109,7 @@ def line_spec(path: Path, n: int) -> FactorySpec:
 def test_round_trip(tmp_path: Path) -> None:
     """Check that a written sidecar reads back with its fields in order."""
     path = tmp_path / "x_dt0.2.npy"
-    run = RunConfig(
+    runconfig = RunConfig(
         split="test",
         n_samples=2,
         n_replicas=1,
@@ -147,7 +147,7 @@ def test_round_trip(tmp_path: Path) -> None:
         columns=("a",),
         summary={"columns": ["a"], "mean": [1.0]},
         inputs=[{"file": "f", "sha256": "s"}],
-        run=run,
+        runconfig=runconfig,
         config={"split": "test", "seed": 0},
         seed=seed,
         spec_sha256="abc",
@@ -180,10 +180,10 @@ def test_corrupt_sidecar_raises(tmp_path: Path, text: str) -> None:
 def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     """Check count_nan of stats for known NaN rows and 0 for the states."""
     spec = line_spec(tmp_path / "rows.npy", 5)
-    run = config(spec, tmp_path / "out")
-    generate_params(spec, run)
-    states = generate_states(spec, run)
-    stats = generate_stats(spec, run)
+    runconfig = build_runconfig(spec, tmp_path / "out")
+    generate_params(spec, runconfig)
+    states = generate_states(spec, runconfig)
+    stats = generate_stats(spec, runconfig)
     assert stats is not None
     summary = read_sidecar(stats)["summary"]
     assert summary["columns"] == ["a", "twice"]
@@ -201,25 +201,25 @@ def test_states_rejects_other_seed_and_edited_params(
     toy_spec: FactorySpec, tmp_path: Path
 ) -> None:
     """Check that states refuses params of another seed or an edited file."""
-    run = config(toy_spec, tmp_path)
-    path = generate_params(toy_spec, run)
+    runconfig = build_runconfig(toy_spec, tmp_path)
+    path = generate_params(toy_spec, runconfig)
     with pytest.raises(ProvenanceError, match="config.seed"):
-        generate_states(toy_spec, config(toy_spec, tmp_path, seed=1))
+        generate_states(toy_spec, build_runconfig(toy_spec, tmp_path, seed=1))
     np.save(path, np.zeros((4, 2), dtype=np.float32), allow_pickle=False)
     with pytest.raises(ProvenanceError, match="changed after it was written"):
-        generate_states(toy_spec, run)
+        generate_states(toy_spec, runconfig)
 
 
 def test_states_rejects_other_n_replicas(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that states refuses a params file recorded with other replicas."""
-    run = config(toy_spec, tmp_path)
-    path = generate_params(toy_spec, run)
+    runconfig = build_runconfig(toy_spec, tmp_path)
+    path = generate_params(toy_spec, runconfig)
     # edit the sidecar, as the file name and row count keep out a real file of another R
     data = load_json(sidecar_path(path))
     data["config"]["n_replicas"] = 2
     save_json(sidecar_path(path), data)
     with pytest.raises(ProvenanceError, match="config.n_replicas"):
-        generate_states(toy_spec, run)
+        generate_states(toy_spec, runconfig)
 
 
 def test_missing_sidecar_names_command(toy_spec: FactorySpec, tmp_path: Path) -> None:
@@ -227,27 +227,27 @@ def test_missing_sidecar_names_command(toy_spec: FactorySpec, tmp_path: Path) ->
     model = toy_spec.model
     assert dataclasses.is_dataclass(model) and not isinstance(model, type)
     spec = dataclasses.replace(toy_spec, model=dataclasses.replace(model, n_vars=3))
-    run = config(spec, tmp_path)
-    path = generate_params(spec, run)
+    runconfig = build_runconfig(spec, tmp_path)
+    path = generate_params(spec, runconfig)
     sidecar_path(path).unlink()
     with pytest.raises(
         ProvenanceError,
         match="no sidecar .*data-factory toy params --split test .*--n-vars 3",
     ):
-        generate_states(spec, run)
+        generate_states(spec, runconfig)
 
 
 def test_other_git_commit_warns(
     toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Check that a params sidecar of another commit warns, not fails (#41)."""
-    run = config(toy_spec, tmp_path)
-    path = generate_params(toy_spec, run)
+    runconfig = build_runconfig(toy_spec, tmp_path)
+    path = generate_params(toy_spec, runconfig)
     data = load_json(sidecar_path(path))
     data["software"]["git_commit"] = "0123456789abcdef" * 2
     save_json(sidecar_path(path), data)
     capsys.readouterr()
-    generate_states(toy_spec, run)
+    generate_states(toy_spec, runconfig)
     err = capsys.readouterr().err
     assert f"warning: {path.name} was written at git state 0123456789ab" in err
 
@@ -282,20 +282,20 @@ def test_timesteps_sidecar_has_only_time_grid(
     toy_spec: FactorySpec, tmp_path: Path
 ) -> None:
     """Check that the timesteps sidecar holds only the time grid (#52)."""
-    run = config(toy_spec, tmp_path)
-    generate_params(toy_spec, run)
-    generate_states(toy_spec, run)
-    data = read_sidecar(timesteps_path(toy_spec, run))
+    runconfig = build_runconfig(toy_spec, tmp_path)
+    generate_params(toy_spec, runconfig)
+    generate_states(toy_spec, runconfig)
+    data = read_sidecar(timesteps_path(toy_spec, runconfig))
     assert data["config"] == {"time_grid": {"Nt": 20, "dt": 0.5, "t0": 0.0}}
     assert "seed" not in data["activity"]
     assert "inputs" not in data["activity"]
     assert data["summary"] is None
     assert data["columns"] == ["t"]
-    states = read_sidecar(states_path(toy_spec, run))
+    states = read_sidecar(states_path(toy_spec, runconfig))
     assert states["activity"]["inputs"] == [
         {
-            "file": params_path(toy_spec, run).name,
-            "sha256": read_sidecar(params_path(toy_spec, run))["sha256"],
+            "file": params_path(toy_spec, runconfig).name,
+            "sha256": read_sidecar(params_path(toy_spec, runconfig))["sha256"],
         }
     ]
     assert states["config"]["model_options"] == {"n_vars": 1}
@@ -303,10 +303,10 @@ def test_timesteps_sidecar_has_only_time_grid(
 
 def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that rewriting timesteps from another split keeps stats valid (#52)."""
-    test = config(toy_spec, tmp_path)
-    train = config(toy_spec, tmp_path, split="train", n_samples=6)
-    for run in (test, train):
-        generate_params(toy_spec, run)
+    test = build_runconfig(toy_spec, tmp_path)
+    train = build_runconfig(toy_spec, tmp_path, split="train", n_samples=6)
+    for runconfig in (test, train):
+        generate_params(toy_spec, runconfig)
     generate_states(toy_spec, test)
     generate_states(toy_spec, train)
     generate_stats(toy_spec, train)

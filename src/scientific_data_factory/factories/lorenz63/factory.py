@@ -13,7 +13,11 @@ SPEC = FactorySpec(
         names=("sigma", "rho", "beta"),
         mean=(10.0, 28.0, 8.0 / 3.0),
         stddev=(3.0, 8.4, 0.8),
-        bounds=((0.0, 20.0), (0.0, 56.0), (0.0, 5.4)),
+        bounds=(
+            (0.0, 20.0),
+            (0.0, 56.0),
+            (0.0, 5.4),
+        ),
     ),
     model=Lorenz63(),
     time_grid=TimeGrid(Nt=4000, dt=0.025),

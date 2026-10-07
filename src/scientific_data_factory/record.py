@@ -27,8 +27,8 @@ from scientific_data_factory.stages import (
     _input_entry,
     _print_block,
     _Provenance,
-    _simulation_config,
-    _split_config,
+    _sidecar_simulation_config,
+    _sidecar_split_config,
     _time_grid_dict,
     params_path,
     states_path,
@@ -50,12 +50,12 @@ _PARAMS_KEYS = ("seed", "n_replicas", "n_samples")
 _SIMULATION_KEYS = (*_PARAMS_KEYS, "time_grid", "model_options")
 
 
-def record_path(spec: FactorySpec, run: RunConfig) -> Path:
+def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
     """Return the path of the record of a factory.
 
     Args:
         spec: Factory spec.
-        run: Run config; gives ``save_dir``, ``n_replicas``, and the time grid.
+        runconfig: Run config; gives ``save_dir``, ``n_replicas``, and the time grid.
 
     Returns:
         ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...]_Nt{Nt}_dt{dt}.json``.
@@ -64,11 +64,11 @@ def record_path(spec: FactorySpec, run: RunConfig) -> Path:
         spec.name,
         "record",
         tag=model_tag(spec.model),
-        n_replicas=run.n_replicas,
-        time_grid=run.time_grid,
+        n_replicas=runconfig.n_replicas,
+        time_grid=runconfig.time_grid,
         ext="json",
     )
-    return factory_dir(run.save_dir, spec) / name
+    return factory_dir(runconfig.save_dir, spec) / name
 
 
 def _runs_by_split(
@@ -88,27 +88,27 @@ def _runs_by_split(
             in ``n_replicas``, ``time_grid``, ``seed``, ``save_dir``, ``store``,
             or ``spec_hashes``.
     """
-    given = [run.split for run in runs]
+    given = [runconfig.split for runconfig in runs]
     if sorted(given) != sorted(spec.splits):
         raise ValueError(
             f"factory {spec.name!r}: finalize needs one run per split "
             f"{list(spec.splits)}, got {given}"
         )
     first = runs[0]
-    for run in runs[1:]:
+    for runconfig in runs[1:]:
         for key in ("n_replicas", "time_grid", "seed", "save_dir", "spec_hashes"):
-            if getattr(run, key) != getattr(first, key):
+            if getattr(runconfig, key) != getattr(first, key):
                 raise ValueError(
                     f"factory {spec.name!r}: runs differ in {key}: "
-                    f"{getattr(first, key)!r} and {getattr(run, key)!r}"
+                    f"{getattr(first, key)!r} and {getattr(runconfig, key)!r}"
                 )
         # compare the store by class and format, as instances differ
-        if (type(run.store), run.store.format) != (
+        if (type(runconfig.store), runconfig.store.format) != (
             type(first.store),
             first.store.format,
         ):
             raise ValueError(f"factory {spec.name!r}: runs differ in store")
-    by_split = {run.split: run for run in runs}
+    by_split = {runconfig.split: runconfig for runconfig in runs}
     return {split: by_split[split] for split in spec.splits}
 
 
@@ -122,16 +122,16 @@ def _input_files(
         runs: Run config per split, in spec order.
 
     Returns:
-        ``(split, datatype, run, path)`` per array: ``params``, ``states``, and
+        ``(split, datatype, runconfig, path)`` per array: ``params``, ``states``, and
         ``stats`` (with statistics) per split, then the shared ``timesteps``
-        with the split ``""`` and the run of the first split.
+        with the split ``""`` and the run config of the first split.
     """
     files: list[tuple[str, str, RunConfig, Path]] = []
-    for split, run in runs.items():
-        files.append((split, "params", run, params_path(spec, run)))
-        files.append((split, "states", run, states_path(spec, run)))
+    for split, runconfig in runs.items():
+        files.append((split, "params", runconfig, params_path(spec, runconfig)))
+        files.append((split, "states", runconfig, states_path(spec, runconfig)))
         if spec.statistics is not None:
-            files.append((split, "stats", run, stats_path(spec, run)))
+            files.append((split, "stats", runconfig, stats_path(spec, runconfig)))
     first = next(iter(runs.values()))
     files.append(("", "timesteps", first, timesteps_path(spec, first)))
     return files
@@ -250,7 +250,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     first = next(iter(by_split.values()))
     R = first.n_replicas
     grid = first.time_grid
-    dry_run = any(run.dry_run for run in runs)
+    dry_run = any(runconfig.dry_run for runconfig in runs)
     files = _input_files(spec, by_split)
     out_path = record_path(spec, first)
     _print_finalize_config(
@@ -266,23 +266,27 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     artifacts: dict[str, dict[str, Any]] = {}
     loaded_files: dict[str, dict[str, Any]] = {}
     hashes = prov.spec_hashes
-    for split, datatype, run, path in files:
+    for split, datatype, runconfig, path in files:
         # the shared timesteps file is checked for its time grid only
         stage = "states" if datatype == "timesteps" else datatype
         if datatype == "timesteps":
             expected = {"config.time_grid": _time_grid_dict(grid)}
         elif datatype == "params":
-            expected = _expected(hashes["params"], _split_config(run), _PARAMS_KEYS)
+            expected = _expected(
+                hashes["params"], _sidecar_split_config(runconfig), _PARAMS_KEYS
+            )
         else:
             expected = _expected(
-                hashes[datatype], _simulation_config(spec, run), _SIMULATION_KEYS
+                hashes[datatype],
+                _sidecar_simulation_config(spec, runconfig),
+                _SIMULATION_KEYS,
             )
         if not path.is_file():
             raise ProvenanceError(
                 f"array file not found: {path}; create it with: "
-                f"{_create_command(spec, run, stage)}"
+                f"{_create_command(spec, runconfig, stage)}"
             )
-        sidecar = _checked_input(spec, run, path, stage, expected, prov)
+        sidecar = _checked_input(spec, runconfig, path, stage, expected, prov)
         entry = _input_entry(path, sidecar)
         if datatype == "timesteps":
             artifacts["timesteps"] = entry
@@ -296,7 +300,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         artifacts[split]["loaded_param_file"] = loaded
 
     subsets = make_subsets(
-        {split: run.n_samples for split, run in by_split.items()},
+        {split: runconfig.n_samples for split, runconfig in by_split.items()},
         R,
         spec.validation_fraction,
     )
@@ -386,7 +390,9 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             "n_replicas": R,
             "time_grid": _time_grid_dict(grid),
             "model_options": model_options(spec.model),
-            "splits": {split: run.n_samples for split, run in by_split.items()},
+            "splits": {
+                split: runconfig.n_samples for split, runconfig in by_split.items()
+            },
         },
         "software": prov.software,
         "artifacts": artifacts,

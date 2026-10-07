@@ -239,6 +239,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         SystemExit: On a user error, or if ``all`` runs on a dirty git tree
             without ``--allow-dirty`` and the run is not confirmed.
     """
+    # build and parse arguments
     argv = sys.argv[1:] if argv is None else argv
     if not argv:
         for stage in STAGES:
@@ -247,15 +248,20 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     parser = _build_argument_parser(spec)
     args = parser.parse_args(argv)
 
+    # check stage and split arguments
     if args.stage == "finalize" and args.split is not None:
         parser.error("finalize reads every split of the spec; omit --split")
+    if args.stage not in ("all", "finalize") and args.split is None:
+        parser.error(f"--split is required for stage {args.stage}")
+
+    # check load_params, stage, and split arguments
     load_params = getattr(args, "load_params", None)
     if load_params is not None and args.stage in ("states", "stats", "finalize"):
         parser.error("--load-params applies to the params stage")
-    if args.stage not in ("all", "finalize") and args.split is None:
-        parser.error(f"--split is required for stage {args.stage}")
     if load_params is not None and args.split is None:
         parser.error("--load-params needs --split")
+
+    # create the target splits and num samples per split
     splits: list[str] = [args.split] if args.split is not None else list(spec.splits)
     sizes: dict[str, int] = {}
     for split in splits:
@@ -271,6 +277,8 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
 
     # hash the spec as defined in code, before the overrides
     registry_hashes = stage_spec_hashes(spec)
+
+    # create the target runs
     try:
         effective_spec = _apply_cli_overrides(spec, args)
         time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
@@ -290,17 +298,18 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     except ValueError as exc:
         parser.error(str(exc))
 
-    # a dry run writes nothing, so it needs no confirmation
+    # ask for user confirmation; a dry run writes nothing, so it needs no confirmation
     if not args.dry_run:
         confirm_clean_tree(args.stage, args.allow_dirty)
 
-    for config in runs:
+    # run stages
+    for runconfig in runs:
         if args.stage in ("params", "all"):
-            generate_params(effective_spec, config)
+            generate_params(effective_spec, runconfig)
         if args.stage in ("states", "all"):
-            generate_states(effective_spec, config)
+            generate_states(effective_spec, runconfig)
         if args.stage in ("stats", "all"):
-            generate_stats(effective_spec, config)
+            generate_stats(effective_spec, runconfig)
     if args.stage in ("finalize", "all") and set(sizes) == set(spec.splits):
         generate_record(effective_spec, runs)
     return 0

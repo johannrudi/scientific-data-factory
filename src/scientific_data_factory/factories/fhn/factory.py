@@ -17,7 +17,10 @@ SPEC = FactorySpec(
         names=("alpha", "beta"),
         mean=(0.4, 0.4),
         stddev=(0.3, 0.4),
-        bounds=((-0.2, 1.0), (-0.4, 1.2)),
+        bounds=(
+            (-0.2, 1.0),
+            (-0.4, 1.2),
+        ),
     ),
     model=FitzhughNagumo(),
     time_grid=TimeGrid(Nt=2000, dt=0.2),

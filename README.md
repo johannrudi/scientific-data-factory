@@ -29,7 +29,7 @@ Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) an
 uv sync                                   # install the package and dev tools
 uv run data-factory                       # list the factories
 uv run data-factory fhn                   # list the stages of a factory
-uv run data-factory fhn all               # full pipeline (2000 test + 20000 train samples; slow)
+uv run data-factory fhn all               # full pipeline (2000 test + 20000 train samples)
 # small run of every split, then finalize
 uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
 # small run of one split (no finalize)
