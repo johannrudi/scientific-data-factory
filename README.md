@@ -7,7 +7,7 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 - `src/scientific_data_factory/`: the package and the `data-factory` command
 - `src/scientific_data_factory/factories/`: the factories, one directory per model (`fhnsg` shares `fhn/`)
 - `tests/`: unit tests
-- `notebooks/`: example and viewer notebooks for the Lorenz-63 factory
+- `examples/`: examples and notebooks
 - `SparseGridPoints/`: sparse grid point generation using weighted Leja sequences (unchanged)
 - `docs/`: notes and plans
 - `AGENTS.md`: contribution guidelines for humans and AI agents
