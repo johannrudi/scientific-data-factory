@@ -6,8 +6,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from scipy.stats import chi2
 
 from scientific_data_factory import cli
+from scientific_data_factory.prior import (
+    GaussianPrior,
+    LoadedParams,
+    Prior,
+    TruncatedGaussianPrior,
+)
 from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.subsets import (
     DatasetSlice,
@@ -15,6 +22,7 @@ from scientific_data_factory.subsets import (
     Subset,
     compute_scale,
     make_subsets,
+    representative_gaussian_quantile_shell_points,
 )
 
 # stats of every dataset slice seen by record_stats
@@ -122,3 +130,201 @@ def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> N
     assert list(record["scales"]) == ["reference_subset", "params", "states"]
     assert list(record["index_sets"]) == ["train", "validation", "test"]
     assert SEEN_STATS == [None, None, None]
+
+
+def make_slice(prior: Prior) -> DatasetSlice:
+    """Return a minimal dataset slice with the given prior."""
+    return DatasetSlice(
+        subset="train",
+        n_replicas=1,
+        params=np.zeros((1, len(prior.names))),
+        states=np.zeros((1, 1, 1, 1)),
+        stats=None,
+        timesteps=np.zeros(1),
+        prior=prior,
+    )
+
+
+def gaussian_slice(mean: np.ndarray, std: np.ndarray) -> DatasetSlice:
+    """Return a minimal dataset slice with a Gaussian prior of the given moments."""
+    mean_list = np.asarray(mean, dtype=np.float64).tolist()
+    std_list = np.asarray(std, dtype=np.float64).tolist()
+    names = tuple(f"p{j}" for j in range(len(mean_list)))
+    return make_slice(GaussianPrior(names, tuple(mean_list), tuple(std_list)))
+
+
+def shell_directions(
+    points: np.ndarray, mean: np.ndarray, std: np.ndarray, n_shell: int, k: int
+) -> np.ndarray:
+    """Return the std-scaled offsets of the points of shell ``k``."""
+    start = 1 + k * n_shell
+    return (points[start : start + n_shell] - mean) / std
+
+
+def rotate_pairs(directions: np.ndarray, angle: float) -> np.ndarray:
+    """Rotate each disjoint coordinate pair (0, 1), (2, 3), ... by an angle."""
+    rotated = directions.copy()
+    for j in range(0, directions.shape[1] - 1, 2):
+        x, y = directions[:, j], directions[:, j + 1]
+        rotated[:, j] = np.cos(angle) * x - np.sin(angle) * y
+        rotated[:, j + 1] = np.sin(angle) * x + np.cos(angle) * y
+    return rotated
+
+
+@pytest.mark.parametrize("dim", [1, 2, 3, 4, 5, 6])
+def test_shell_points_shape_and_radii(dim: int) -> None:
+    """Check the shape, the mean row, and the chi2 radius of every shell."""
+    rng = np.random.default_rng(dim)
+    mean = rng.normal(size=dim)
+    std = rng.uniform(0.5, 2.0, size=dim)
+    quantiles = [0.2, 0.5, 0.9]
+    n_shell = 2 if dim == 1 else 7
+    points = representative_gaussian_quantile_shell_points(
+        gaussian_slice(mean, std), quantiles, n_shell, offset=0.3
+    )
+    assert points.shape == (1 + 3 * n_shell, dim)
+    assert np.array_equal(points[0], mean)
+    for k, q in enumerate(quantiles):
+        radius = np.linalg.norm(shell_directions(points, mean, std, n_shell, k), axis=1)
+        assert radius == pytest.approx(np.sqrt(chi2.ppf(q, df=dim)))
+
+
+def test_shell_points_dim1() -> None:
+    """Check the points of d = 1 and the error for more than two points."""
+    mean = np.array([1.0])
+    data = gaussian_slice(mean, np.array([2.0]))
+    one = representative_gaussian_quantile_shell_points(data, [0.5], 1)
+    assert one.shape == (2, 1)
+    two = representative_gaussian_quantile_shell_points(data, [0.5], 2)
+    assert two[1, 0] + two[2, 0] == pytest.approx(2 * mean[0])
+    assert two[1, 0] != two[2, 0]
+    with pytest.raises(ValueError, match="n_shell"):
+        representative_gaussian_quantile_shell_points(data, [0.5], 3)
+
+
+def test_shell_points_dim2_equispaced() -> None:
+    """Check that the first shell of d = 2 has equispaced angles."""
+    n_shell = 8
+    points = representative_gaussian_quantile_shell_points(
+        gaussian_slice(np.zeros(2), np.ones(2)), [0.5], n_shell
+    )
+    angles = np.arctan2(points[1:, 1], points[1:, 0])
+    expected = 2 * np.pi * (np.arange(n_shell) + 0.5) / n_shell
+    assert np.cos(angles - expected) == pytest.approx(1.0)
+
+
+def test_shell_points_dim3_matches_fibonacci_lattice() -> None:
+    """Check d = 3 against the closed-form lattice with a per-shell azimuth."""
+    n_shell, offset, shell_rotation = 11, 0.4, np.pi / 9
+    mean, std = np.array([1.0, -2.0, 0.5]), np.array([0.5, 1.5, 2.0])
+    quantiles = [0.3, 0.8]
+    points = representative_gaussian_quantile_shell_points(
+        gaussian_slice(mean, std), quantiles, n_shell, offset=offset
+    )
+    i = np.arange(n_shell) + 0.5
+    phi = np.arccos(1 - 2 * i / n_shell)
+    for k, q in enumerate(quantiles):
+        theta = np.pi * (1 + 5**0.5) * i + offset + k * shell_rotation
+        lattice = np.stack(
+            [np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)],
+            axis=1,
+        )
+        expected = mean + np.sqrt(chi2.ppf(q, df=3)) * lattice * std
+        start = 1 + k * n_shell
+        assert points[start : start + n_shell] == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("dim", [4, 5, 6, 8])
+def test_shell_points_high_dim_are_spread_out(dim: int) -> None:
+    """Check that directions have near-zero mean and covariance of I / d."""
+    n_shell = 2000
+    points = representative_gaussian_quantile_shell_points(
+        gaussian_slice(np.zeros(dim), np.ones(dim)),
+        [0.5],
+        n_shell,
+        shell_rotation=0.0,
+    )
+    directions = points[1:] / np.linalg.norm(points[1:], axis=1, keepdims=True)
+    assert np.linalg.norm(directions.mean(axis=0)) < 0.05
+    covariance = directions.T @ directions / n_shell
+    assert covariance == pytest.approx(np.eye(dim) / dim, abs=0.03)
+    assert len(np.unique(np.round(directions, 9), axis=0)) == n_shell
+
+
+@pytest.mark.parametrize("dim", [2, 3, 4, 5, 7])
+def test_shell_points_rotation_per_shell(dim: int) -> None:
+    """Check that shell k is the base lattice rotated by offset + k * step."""
+    n_shell, offset, step = 9, 0.25, 0.7
+    mean, std = np.zeros(dim), np.full(dim, 1.5)
+    quantiles = [0.3, 0.6, 0.9]
+    data = gaussian_slice(mean, std)
+    points = representative_gaussian_quantile_shell_points(
+        data, quantiles, n_shell, shell_rotation=step
+    )
+    shifted = representative_gaussian_quantile_shell_points(
+        data, quantiles, n_shell, offset=offset, shell_rotation=step
+    )
+    for k, q in enumerate(quantiles):
+        radius = np.sqrt(chi2.ppf(q, df=dim))
+        base = shell_directions(points, mean, std, n_shell, 0) / np.sqrt(
+            chi2.ppf(quantiles[0], df=dim)
+        )
+        current = shell_directions(points, mean, std, n_shell, k) / radius
+        assert current == pytest.approx(rotate_pairs(base, k * step))
+        moved = shell_directions(shifted, mean, std, n_shell, k) / radius
+        assert moved == pytest.approx(rotate_pairs(base, offset + k * step))
+
+
+def test_shell_points_zero_rotation_keeps_directions() -> None:
+    """Check that shell_rotation=0 gives the same directions in every shell."""
+    dim, n_shell = 5, 6
+    points = representative_gaussian_quantile_shell_points(
+        gaussian_slice(np.zeros(dim), np.ones(dim)),
+        [0.3, 0.9],
+        n_shell,
+        shell_rotation=0.0,
+    )
+    first = shell_directions(points, np.zeros(dim), np.ones(dim), n_shell, 0)
+    second = shell_directions(points, np.zeros(dim), np.ones(dim), n_shell, 1)
+    unit_first = first / np.linalg.norm(first, axis=1, keepdims=True)
+    unit_second = second / np.linalg.norm(second, axis=1, keepdims=True)
+    assert unit_first == pytest.approx(unit_second)
+
+
+@pytest.mark.parametrize(
+    ("mean", "std", "quantiles", "n_shell"),
+    [
+        (np.zeros(0), np.ones(0), [0.5], 3),
+        (np.array([0.0, np.nan]), np.ones(2), [0.5], 3),
+        (np.zeros(3), np.array([1.0, np.inf, 1.0]), [0.5], 3),
+        (np.zeros(3), np.ones(3), [], 3),
+        (np.zeros(3), np.ones(3), [0.5, 1.0], 3),
+        (np.zeros(3), np.ones(3), [0.5], 0),
+    ],
+)
+def test_shell_points_invalid_inputs(
+    mean: np.ndarray, std: np.ndarray, quantiles: list[float], n_shell: int
+) -> None:
+    """Check that infeasible inputs raise ValueError."""
+    with pytest.raises(ValueError):
+        representative_gaussian_quantile_shell_points(
+            gaussian_slice(mean, std), quantiles, n_shell
+        )
+
+
+def test_shell_points_accept_truncated_gaussian_prior() -> None:
+    """Check that a truncated Gaussian prior gives the same points as a Gaussian."""
+    names, mean, std = ("a", "b", "c"), (1.0, 2.0, 3.0), (0.5, 1.0, 1.5)
+    bounds = ((0.0, 2.0), (0.0, 4.0), (0.0, 6.0))
+    truncated = make_slice(TruncatedGaussianPrior(names, mean, std, bounds))
+    plain = make_slice(GaussianPrior(names, mean, std))
+    assert representative_gaussian_quantile_shell_points(
+        truncated, [0.5], 4
+    ) == pytest.approx(representative_gaussian_quantile_shell_points(plain, [0.5], 4))
+
+
+def test_shell_points_reject_non_gaussian_prior() -> None:
+    """Check that a prior other than the two Gaussians raises TypeError."""
+    data = make_slice(LoadedParams(("a", "b"), {}, stddev=(1.0, 1.0)))
+    with pytest.raises(TypeError, match="LoadedParams"):
+        representative_gaussian_quantile_shell_points(data, [0.5], 3)

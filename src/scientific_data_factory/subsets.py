@@ -1,12 +1,13 @@
-"""Subsets of the generated splits, their scales, and index sets of samples."""
+"""Subsets of the generated splits, their scales, index sets, and shell points."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 import numpy as np
+from scipy.stats import chi2, norm
 
-from scientific_data_factory.prior import Prior
+from scientific_data_factory.prior import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
 
 SCALING_METHODS = ("standardize", "none")
@@ -190,7 +191,7 @@ def compute_scale(
     }
 
 
-def prior_stddev(prior: Prior) -> np.ndarray:
+def get_prior_stddev(prior: Prior) -> np.ndarray:
     """Return the per-parameter scale of a prior for nearest-parameter distances.
 
     Args:
@@ -205,10 +206,7 @@ def prior_stddev(prior: Prior) -> np.ndarray:
     """
     stddev = getattr(prior, "stddev", None)
     if stddev is None:
-        raise ValueError(
-            f"prior {type(prior).__name__} has no stddev; nearest-parameter "
-            "distances need one"
-        )
+        raise ValueError(f"prior {type(prior).__name__} has no stddev")
     return np.asarray(stddev, dtype=np.float64)
 
 
@@ -277,7 +275,9 @@ def nearest_param_index_set(data: DatasetSlice, targets: np.ndarray) -> IndexSet
         ValueError: As ``prior_stddev`` and ``nearest_param_indices``.
     """
     targets = np.asarray(targets, dtype=np.float64)
-    idx, dist = nearest_param_indices(data.params, targets, prior_stddev(data.prior))
+    idx, dist = nearest_param_indices(
+        data.params, targets, get_prior_stddev(data.prior)
+    )
     return IndexSet(
         samples=idx,
         info={
@@ -286,3 +286,170 @@ def nearest_param_index_set(data: DatasetSlice, targets: np.ndarray) -> IndexSet
             "distance": dist.tolist(),
         },
     )
+
+
+# --------------------------------------
+# Points on Shells of Gaussians
+# --------------------------------------
+
+
+def _sphere_points(n: int, dim: int) -> np.ndarray:
+    """Create near-uniform directions on the unit sphere in ``dim`` dimensions.
+
+    The construction depends on the dimension:
+
+    - ``dim == 1``: the two points ``+1`` and ``-1``.
+    - ``dim == 2``: equispaced angles on the circle.
+    - ``dim == 3``: Fibonacci lattice.
+    - ``dim >= 4``: Kronecker (Roberts R_d) low-discrepancy sequence in the unit
+      cube, mapped to Gaussians with the inverse normal CDF and normalized.
+
+    Args:
+        n: Number of points, at least 1.
+        dim: Dimension of the space, at least 1.
+
+    Returns:
+        Float64 array of shape ``(n, dim)`` with unit-norm rows.
+
+    Raises:
+        ValueError: If ``n < 1``, ``dim < 1``, or ``dim == 1`` and ``n > 2``.
+    """
+    if n < 1:
+        raise ValueError(f"n must be at least 1, got {n!r}")
+    if dim < 1:
+        raise ValueError(f"dim must be at least 1, got {dim!r}")
+
+    if dim == 1:
+        if n > 2:
+            raise ValueError(f"dim 1 has only 2 distinct points, got n={n!r}")
+        return np.array([[1.0], [-1.0]])[:n]
+
+    i = np.arange(n) + 0.5
+    if dim == 2:
+        # place equispaced angles on the circle
+        theta = 2 * np.pi * i / n
+        return np.stack([np.cos(theta), np.sin(theta)], axis=1)
+    if dim == 3:
+        # place a fibonacci lattice on the sphere
+        phi = np.arccos(1 - 2 * i / n)
+        theta = np.pi * (1 + 5**0.5) * i
+        return np.stack(
+            [np.cos(theta) * np.sin(phi), np.sin(theta) * np.sin(phi), np.cos(phi)],
+            axis=1,
+        )
+
+    # solve x**(dim + 1) = x + 1 for the positive root by fixed-point iteration
+    root = 2.0
+    for _ in range(64):
+        root = (1.0 + root) ** (1.0 / (dim + 1))
+    alpha = root ** -np.arange(1, dim + 1, dtype=np.float64)
+
+    # build the kronecker sequence inside the open unit cube
+    cube = (0.5 + np.arange(1, n + 1)[:, np.newaxis] * alpha) % 1.0
+    cube = np.clip(cube, 1e-12, 1 - 1e-12)
+
+    # map to gaussians and normalize to unit length
+    gauss = norm.ppf(cube)
+    return gauss / np.linalg.norm(gauss, axis=1, keepdims=True)
+
+
+def _rotate_coordinate_pairs(points: np.ndarray, angle: float) -> np.ndarray:
+    """Rotate points by an angle in each disjoint coordinate pair.
+
+    The pairs are (0, 1), (2, 3), and so on. A last unpaired coordinate, and
+    every coordinate for ``dim == 1``, stays unchanged.
+
+    Args:
+        points: Points of shape ``(n, dim)``.
+        angle: Rotation angle in radians.
+
+    Returns:
+        Rotated copy of ``points``, same shape.
+    """
+    rotated = points.copy()
+    cos, sin = np.cos(angle), np.sin(angle)
+    for j in range(0, points.shape[1] - 1, 2):
+        x, y = points[:, j], points[:, j + 1]
+        rotated[:, j] = cos * x - sin * y
+        rotated[:, j + 1] = sin * x + cos * y
+    return rotated
+
+
+def representative_gaussian_quantile_shell_points(
+    data: DatasetSlice,
+    quantiles: Sequence[float] | np.ndarray,
+    n_shell: int,
+    offset: float = 0.0,
+    shell_rotation: float = np.pi / 9,
+) -> np.ndarray:
+    """Create representative points for a Gaussian distribution along quantiles.
+
+    Use the mean and generate points on shells of the Gaussian, one shell per
+    quantile. The mean and standard deviations come from the prior of ``data``,
+    and the dimension ``d`` is the number of parameters. Shell ``k`` has
+    directions rotated by ``offset + k * shell_rotation`` in each disjoint
+    coordinate pair, so shells do not line up.
+
+    Args:
+        data: Dataset slice; its prior must be a ``GaussianPrior`` or a
+            ``TruncatedGaussianPrior``.
+        quantiles: Probability mass inside each shell, non-empty, values in (0, 1).
+        n_shell: Number of points per shell, at least 1, and at most 2 if
+            ``d == 1``.
+        offset: Rotation angle in radians added to every shell.
+        shell_rotation: Rotation angle in radians added per shell index.
+
+    Returns:
+        Array of shape ``(1 + len(quantiles) * n_shell, d)``: the mean, then the
+        points of each shell in the order of quantiles.
+
+    Raises:
+        TypeError: If the prior is not a ``GaussianPrior`` or a
+            ``TruncatedGaussianPrior``.
+        ValueError: If the prior is empty or has a non-finite mean or std, or
+            if quantiles or n_shell are not feasible.
+    """
+    # require a gaussian prior to read its mean and std
+    prior = data.prior
+    if not isinstance(prior, (GaussianPrior, TruncatedGaussianPrior)):
+        raise TypeError(
+            f"prior must be a GaussianPrior or TruncatedGaussianPrior, got "
+            f"{type(prior).__name__}"
+        )
+
+    mean = np.asarray(prior.mean, dtype=np.float64)
+    std = np.asarray(prior.stddev, dtype=np.float64)
+    quantiles = np.asarray(quantiles, dtype=np.float64)
+
+    # check invariants guaranteed by the Gaussian priors
+    dim = mean.size
+    assert mean.ndim == 1, mean.shape
+    assert std.shape == (dim,), (std.shape, dim)
+    assert np.all(std > 0), std
+
+    # validate the values the priors do not check and the arguments
+    if dim < 1 or not np.all(np.isfinite(mean)):
+        raise ValueError(f"mean must be finite with shape (d,), d >= 1, got {mean}")
+    if not np.all(np.isfinite(std)):
+        raise ValueError(f"std must be finite, got {std}")
+    if quantiles.ndim != 1 or quantiles.size == 0:
+        raise ValueError(f"quantiles must be a non-empty 1D sequence, got {quantiles}")
+    if not np.all((0 < quantiles) & (quantiles < 1)):
+        raise ValueError(f"quantiles must be in (0, 1), got {quantiles}")
+    if n_shell < 1:
+        raise ValueError(f"n_shell at least 1, got {n_shell!r}")
+    if dim == 1 and n_shell > 2:
+        raise ValueError(f"n_shell at most 2 for d = 1, got {n_shell!r}")
+
+    # shell distances in units of std: the squared radius is chi2 with d dof
+    distances = np.sqrt(chi2.ppf(quantiles, df=dim))
+    directions = _sphere_points(n_shell, dim)
+
+    points = np.empty((1 + len(distances) * n_shell, dim))
+    points[0] = mean
+    for k, radius in enumerate(distances):
+        # rotate the lattice per shell
+        rotated = _rotate_coordinate_pairs(directions, offset + k * shell_rotation)
+        start = 1 + k * n_shell
+        points[start : start + n_shell] = mean + radius * rotated * std
+    return points

@@ -21,9 +21,9 @@ from scientific_data_factory.subsets import (
     DatasetSlice,
     DuplicateSelectionError,
     IndexSet,
+    get_prior_stddev,
     nearest_param_index_set,
     nearest_param_indices,
-    prior_stddev,
 )
 
 FILES = {"train": Path("x.npy")}
@@ -127,10 +127,10 @@ def test_index_set_info() -> None:
     ],
     ids=["loaded-without-stddev", "no-attribute"],
 )
-def test_prior_stddev_raises(prior: LoadedParams | NoScalePrior, name: str) -> None:
+def test_get_prior_stddev_raises(prior: LoadedParams | NoScalePrior, name: str) -> None:
     """Check that a prior without a stddev raises naming its class."""
     with pytest.raises(ValueError, match=name):
-        prior_stddev(prior)
+        get_prior_stddev(prior)
 
 
 @pytest.mark.parametrize(
@@ -142,9 +142,9 @@ def test_prior_stddev_raises(prior: LoadedParams | NoScalePrior, name: str) -> N
     ],
     ids=["gaussian", "truncated", "loaded"],
 )
-def test_prior_stddev(prior: GaussianPrior | LoadedParams) -> None:
-    """Check that prior_stddev returns the stddev of the priors that have one."""
-    result = prior_stddev(prior)
+def test_get_prior_stddev(prior: GaussianPrior | LoadedParams) -> None:
+    """Check that get_prior_stddev returns the stddev of priors that have one."""
+    result = get_prior_stddev(prior)
     assert result.dtype == np.float64
     assert result.tolist() == [0.3, 0.4]
 
