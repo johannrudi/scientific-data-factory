@@ -12,7 +12,7 @@ from scientific_data_factory.subsets import (
     representative_gaussian_quantile_shell_points,
 )
 
-# Settings for computing representative points: subset -> (quantiles, n_shell, offset)
+# Settings for computing representative parameters: subset -> (quantiles, n_shell, offset)
 REPRESENTATIVE_PARAMS_SETTINGS: dict[str, tuple[tuple[float, ...], int, float]] = {
     "train": ((0.25, 0.5, 0.75), 13, 0.0),
     "validation": ((0.25, 0.5, 0.75), 5, np.pi / 36.0),

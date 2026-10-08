@@ -6,7 +6,9 @@ import numpy as np
 
 
 def compute_spike_indicator(
-    state0: np.ndarray, threshold: float, delta_threshold: float
+    state0: np.ndarray,
+    threshold: float,
+    delta_threshold: float,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Compute the spike indicator of a voltage trace and its discrete gradient.
 
@@ -24,12 +26,16 @@ def compute_spike_indicator(
     indicator[state0 <= threshold] = 0.0
     indicator[state0 > threshold] = 1.0
 
-    # compute gradient of indicator
+    # compute the gradient of the indicator
     indicator_grad = np.zeros_like(indicator)
-    indicator_grad[1:] = indicator[1:] - indicator[0:-1]
+    indicator_grad[1:] = indicator[1:] - indicator[:-1]
 
-    # eliminate spikes below delta threshold
+    # extract indices with positive gradients
     idx_begin = np.where(0.0 < indicator_grad)[0]
+
+    # eliminate spikes below delta threshold; append the length of the state to process
+    # the last spike
+    idx_begin = np.append(idx_begin, len(state0))
     for i in range(len(idx_begin) - 1):
         state_min = np.amin(state0[idx_begin[i] : idx_begin[i + 1]])
         state_max = np.amax(state0[idx_begin[i] : idx_begin[i + 1]])
@@ -37,7 +43,7 @@ def compute_spike_indicator(
             indicator[idx_begin[i] : idx_begin[i + 1]] = 0.0
 
     # re-compute gradient of indicator
-    indicator_grad[1:] = indicator[1:] - indicator[0:-1]
+    indicator_grad[1:] = indicator[1:] - indicator[:-1]
     return indicator, indicator_grad
 
 

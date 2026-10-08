@@ -14,12 +14,12 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 
 ## Factories
 
-| Factory | Model | Parameters | Statistics |
-|---|---|---|---|
-| `ar1` | AR(1) autoregressive time series, `--n-vars` variables (default 1) | `rho`, `stddev` (Gaussian prior) | none |
-| `fhn` | FitzHugh-Nagumo neuron spiking model | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
-| `fhnsg` | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` (e.g. sparse grid points) | `alpha`, `beta` (loaded) | `spike_rate`, `spike_duration` |
-| `lorenz63` | Lorenz-63 system | `sigma`, `rho`, `beta` (truncated Gaussian prior) | none |
+| Factory    | Model                                                                                                  | Parameters                                                | Statistics                     |
+| ---------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------ |
+| `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `stddev` (Gaussian prior)                          | none                           |
+| `fhn`      | FitzHugh-Nagumo neuron spiking model                                                                   | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
+| `fhnsg`    | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` (e.g. sparse grid points) | `alpha`, `beta` (loaded)                                  | `spike_rate`, `spike_duration` |
+| `lorenz63` | Lorenz-63 system                                                                                       | `sigma`, `rho`, `beta` (truncated Gaussian prior)         | none                           |
 
 Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) and `train` (20000 samples), and `fhnsg` defines `test` (210) and `train` (20100); any other split name, such as `check`, needs `--n-samples`. The default parameter files of `fhnsg`, `params/sg_2d_l20_n210.npy` and `params/sg_2d_l200_n20100.npy`, are not shipped, so pass `--load-params`.
 
@@ -47,19 +47,19 @@ data-factory <factory>                        # lists stages
 data-factory <factory> <stage> [options]      # stage: params | states | stats | finalize | all
 ```
 
-| Option | Default | Notes |
-|---|---|---|
-| `--split` | none | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory; `finalize` takes none |
-| `--n-samples` | size of the split | distinct parameter samples; required if the split is not defined by the factory |
-| `--n-replicas` | factory value (1) | replicas per sample; above 1 only for stochastic models (`ar1`) |
-| `--Nt`, `--dt` | factory time grid | number of time points and time step |
-| `--seed` | factory seed (0) | base seed |
-| `--save-dir` | `generated_data` | base directory; files go to `<save-dir>/<factory>/` |
-| `--load-params` | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split |
-| `--dry-run` | off | prints the config and paths, computes nothing; skips the dirty-tree check |
-| `--allow-dirty` | off | run on a dirty git tree without the prompt of `all`; the warning still prints |
-| `DATA_FACTORY_ALLOW_DIRTY=1` | unset | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
-| model options | factory value | one flag per model option, e.g. `--n-vars` for `ar1` |
+| Option                       | Default                           | Notes                                                                                                                                                |
+| ---------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--split`                    | none                              | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory; `finalize` takes none                                 |
+| `--n-samples`                | size of the split                 | distinct parameter samples; required if the split is not defined by the factory                                                                      |
+| `--n-replicas`               | factory value (1)                 | replicas per sample; above 1 only for stochastic models (`ar1`)                                                                                      |
+| `--Nt`, `--dt`               | factory time grid                 | number of time points and time step                                                                                                                  |
+| `--seed`                     | factory seed (0)                  | base seed                                                                                                                                            |
+| `--save-dir`                 | `generated_data`                  | base directory; files go to `<save-dir>/<factory>/`                                                                                                  |
+| `--load-params`              | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split                                                               |
+| `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check                                                                            |
+| `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all`; the warning still prints                                                                        |
+| `DATA_FACTORY_ALLOW_DIRTY=1` | unset                             | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
+| model options                | factory value                     | one flag per model option, e.g. `--n-vars` for `ar1`                                                                                                 |
 
 Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split of the factory, so `all --split check` does not run `finalize`. `finalize` reads every split and takes no `--split`.
 
@@ -104,7 +104,7 @@ Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one re
   - `index_sets`: index sets per subset
 - Subsets: `train` and `validation` split the samples of the `train` split: `validation` takes the last 20% by default (`validation_fraction` of the factory spec) and `train` the rest, with all replicas of a sample in the same subset; every other split is one subset of its own.
 - Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`. Columns without spread have `constant = true` and `mult = 1`.
-- Index sets: per subset, chosen by the factory. `fhn` and `fhnsg` give `representative`, the samples nearest to placeholder targets; `ar1` and `lorenz63` give none.
+- Index sets: per subset, chosen by the factory. `ar1`, `fhn`, `fhnsg`, and `lorenz63` give `representative`, the samples nearest to target parameters: points on shells of the Gaussian prior for `ar1` and `lorenz63`, a scaled grid in `(alpha, beta)` for `fhn` and `fhnsg` (see the README in each factory's directory).
 
 Read the subsets, scales, and index sets from the record:
 

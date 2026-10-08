@@ -11,12 +11,22 @@ from scientific_data_factory.subsets import (
     nearest_param_index_set,
 )
 
-# placeholder targets from explore §14.3, kept until real ones are chosen (§11)
-PLACEHOLDER = {"regular": (0.7, 0.8), "fast": (0.3, 0.2)}
-REPRESENTATIVE = {
-    "train": PLACEHOLDER,  # name -> (alpha, beta)
-    "validation": PLACEHOLDER,
-    "test": PLACEHOLDER,
+# Representative parameters for a mean of (0.4, 0.4)
+_BASE_MEAN = np.array([0.4, 0.4])
+_BASE_PARAM_0 = np.array([0.0, 0.25, 0.5, 0.75])
+_BASE_PARAM_1 = np.array([-0.2, 0.1, 0.4, 0.6, 1.0])
+_BASE_PARAMS = np.stack(
+    np.meshgrid(
+        _BASE_PARAM_0,
+        np.flip(_BASE_PARAM_1),
+        indexing="xy",
+    ),
+    axis=-1,
+).reshape(-1, 2)
+REPRESENTATIVE_PARAMS: dict[str, np.ndarray] = {
+    "train": 1.05 * (_BASE_PARAMS - _BASE_MEAN[None, :]) + _BASE_MEAN[None, :],
+    "validation": 0.9 * (_BASE_PARAMS - _BASE_MEAN[None, :]) + _BASE_MEAN[None, :],
+    "test": 0.95 * (_BASE_PARAMS - _BASE_MEAN[None, :]) + _BASE_MEAN[None, :],
 }
 
 
@@ -36,9 +46,11 @@ def select_indices(data: DatasetSlice, rng: np.random.Generator) -> dict[str, In
         targets or with a duplicate selection.
     """
     del rng  # unused
-    if data.subset not in REPRESENTATIVE:
+    if data.subset not in REPRESENTATIVE_PARAMS:
         return {}
-    targets = np.array(list(REPRESENTATIVE[data.subset].values()))
+    targets = REPRESENTATIVE_PARAMS[data.subset]
+
+    # select the samples nearest to the targets
     try:
         return {"representative": nearest_param_index_set(data, targets)}
     except DuplicateSelectionError as exc:
@@ -47,3 +59,16 @@ def select_indices(data: DatasetSlice, rng: np.random.Generator) -> dict[str, In
             file=sys.stderr,
         )
         return {}
+
+
+if "__main__" in __name__:
+    print("Base parameters:")
+    for row in range(_BASE_PARAMS.shape[0]):
+        values = ", ".join(f"{v:7.4f}" for v in _BASE_PARAMS[row])
+        print(f"  {row:02d}:  {values}")
+
+    for subset, targets in REPRESENTATIVE_PARAMS.items():
+        print(f"Representative parameters for the subset {subset!r}:")
+        for row in range(targets.shape[0]):
+            values = ", ".join(f"{v:7.4f}" for v in targets[row])
+            print(f"  {row:02d}:  {values}")

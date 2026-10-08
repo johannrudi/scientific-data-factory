@@ -4,6 +4,7 @@ import sys
 
 from scientific_data_factory.cli import run
 from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.factories.ar1.selectors import select_indices
 from scientific_data_factory.prior import GaussianPrior
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 
@@ -18,6 +19,7 @@ SPEC = FactorySpec(
     time_grid=TimeGrid(Nt=2000, dt=0.2),
     accept=AR1.parameters_valid,
     n_replicas=1,
+    index_selector=select_indices,
 )
 
 if __name__ == "__main__":
