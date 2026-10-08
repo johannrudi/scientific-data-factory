@@ -134,3 +134,10 @@ def test_loaded_params_error_names_resolved_path(
     with pytest.raises(FileNotFoundError) as excinfo:
         prior.sample(1, np.random.default_rng(0), "train")
     assert str(tmp_path.resolve() / "missing.npy") in str(excinfo.value)
+
+
+@pytest.mark.parametrize("stddev", [(0.3,), (0.3, 0.0), (0.3, -1.0)])
+def test_loaded_params_rejects_bad_stddev(stddev: tuple[float, ...]) -> None:
+    """Check that a stddev of wrong length or a value <= 0 raises."""
+    with pytest.raises(ValueError, match="stddev"):
+        LoadedParams(("a", "b"), {"train": Path("x.npy")}, stddev=stddev)

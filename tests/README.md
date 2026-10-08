@@ -1,0 +1,283 @@
+# Tests
+
+This folder holds the pytest suite of `scientific_data_factory`. Each section below names a test file, the code it tests, and what each test checks. Run the suite from the repository root with `uv run pytest`, or one file with `uv run pytest tests/<file>`.
+
+Keep this README in sync with the tests; `test_readme.py` fails while it is out of date. Run as a script, `uv run python tests/test_readme.py` reports every test file without a section or with more than one, and every test that is missing, listed twice, or listed but gone. A test method of a `Test*` class is listed as `TestClass.test_method`. Code blocks are ignored, and the order of the rows is not checked. `uv run python tests/test_readme.py --list` prints every test with the first line of its docstring, as a starting point for new rows.
+
+Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.py`. Tests of a factory's own code live in `test_<factory>_<module>.py`, for example `test_lorenz63_selectors.py`. Tests that run the whole pipeline live in the files under [Pipeline and command line](#pipeline-and-command-line).
+
+## Shared fixtures and helpers: `conftest.py`, `helpers.py`
+
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`.
+
+`conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
+
+| Fixture | Factory |
+|---|---|
+| `toy_spec` | `toy`: a stochastic noisy line with statistics `ToyStats` and an option `n_vars`. |
+| `det_spec` | `det`: a deterministic line without statistics and without options. |
+| `loaded_spec` | `toyloaded`: the toy model with parameters loaded from a file (`LoadedParams`). |
+| `toy_registry` | Replaces the factory registry with the three factories above. |
+| `allow_dirty_tree` | Sets `DATA_FACTORY_ALLOW_DIRTY=1` for every test (autouse), as stdin is no terminal under pytest. |
+
+## Core modules
+
+### `test_io.py`
+
+Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), with `summary.SummaryAccumulator` as the summary passed to the writer.
+
+| Test | Checks that |
+|---|---|
+| `test_blocks_equal_single_write` | Blocks of different sizes give the same file as one write. |
+| `test_close_returns_info_and_hides_tmp` | The file appears under its final name only on close. |
+| `test_incomplete_write_leaves_nothing` | Abort and an exception inside `writing` leave no file. |
+| `test_failing_close_leaves_nothing` | A failing close in `writing` removes the temporary file. |
+| `test_write_rejects_wrong_block_shape` | `write` rejects a block that does not match the slice. |
+| `test_open_checks_rows_and_existence` | `open` validates existence and the number of rows. |
+| `test_summary_sees_every_block` | The accumulator passed as summary sees every written block. |
+| `test_summary_sees_stored_values` | The summary describes the values after the cast to the file dtype. |
+| `test_info_has_sha256_of_final_file` | `writer.info` after writing describes and hashes the final file. |
+| `test_info_raises_before_close_and_after_abort` | `writer.info` raises inside the block and after an aborted write. |
+| `test_failing_hash_leaves_nothing` | A hash failing inside close leaves neither file nor temporary file. |
+
+### `test_naming.py`
+
+Code under test: `naming.py` (`file_name`, the record name).
+
+| Test | Checks that |
+|---|---|
+| `test_file_name` | `file_name` builds the documented names. |
+| `test_file_name_rejects` | `file_name` rejects invalid tokens, counts, and `dt` collisions. |
+| `test_record_name` | The record name has the replicas, a model tag, and the time grid. |
+
+### `test_ode.py`
+
+Code under test: `ode.py` (`solve_ode`, `SimulationError`).
+
+| Test | Checks that |
+|---|---|
+| `test_nan_rhs_raises_simulation_error` | A NaN right-hand side under BDF raises `SimulationError`. |
+| `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
+
+### `test_prior.py`
+
+Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `LoadedParams`, `rejection_sample`).
+
+| Test | Checks that |
+|---|---|
+| `test_gaussian_sample_shape_and_determinism` | Gaussian samples have the right shape and dtype and are reproducible. |
+| `test_truncated_respects_bounds_in_every_dimension` | Truncation applies to all three dimensions. |
+| `test_truncated_low_acceptance_raises` | Bounds rejecting almost all draws raise instead of looping. |
+| `test_prior_validation` | Inconsistent prior arguments raise. |
+| `test_rejection_sample_redraws_until_full` | `rejection_sample` redraws until `n_samples` rows are kept. |
+| `test_rejection_sample_rejects_empty_request` | `rejection_sample` raises for `n_samples` below 1. |
+| `test_objective_and_gradient_formulas` | Objective, gradient, and their per-parameter variants match the formulas. |
+| `test_loaded_params_keeps_file_order` | `LoadedParams` returns the rows in file order as float64. |
+| `test_loaded_params_errors` | A missing split, a missing file, and a wrong shape raise. |
+| `test_loaded_params_error_names_resolved_path` | A relative path is reported as its resolved absolute path. |
+| `test_loaded_params_rejects_bad_stddev` | A `stddev` of wrong length or with a value `<= 0` raises. |
+
+### `test_provenance.py`
+
+Code under test: `provenance.py` (`spec_to_dict`, `stage_spec_hashes`, `STAGE_SPEC_FIELDS`, `RUN_DEFAULT_FIELDS`, `git_state`), and how the stages use the hashes, through `cli.run`.
+
+| Test | Checks that |
+|---|---|
+| `test_spec_to_dict_is_json` | Every registry spec converts to strict JSON with types. |
+| `test_fhn_types_and_fhnsg_relative_paths` | The recorded classes are right and `fhnsg` keeps its relative paths. |
+| `test_numpy_values_and_mapping_keys` | Numpy scalars, arrays, and int keys convert; an unsupported type raises. |
+| `test_equal_fields_different_class_differ` | Two classes with equal fields give different hashes. |
+| `test_stable_callables_are_named` | A static method and a function are recorded as `module:qualname`. |
+| `test_unstable_callables_raise` | Callables without a stable name raise naming the field. |
+| `test_hash_stable_and_sensitive` | The stage hashes are stable and change with a prior value. |
+| `test_non_finite_value_raises` | A NaN in the spec raises naming the field path. |
+| `test_sidecar_spec_hash_ignores_cli_overrides` | `--n-vars` and `--n-replicas` keep the registry states hash. |
+| `test_stage_fields_cover_the_spec` | Every spec field is hashed by a stage or is a run default. |
+| `test_run_defaults_leave_hashes_unchanged` | Seed, splits, replicas, and time grid change no stage hash. |
+| `test_finalize_fields_change_only_finalize_hash` | `finalize` reruns on the old data after a finalize-only change. |
+| `test_changed_statistics_reject_old_stats` | New statistics keep the earlier hashes and reject old stats. |
+| `test_git_state_clean_untracked_dirty` | The git fields are right for a clean, an untracked, and a dirty state. |
+| `test_non_utf8_untracked_name` | A non-UTF-8 untracked file name is listed escaped, not raised. |
+| `test_no_repo_gives_none` | A directory outside a repository gives null git fields. |
+
+### `test_record.py`
+
+Code under test: `record.py` (`generate_record`), including how it checks a selector's output and writes the index sets, through `cli.run` with the `det` and `toy` factories.
+
+| Test | Checks that |
+|---|---|
+| `test_finalize_without_statistics` | A factory without statistics has no stats in its record, and its selector gets `stats=None`. |
+| `test_out_of_range_samples_raise` | A selector returning a sample outside the slice raises. |
+| `test_bare_array_is_wrapped` | A bare array becomes an index set without info, with absolute samples and rows. |
+| `test_replicas_give_sample_level_slices` | Selectors see one row per sample with `R=3`, and the record lists the rows of all replicas. |
+
+### `test_sidecar.py`
+
+Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`), and the provenance checks in `stages.py`.
+
+| Test | Checks that |
+|---|---|
+| `test_round_trip` | A written sidecar reads back with its fields in order. |
+| `test_corrupt_sidecar_raises` | A sidecar that is not a JSON object raises naming its path. |
+| `test_nan_statistics_are_counted` | `count_nan` is right for stats with known NaN rows and 0 for the states. |
+| `test_states_rejects_other_seed_and_edited_params` | `states` refuses params of another seed or an edited file. |
+| `test_states_rejects_other_n_replicas` | `states` refuses a params file recorded with other replicas. |
+| `test_missing_sidecar_names_command` | A missing sidecar names the command with the model option. |
+| `test_other_git_commit_warns` | A params sidecar of another commit warns, not fails. |
+| `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the params sidecar, and later stages run without it. |
+| `test_timesteps_sidecar_has_only_time_grid` | The timesteps sidecar holds only the time grid. |
+| `test_split_order_does_not_matter` | Rewriting timesteps from another split keeps stats valid. |
+
+### `test_spec.py`
+
+Code under test: `spec.py` (`FactorySpec`, `TimeGrid`, `embed`, `model_tag`) and the registry in `factories/__init__.py`.
+
+| Test | Checks that |
+|---|---|
+| `test_timegrid_has_exactly_nt_points` | The grid has exactly `Nt` float64 points from `t0`. |
+| `test_timegrid_rejects` | An invalid grid raises. |
+| `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
+| `test_embed_unknown_name` | `embed` rejects an unknown parameter name. |
+| `test_model_tag` | `model_tag` formats one token per option. |
+| `test_spec_rejects` | An inconsistent spec raises. |
+| `test_spec_accepts` | Valid variants build a spec. |
+| `test_replicas_rejected_for_non_stochastic_model` | `n_replicas > 1` with the non-stochastic FHN model raises. |
+| `test_registry_keys_equal_spec_names` | Every registry key is the name of its spec. |
+
+### `test_stages.py`
+
+Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_stats`, the run config).
+
+| Test | Checks that |
+|---|---|
+| `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
+| `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
+| `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
+| `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
+| `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
+| `test_block_rows_do_not_change_states` | `block_rows` 2 and 256 give byte-identical states files. |
+| `test_states_without_params_names_command` | A missing params file names the command that creates it. |
+| `test_run_config_reject` | An invalid run config raises. |
+
+### `test_subsets.py`
+
+Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stddev`, `nearest_param_indices`, `nearest_param_index_set`, `representative_gaussian_quantile_shell_points`).
+
+| Test | Checks that |
+|---|---|
+| `test_subsets_without_replicas` | `N=10` and fraction 0.2 give rows `[0, 8)` and `[8, 10)`. |
+| `test_subsets_with_replicas` | `N=10`, `R=3`, and fraction 0.2 give rows `[0, 24)` and `[24, 30)`. |
+| `test_empty_validation_and_missing_train` | The validation subset can be empty, and a missing train split raises. |
+| `test_standardize_over_training_rows` | `standardize` uses the given rows, read in blocks. |
+| `test_constant_and_nan_columns` | A constant and an all-NaN column get `mult = 1` and `constant = True`. |
+| `test_pooled_axes_of_states` | States pool rows and time into one column per variable. |
+| `test_scaling_none_and_unknown` | `none` gives identity scales and an unknown method raises. |
+| `test_get_prior_stddev_raises` | A prior without a stddev raises naming its class. |
+| `test_get_prior_stddev` | `get_prior_stddev` returns the stddev of priors that have one. |
+| `test_nearest_in_stddev_units` | Distances in prior stddevs pick another row than raw distances. |
+| `test_duplicate_target_raises` | Two targets selecting the same sample raise `DuplicateSelectionError`. |
+| `test_bad_shapes_raise` | Empty params and mismatching shapes raise. |
+| `test_index_set_info` | The wrapped index set holds the targets, the selected params, and the distances. |
+| `test_shell_points_shape_and_radii` | The points have the right shape, the mean row, and the chi2 radius per shell. |
+| `test_shell_points_dim1` | `d = 1` gives the two points, and more than two raise. |
+| `test_shell_points_dim2_equispaced` | The first shell of `d = 2` has equispaced angles. |
+| `test_shell_points_dim3_matches_fibonacci_lattice` | `d = 3` matches the closed-form lattice with a per-shell azimuth. |
+| `test_shell_points_high_dim_are_spread_out` | Directions for `d >= 4` have near-zero mean and covariance `I / d`. |
+| `test_shell_points_rotation_per_shell` | Shell `k` is the base lattice rotated by `offset + k * shell_rotation`. |
+| `test_shell_points_zero_rotation_keeps_directions` | `shell_rotation=0` gives the same directions in every shell. |
+| `test_shell_points_invalid_inputs` | Infeasible means, stds, quantiles, or `n_shell` raise `ValueError`. |
+| `test_shell_points_accept_truncated_gaussian_prior` | A truncated Gaussian prior gives the same points as a Gaussian. |
+| `test_shell_points_reject_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
+
+### `test_summary.py`
+
+Code under test: `summary.py` (`SummaryAccumulator`).
+
+| Test | Checks that |
+|---|---|
+| `test_blocks_equal_numpy_with_nan` | Block-wise results equal numpy on the full array with NaN. |
+| `test_state_pooling_over_samples_and_time` | States are pooled over samples and timesteps per variable. |
+| `test_column_without_finite_values_gives_none` | A column of only NaN gives `None` and counts every value. |
+| `test_invalid_arguments_raise` | The constructor, `update`, and `result` validate their arguments. |
+
+## Factories
+
+### `test_fhn_selectors.py`
+
+Code under test: `factories/fhn/selectors.py` (`select_indices`) and its use in `factories/fhn/factory.py`.
+
+| Test | Checks that |
+|---|---|
+| `test_fhn_selector_wired_into_both_specs` | `fhn` and `fhnsg` use the FHN selector. |
+| `test_fhn_selector_picks_nearest_samples` | One representative set holds the two targets with distinct samples. |
+| `test_fhn_selector_warns_on_one_sample` | A one-sample slice warns and gets no representative set. |
+| `test_fhn_selector_skips_unknown_subset` | A subset without targets gets no index sets. |
+
+### `test_lorenz63_selectors.py`
+
+Code under test: `factories/lorenz63/selectors.py` (`select_indices`, `REPRESENTATIVE_PARAMS_SETTINGS`) and its use in `factories/lorenz63/factory.py`.
+
+| Test | Checks that |
+|---|---|
+| `test_selector_wired_into_spec` | `lorenz63` uses its selector, with settings for train, validation, and test. |
+| `test_targets_inside_prior_support` | Every target the selector reports is a distinct, valid parameter inside the truncation bounds. |
+| `test_subsets_share_only_the_mean` | The offsets give each subset its own shell points in the selector's targets. |
+| `test_selector_picks_rows_at_the_targets` | Shuffled target rows among distractors are found exactly, with their info. |
+| `test_selector_ignores_rng` | The selection does not depend on the random number generator. |
+| `test_selector_finds_distinct_samples_at_default_sizes` | Every subset gets a representative set from the parameters the `params` stage writes at the default split sizes and seed. |
+| `test_selector_warns_on_duplicate_selection` | A slice too small for distinct samples warns and selects nothing. |
+| `test_selector_skips_unknown_subset` | A subset without settings gets no index sets. |
+| `test_selector_rejects_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
+
+## Pipeline and command line
+
+### `test_cli.py`
+
+Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dirty-tree prompt), run with the toy factories.
+
+| Test | Checks that |
+|---|---|
+| `test_dry_run_writes_nothing_and_prints_paths` | `--dry-run` prints every path and writes nothing. |
+| `test_model_option_tags_states_and_reuses_params` | `--n-vars 3` writes tagged states and reuses the untagged params. |
+| `test_help_shows_spec_defaults` | `--help` shows the defaults of the spec. |
+| `test_load_params` | `toyloaded` runs with `--load-params` and needs `--split` for it. |
+| `test_replicas_in_names_and_rejected_for_deterministic` | `toy` gets `_R2` names, and the error names the deterministic model. |
+| `test_listings_exit_zero` | The bare command lists factories and a factory lists stages. |
+| `test_user_errors_exit_2` | User errors exit with status 2 and a message. |
+| `test_unknown_factory` | An unknown factory returns status 2 and names the known ones. |
+| `test_dirty_all` | `all` on a dirty tree runs only with the flag or the variable set to 1. |
+| `test_dirty_single_stages_only_warn` | Single stages on a dirty tree run and warn without asking. |
+| `test_load_params_rejected_outside_params` | `--load-params` with `states`, `stats`, or `finalize` exits with 2. |
+| `test_load_params_accepted_with_params` | The `params` stage accepts `--load-params`. |
+| `test_finalize_rejects_split` | `finalize` with `--split` exits with 2. |
+| `test_record_copies_loaded_param_file` | The record copies the `loaded_param_file` of the params sidecars. |
+| `test_finalize_rejects_changed_sidecar_seed` | An edited seed in a states sidecar makes `finalize` raise. |
+
+### `test_seeding.py`
+
+Code under test: `seeding.py`, run through the CLI with the real factories.
+
+| Test | Checks that |
+|---|---|
+| `test_same_seed_is_bitwise_equal` | Two runs with the same seed give bitwise-equal files. |
+| `test_variant_differs` | Another split or another `--seed` gives different rows. |
+| `test_replicas` | Params rows and replica 0 match `R=1`, and the replicas differ. |
+| `test_lorenz_params_positive` | `lorenz63` runs and saves only positive parameter rows. |
+
+### `test_finalize_end_to_end.py`
+
+Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`stages.py`, `sidecar.py`, `subsets.py`, `record.py`), with a short time grid.
+
+| Test | Checks that |
+|---|---|
+| `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and record, the scales match the train rows, and a changed states file makes `finalize` raise. |
+
+## Test documentation
+
+### `test_readme.py`
+
+Code under test: `tests/README.md` itself. The file also runs as a script that checks the README or lists the tests.
+
+| Test | Checks that |
+|---|---|
+| `test_readme_lists_every_test` | This README has a section per test file and lists each of its tests exactly once. |

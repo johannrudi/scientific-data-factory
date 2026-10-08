@@ -55,6 +55,7 @@ After changing code, run:
 - One small `data-factory` run of the affected factory into a scratch `--save-dir`, as shown above.
 - `uv run black <files>` and `uv run isort <files>` on the files you changed only.
 - `uv run basedpyright src tests` for type checks.
+- When you add, rename, move, or delete a test or a test file, update `tests/README.md` (one section per test file, naming the code under test and listing each test); `tests/test_readme.py` fails until it matches, and `uv run python tests/test_readme.py --list` prints every test with its docstring.
 
 ## Coding rules
 
