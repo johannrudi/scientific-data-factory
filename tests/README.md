@@ -261,12 +261,16 @@ Code under test: `spec.py` (`FactorySpec`, `TimeGrid`, `embed`, `model_tag`) and
 
 ### `test_stages.py`
 
-Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_stats`, the run config).
+Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_stats`, the run config); the parallel tests spawn worker processes that import the test models from this file and from `conftest.py`.
 
 | Test | Checks that |
 |---|---|
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
+| `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
+| `test_more_processes_than_chunks` | `n_processes=8` for 3 rows uses 3 processes and records exactly 3 in `activity.n_processes_used`. |
+| `test_unpicklable_model_names_n_processes` | A model holding a lambda raises `TypeError` naming `--n-processes 1` for 2 processes and runs for 1. |
+| `test_broken_pool_error_names_causes` | A broken pool raises a `RuntimeError` naming `--n-processes 1` and a `.py` module, chained to the pool error, and leaves no file. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
 | `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
 | `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
@@ -420,6 +424,16 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 | `test_deterministic_states_match_frozen` | The states of `fhn` and `lorenz63` equal the frozen values of rows 0 and 3. |
 | `test_deterministic_summary_matches_frozen` | The sidecar summary means of `fhn` and `lorenz63` equal the frozen means. |
 | `test_stochastic_states_match_frozen` | The states of every stochastic factory equal the frozen values of rows 0, 1, 5, and 7, which pins the generator key, and a factory without a frozen entry fails. |
+
+### `test_parallel_states.py`
+
+Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, for `fhn`, `lorenz63`, and every stochastic registry factory (38 rows, `block_rows=6`, 50 time points, so 2 processes cut every block into chunks of 4 and 2 rows), and the pickling of every registered model.
+
+| Test | Checks that |
+|---|---|
+| `test_process_count_does_not_change_states` | 1 and 2 processes give identical states bytes, sidecar summary, and sha256, and record 1 and 2 in `activity.n_processes_used` (ship gate). |
+| `test_chunk_size_does_not_change_states` | Chunk sizes 1, 4, 5, and 7 with 2 processes give the serial states bytes for `lorenz63` and every stochastic factory. |
+| `test_every_registered_model_pickles` | The model of every registered factory pickles to an equal model. |
 
 ### `test_finalize_end_to_end.py`
 

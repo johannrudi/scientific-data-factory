@@ -1,9 +1,10 @@
 """Tests for the shared pipeline stages."""
 
 import dataclasses
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NoReturn
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ import pytest
 from scientific_data_factory.ode import SimulationError, solve_ode
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
+from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import (
     RunConfig,
@@ -94,6 +96,46 @@ class NanRhsOdeModel:
         )
 
 
+@dataclass(frozen=True)
+class LambdaHoldingModel:
+    """Deterministic zero model holding a lambda, so it does not pickle."""
+
+    cli_options: ClassVar[tuple[str, ...]] = ()
+    stochastic: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        """Store a lambda outside the dataclass fields, so the spec still hashes."""
+        object.__setattr__(self, "hook", lambda: None)
+
+    @property
+    def nominal(self) -> dict[str, float]:
+        """Return the nominal parameters."""
+        return {"a": 0.0, "b": 0.0}
+
+    @property
+    def state_names(self) -> tuple[str, ...]:
+        """Return the state names."""
+        return ("x",)
+
+    def simulate(
+        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Return zeros."""
+        del param, rng  # unused
+        return np.zeros((1, len(timesteps)))
+
+
+def raise_broken_pool(*args: Any, **kwargs: Any) -> NoReturn:
+    """Raise ``BrokenProcessPool`` in place of ``map_ordered``."""
+    del args, kwargs  # unused
+    raise BrokenProcessPool("a worker died")
+
+
+def data_files(directory: Path) -> list[str]:
+    """Return the sorted names of the files in a directory that are no sidecars."""
+    return sorted(p.name for p in directory.iterdir() if p.suffix != ".json")
+
+
 def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
     """Return a spec loading ``n`` rows ``(i, 1)`` from a new file at path."""
     rows = np.stack([np.arange(n, dtype=np.float64), np.ones(n)], axis=1)
@@ -131,6 +173,65 @@ def test_ode_nan_rhs_is_a_failed_row(tmp_path: Path) -> None:
         p.name for p in (tmp_path / "out" / "marked").iterdir() if p.suffix == ".npy"
     )
     assert files == [params_path(spec, runconfig).name]
+
+
+def test_parallel_failed_rows_match_serial(tmp_path: Path) -> None:
+    """Check that 2 processes raise the serial SimulationError with the same rows and leave no file."""
+    spec = loaded_spec_with(MarkedNanModel(), tmp_path / "rows.npy", 20)
+    messages = []
+    for n_processes in (1, 2):
+        runconfig = build_runconfig(
+            spec, tmp_path / str(n_processes), block_rows=6, n_processes=n_processes
+        )
+        generate_params(spec, runconfig)
+        with pytest.raises(
+            SimulationError, match=r"2 of 20 .*first rows: \[1, 3\]"
+        ) as info:
+            generate_states(spec, runconfig)
+        messages.append(str(info.value))
+        assert data_files(tmp_path / str(n_processes) / "marked") == [
+            params_path(spec, runconfig).name
+        ]
+    assert messages[0] == messages[1]
+
+
+def test_more_processes_than_chunks(det_spec: FactorySpec, tmp_path: Path) -> None:
+    """Check that 8 processes for 3 rows use 3 processes and record exactly 3."""
+    runconfig = build_runconfig(det_spec, tmp_path, n_samples=3, n_processes=8)
+    generate_params(det_spec, runconfig)
+    path = generate_states(det_spec, runconfig)
+    assert read_sidecar(path)["activity"]["n_processes_used"] == 3
+
+
+def test_unpicklable_model_names_n_processes(tmp_path: Path) -> None:
+    """Check that a model holding a lambda raises naming --n-processes 1 for 2 processes and runs for 1."""
+    spec = loaded_spec_with(LambdaHoldingModel(), tmp_path / "rows.npy", 4)
+    runconfig = build_runconfig(spec, tmp_path / "out", n_processes=2)
+    generate_params(spec, runconfig)
+    with pytest.raises(TypeError, match="--n-processes 1"):
+        generate_states(spec, runconfig)
+    assert data_files(tmp_path / "out" / "marked") == [
+        params_path(spec, runconfig).name
+    ]
+    path = generate_states(spec, dataclasses.replace(runconfig, n_processes=1))
+    assert np.load(path).shape == (4, 1, 10)
+    assert read_sidecar(path)["activity"]["n_processes_used"] == 1
+
+
+def test_broken_pool_error_names_causes(
+    det_spec: FactorySpec, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a broken pool raises a RuntimeError naming the fixes and leaves no file."""
+    monkeypatch.setattr("scientific_data_factory.stages.map_ordered", raise_broken_pool)
+    runconfig = build_runconfig(det_spec, tmp_path, n_processes=2)
+    generate_params(det_spec, runconfig)
+    with pytest.raises(RuntimeError, match="worker process") as info:
+        generate_states(det_spec, runconfig)
+    message = str(info.value)
+    assert "--n-processes 1" in message
+    assert ".py module" in message
+    assert isinstance(info.value.__cause__, BrokenProcessPool)
+    assert data_files(tmp_path / "det") == [params_path(det_spec, runconfig).name]
 
 
 def test_stats_skipped_without_statistics(
@@ -200,7 +301,8 @@ def test_states_without_params_names_command(
 
 
 @pytest.mark.parametrize(
-    "kwargs", [dict(n_samples=0), dict(n_replicas=0), dict(block_rows=0)]
+    "kwargs",
+    [dict(n_samples=0), dict(n_replicas=0), dict(block_rows=0), dict(n_processes=0)],
 )
 def test_run_config_reject(toy_spec: FactorySpec, tmp_path: Path, kwargs: dict) -> None:
     """Check that an invalid run config raises."""

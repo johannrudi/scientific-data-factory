@@ -5,9 +5,12 @@ prints the resolved config and the exact input and output paths, then returns
 early on a dry run.
 """
 
+import pickle
 import shlex
 import zlib
 from collections.abc import Mapping, Sequence
+from concurrent.futures.process import BrokenProcessPool
+from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,6 +29,7 @@ from scientific_data_factory.io import (
 )
 from scientific_data_factory.naming import check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
+from scientific_data_factory.parallel import auto_chunk_size, map_ordered
 from scientific_data_factory.prior import LoadedParams, rejection_sample
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.sidecar import (
@@ -38,6 +42,7 @@ from scientific_data_factory.sidecar import (
 )
 from scientific_data_factory.spec import (
     FactorySpec,
+    Model,
     TimeGrid,
     embed,
     model_options,
@@ -64,6 +69,9 @@ class RunConfig:
         dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
+        n_processes: Requested number of processes of the ``states`` stage, at
+            least 1. The stage uses ``min(n_processes, number of chunks)``
+            processes; with one it runs in the calling process.
         spec_hashes: Per-stage hashes of the spec as defined in code, before
             the command line overrides, set by ``cli.run``; ``None`` means the
             stage computes ``stage_spec_hashes(spec)`` of the spec it receives.
@@ -79,6 +87,7 @@ class RunConfig:
     dry_run: bool = False
     store: ArrayStore = field(default_factory=NpyStore)
     block_rows: int = 256
+    n_processes: int = 1
     spec_hashes: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
@@ -95,6 +104,8 @@ class RunConfig:
             raise ValueError(f"n_replicas must be at least 1, got {self.n_replicas}")
         if self.block_rows < 1:
             raise ValueError(f"block_rows must be at least 1, got {self.block_rows}")
+        if self.n_processes < 1:
+            raise ValueError(f"n_processes must be at least 1, got {self.n_processes}")
 
     @property
     def n_rows(self) -> int:
@@ -231,6 +242,8 @@ def _print_config(
         "save_dir": runconfig.save_dir,
         "format": runconfig.store.format,
     }
+    if stage == "states":
+        config["n_processes"] = runconfig.n_processes
     _print_block(
         f"{spec.name} - {runconfig.split} - {stage}",
         config,
@@ -565,13 +578,105 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
     return out_path
 
 
+@dataclass(frozen=True, eq=False)
+class _StatesTask:
+    """Consecutive rows of the ``states`` stage with every input to simulate them.
+
+    Attributes:
+        factory_name: Factory name, for the shape error message.
+        model: Forward model, pickled with the task.
+        timesteps: Time points, shape ``(Nt,)``.
+        params: Full parameter rows, float64, shape ``(n, n_full_params)``.
+        start: Absolute index of the first row.
+        n_replicas: Replicas per sample.
+        seed: Base seed.
+        split: Split name.
+        state_shape: Shape ``(n_state_vars, Nt)`` of one trajectory.
+        dtype: Dtype of the saved states.
+    """
+
+    factory_name: str
+    model: Model
+    timesteps: np.ndarray
+    params: np.ndarray
+    start: int
+    n_replicas: int
+    seed: int
+    split: str
+    state_shape: tuple[int, int]
+    dtype: DTypeLike
+
+
+@dataclass(frozen=True, eq=False)
+class _StatesResult:
+    """Simulated rows of one ``_StatesTask``.
+
+    Attributes:
+        start: Absolute index of the first row.
+        states: Trajectories, shape ``(n, *state_shape)``, dtype of the run.
+        failed: Absolute indices of the failed rows, ascending.
+    """
+
+    start: int
+    states: np.ndarray
+    failed: tuple[int, ...]
+
+
+def _simulate_rows(task: _StatesTask) -> _StatesResult:
+    """Simulate the rows of a task, in a worker or in the calling process.
+
+    Row ``i`` uses the generator ``rng_for(seed, split, STATES_STAGE, j, k)``
+    with ``j, k = divmod(i, n_replicas)`` and the absolute row index ``i``, so
+    the result does not depend on how the rows are cut into tasks.
+
+    Args:
+        task: Rows and inputs to simulate.
+
+    Returns:
+        The trajectories cast to the dtype of the run, ``NaN`` for a row that
+        raised ``SimulationError``, and the rows that failed or are not finite.
+
+    Raises:
+        ValueError: If a trajectory has the wrong shape.
+    """
+    n = task.params.shape[0]
+    states = np.empty((n, *task.state_shape), dtype=task.dtype)
+    failed: list[int] = []
+    for r in range(n):
+        i = task.start + r
+        j, k = divmod(i, task.n_replicas)
+        rng = rng_for(task.seed, task.split, STATES_STAGE, j, k)
+        try:
+            state = np.asarray(task.model.simulate(task.params[r], task.timesteps, rng))
+        except SimulationError:
+            failed.append(i)
+            states[r] = np.nan
+            continue
+        if state.shape != task.state_shape:
+            raise ValueError(
+                f"factory {task.factory_name!r}: simulate returned shape "
+                f"{state.shape} for row {i}, expected {task.state_shape}"
+            )
+        # check after the cast, so overflow to inf also counts
+        with np.errstate(over="ignore", invalid="ignore"):
+            states[r] = state
+        if not np.isfinite(states[r]).all():
+            failed.append(i)
+    return _StatesResult(start=task.start, states=states, failed=tuple(failed))
+
+
 def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     """Simulate one trajectory per parameter row and save the states.
 
     Row ``i`` is sample ``i // n_replicas``, replica ``i % n_replicas``, with its
-    own random generator, so the block size does not change the output. Failed
-    rows (``SimulationError`` or a non-finite trajectory) are collected; if any,
-    the partial file is deleted and an error lists them.
+    own random generator, so neither the block size nor the process count
+    changes the output. The rows are simulated in chunks with
+    ``min(runconfig.n_processes, number of chunks)`` processes. With one, the
+    stage runs in the calling process with no pool and no pickling; with more,
+    it runs in spawned worker processes and the model must pickle. Only the
+    calling process writes the files. Failed rows (``SimulationError`` or a
+    non-finite trajectory) are collected; if any, the partial file is deleted
+    and an error lists them.
 
     Args:
         spec: Factory spec.
@@ -586,6 +691,9 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
             after it was written, or its ``params`` spec hash, seed, or ``n_replicas``
             differs from this run.
         ValueError: If the ``params`` file or a trajectory has the wrong shape.
+        TypeError: If more than one process is used and the model does not
+            pickle.
+        RuntimeError: If a worker process died.
         SimulationError: If any trajectory failed or is not finite.
     """
     stage_desc = f"{spec.name} {runconfig.split} states"
@@ -619,11 +727,44 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     timesteps = runconfig.time_grid.timesteps()
     n_rows = runconfig.n_rows
     state_shape = (len(spec.model.state_names), runconfig.time_grid.Nt)
-    block = np.empty(
-        (min(runconfig.block_rows, n_rows), *state_shape), dtype=runconfig.dtype
-    )
+    block_rows = runconfig.block_rows
+    block = np.empty((min(block_rows, n_rows), *state_shape), dtype=runconfig.dtype)
     failed: list[int] = []
     acc = SummaryAccumulator(len(spec.model.state_names), (0, 2))
+
+    # cut chunks at block ends, so the writes, and with them the summary
+    # accumulation, are the same for every chunk size
+    chunk_size = auto_chunk_size(n_rows, runconfig.n_processes, block_rows)
+    bounds: list[tuple[int, int]] = []
+    for b0 in range(0, n_rows, block_rows):
+        b1 = min(b0 + block_rows, n_rows)
+        bounds.extend((s, min(s + chunk_size, b1)) for s in range(b0, b1, chunk_size))
+    n_processes_used = min(runconfig.n_processes, len(bounds))
+    if n_processes_used > 1:
+        try:
+            pickle.dumps(spec.model)
+        except (pickle.PicklingError, AttributeError, TypeError) as exc:
+            raise TypeError(
+                f"factory {spec.name!r}: model {type(spec.model).__name__} cannot "
+                f"be pickled for {n_processes_used} processes ({exc}); define it "
+                "at module level with picklable attributes, or run with "
+                "--n-processes 1"
+            ) from exc
+    tasks = (
+        _StatesTask(
+            factory_name=spec.name,
+            model=spec.model,
+            timesteps=timesteps,
+            params=full[s:e],
+            start=s,
+            n_replicas=runconfig.n_replicas,
+            seed=runconfig.seed,
+            split=runconfig.split,
+            state_shape=state_shape,
+            dtype=runconfig.dtype,
+        )
+        for s, e in bounds
+    )
 
     with (
         writing(
@@ -635,32 +776,34 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         ) as writer,
         tqdm(total=n_rows, desc=stage_desc) as bar,
     ):
-        for start in range(0, n_rows, runconfig.block_rows):
-            stop = min(start + runconfig.block_rows, n_rows)
-            for i in range(start, stop):
-                j, k = divmod(i, runconfig.n_replicas)
-                rng = rng_for(runconfig.seed, runconfig.split, STATES_STAGE, j, k)
-                try:
-                    state = np.asarray(spec.model.simulate(full[i], timesteps, rng))
-                except SimulationError:
-                    failed.append(i)
-                    block[i - start] = np.nan
+        try:
+            with closing(
+                map_ordered(_simulate_rows, tasks, n_processes_used)
+            ) as results:
+                for result in results:
+                    start = result.start
+                    stop = start + result.states.shape[0]
+                    b0 = start - start % block_rows
+                    block[start - b0 : stop - b0] = result.states
+                    failed.extend(result.failed)
                     bar.set_postfix(failed=len(failed), refresh=False)
-                    bar.update(1)
-                    continue
-                if state.shape != state_shape:
-                    raise ValueError(
-                        f"factory {spec.name!r}: simulate returned shape "
-                        f"{state.shape} for row {i}, expected {state_shape}"
-                    )
-                # check after the cast, so overflow to inf also counts
-                with np.errstate(over="ignore", invalid="ignore"):
-                    block[i - start] = state
-                if not np.isfinite(block[i - start]).all():
-                    failed.append(i)
-                bar.set_postfix(failed=len(failed), refresh=False)
-                bar.update(1)
-            writer.write(slice(start, stop), block[: stop - start])
+                    bar.update(stop - start)
+                    # write the block once its last chunk is in
+                    if stop % block_rows == 0 or stop == n_rows:
+                        writer.write(slice(b0, stop), block[: stop - b0])
+        except BrokenProcessPool as exc:
+            # re-raise unchanged in a serial run, which uses no pool
+            if n_processes_used == 1:
+                raise
+            raise RuntimeError(
+                f"a worker process of the states stage died ({exc}). Likely "
+                "causes: the model class is defined in a notebook or another "
+                "__main__ without a file, or in a script without the "
+                "'if __name__ == \"__main__\":' guard, so the worker cannot "
+                "import it; a worker was killed for lack of memory; or a native "
+                "library crashed. Define the model in a .py module or run with "
+                "--n-processes 1"
+            ) from exc
         if failed:
             raise SimulationError(
                 f"{len(failed)} of {n_rows} trajectories failed (SimulationError or "
@@ -682,6 +825,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
             "per-sample: [base, split_key, stage, sample, replica]",
         ),
         duration_s=duration_s,
+        activity_extra={"n_processes_used": n_processes_used},
     )
 
     with writing(runconfig.store, ts_path, timesteps.shape, np.float64) as ts_writer:
