@@ -5,6 +5,7 @@ import functools
 import json
 import os
 import subprocess
+import sys
 import types
 from collections.abc import Callable
 from pathlib import Path
@@ -13,13 +14,14 @@ from typing import Any
 import numpy as np
 import pytest
 
-from scientific_data_factory import cli
+from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
     RUN_DEFAULT_FIELDS,
     STAGE_SPEC_FIELDS,
+    confirm_clean_tree,
     git_state,
     spec_to_dict,
     stage_spec_hashes,
@@ -408,3 +410,18 @@ def test_no_repo_gives_none(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
         "git_untracked": None,
     }
     assert "warning: git state unavailable" in capsys.readouterr().err
+
+
+def test_confirm_clean_tree_asks_for_mcmc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check that mcmc on a dirty tree without a terminal aborts."""
+    dirty = {
+        "git_commit": "0" * 40,
+        "git_dirty": True,
+        "git_diff_sha256": "f" * 64,
+        "git_untracked": [],
+    }
+    monkeypatch.setattr(provenance, "git_state", lambda directory: dict(dirty))
+    monkeypatch.delenv("DATA_FACTORY_ALLOW_DIRTY", raising=False)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    with pytest.raises(SystemExit, match="--allow-dirty"):
+        confirm_clean_tree("mcmc", allow_dirty=False)

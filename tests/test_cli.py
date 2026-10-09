@@ -10,7 +10,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from scientific_data_factory import cli, provenance
+from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
+from scientific_data_factory import cli, factories, mcmc, provenance
+from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import ProvenanceError
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 
@@ -145,7 +148,7 @@ def test_listings_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main([]) == 0
     assert capsys.readouterr().out.split() == ["toy", "det", "toyloaded"]
     assert cli.main(["det"]) == 0
-    assert capsys.readouterr().out.split() == list(cli.STAGES)
+    assert capsys.readouterr().out.split() == list(cli.COMMANDS)
     assert cli.main(["--help"]) == 0
     assert "toyloaded" in capsys.readouterr().out
 
@@ -330,3 +333,182 @@ def test_finalize_rejects_changed_sidecar_seed(tmp_path: Path) -> None:
     path.write_text(json.dumps(sidecar, indent=2) + "\n")
     with pytest.raises(ProvenanceError, match="config.seed"):
         cli.main(["toy", "finalize", "--save-dir", str(tmp_path)])
+
+
+# --------------------------------------
+# mcmc command
+# --------------------------------------
+
+
+@pytest.fixture
+def mcmc_registry(
+    toy_registry: dict[str, FactorySpec], monkeypatch: pytest.MonkeyPatch
+) -> dict[str, FactorySpec]:
+    """Add the real fhn, fhnsg, and ar1 factories to the toy registry."""
+    registry = {
+        **toy_registry,
+        "fhn": FACTORIES["fhn"],
+        "fhnsg": FACTORIES["fhnsg"],
+        "ar1": FACTORIES["ar1"],
+    }
+    monkeypatch.setattr(factories, "FACTORIES", registry)
+    monkeypatch.setenv("DATA_FACTORY_ALLOW_DIRTY", "1")
+    return registry
+
+
+def mcmc_argv(factory: str, config: Path, save_dir: Path, *extra: str) -> list[str]:
+    """Return the argv of the mcmc command."""
+    return [
+        factory,
+        "mcmc",
+        "--config",
+        str(config),
+        "--save-dir",
+        str(save_dir),
+        *extra,
+    ]
+
+
+def expect_exit_2(argv: list[str], capsys: pytest.CaptureFixture[str]) -> str:
+    """Run the command, check exit status 2, and return stderr."""
+    with pytest.raises(SystemExit) as exc:
+        cli.main(argv)
+    assert exc.value.code == 2
+    return capsys.readouterr().err
+
+
+def test_factory_lists_mcmc(capsys: pytest.CaptureFixture[str]) -> None:
+    """Check that a factory lists the stages and mcmc."""
+    assert cli.main(["det"]) == 0
+    listed = capsys.readouterr().out.split()
+    assert listed == [*cli.STAGES, "mcmc"]
+
+
+def test_mcmc_command_end_to_end(mcmc_registry: Any, tmp_path: Path) -> None:
+    """Check that the tiny config runs through cli.main and writes eight files."""
+    config = write_mcmc_config(tmp_path)
+    save_dir = tmp_path / "out"
+    argv = mcmc_argv("fhn", config, save_dir, "--run-name", "e2e")
+    assert cli.main(argv) == 0
+    names = {p.name for p in (save_dir / "fhn").iterdir()}
+    assert names == {
+        f"fhn_mcmc_e2e_{datatype}.{ext}"
+        for datatype in MCMC_DATATYPES
+        for ext in ("npy", "json")
+    }
+
+
+def test_mcmc_default_run_name_from_config_stem(
+    mcmc_registry: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that the run name defaults to the config file's stem."""
+    config = write_mcmc_config(tmp_path, name="stemname.toml")
+    save_dir = tmp_path / "out"
+    assert cli.main(mcmc_argv("fhn", config, save_dir, "--dry-run")) == 0
+    out = capsys.readouterr().out
+    assert f"output: {save_dir / 'fhn' / 'fhn_mcmc_stemname_chain.npy'}" in out
+
+
+def test_mcmc_invalid_run_name_exits_2(
+    mcmc_registry: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that an invalid run name or config stem exits with status 2."""
+    config = write_mcmc_config(tmp_path)
+    err = expect_exit_2(
+        mcmc_argv("fhn", config, tmp_path, "--run-name", "Bad_Name"), capsys
+    )
+    assert "invalid run name 'Bad_Name'" in err
+    assert "pass --run-name" not in err
+    stem_config = write_mcmc_config(tmp_path, name="my_run.toml")
+    err = expect_exit_2(mcmc_argv("fhn", stem_config, tmp_path), capsys)
+    assert "invalid run name 'my_run'" in err
+    assert "pass --run-name" in err
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+@pytest.mark.parametrize(
+    ("factory", "theta", "fragment"),
+    [
+        ("ar1", "{ rho = 0.7, stddev = 0.07 }", "stochastic"),
+        ("fhnsg", "{ alpha = 0.7, beta = 0.8 }", "log_density"),
+    ],
+)
+def test_mcmc_rejects_ar1_and_fhnsg(
+    mcmc_registry: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    factory: str,
+    theta: str,
+    fragment: str,
+    dry_run: bool,
+) -> None:
+    """Check that ar1 and fhnsg exit with status 2, also with --dry-run."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    text = TINY_MCMC_CONFIG.replace("{ alpha = 0.7, beta = 0.8 }", theta)
+    config = write_mcmc_config(tmp_path, text)
+    extra = ["--dry-run"] if dry_run else []
+    err = expect_exit_2(mcmc_argv(factory, config, tmp_path / "out", *extra), capsys)
+    assert fragment in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_mcmc_config_error_exits_2(
+    mcmc_registry: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that a config error or a missing config file exits with status 2."""
+    text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 1")
+    config = write_mcmc_config(tmp_path, text)
+    err = expect_exit_2(mcmc_argv("fhn", config, tmp_path / "out"), capsys)
+    assert "observation.theta_true.alpha: expected a float" in err
+    assert "write 1.0" in err
+    missing = tmp_path / "missing.toml"
+    err = expect_exit_2(mcmc_argv("fhn", missing, tmp_path / "out"), capsys)
+    assert f"cannot read config file {missing}" in err
+
+
+def test_mcmc_usage_error_comes_before_dirty_tree_check(
+    mcmc_registry: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that theta_true outside the support exits 2 before the dirty-tree check."""
+    monkeypatch.setattr(cli, "confirm_clean_tree", fail_if_called)
+    text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 5.0")
+    config = write_mcmc_config(tmp_path, text)
+    err = expect_exit_2(mcmc_argv("fhn", config, tmp_path / "out"), capsys)
+    assert "outside the support" in err
+
+
+def test_mcmc_dry_run_validates_and_writes_nothing(
+    mcmc_registry: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that --dry-run prints the paths, samples nothing, and writes nothing."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    monkeypatch.setattr(cli, "confirm_clean_tree", fail_if_called)
+    config = write_mcmc_config(tmp_path)
+    save_dir = tmp_path / "out"
+    assert cli.main(mcmc_argv("fhn", config, save_dir, "--dry-run")) == 0
+    out = capsys.readouterr().out
+    for datatype in MCMC_DATATYPES:
+        assert f"fhn_mcmc_tiny_{datatype}.npy" in out
+    assert "dry run: nothing written" in out
+    assert not save_dir.exists()
+
+
+def test_mcmc_runtime_error_is_not_exit_2(
+    mcmc_registry: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that an existing run raises FileExistsError instead of exiting 2."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    config = write_mcmc_config(tmp_path)
+    save_dir = tmp_path / "out"
+    existing = save_dir / "fhn" / "fhn_mcmc_tiny_chain.json"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("{}")
+    with pytest.raises(FileExistsError, match="fhn_mcmc_tiny_chain.json"):
+        cli.main(mcmc_argv("fhn", config, save_dir))

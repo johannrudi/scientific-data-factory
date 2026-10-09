@@ -1,6 +1,8 @@
 """Shared helpers for the tests that are not fixtures."""
 
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
 
 import numpy as np
 
@@ -102,6 +104,61 @@ class GaussianTarget:
         mean = np.asarray(self.mean)
         half = 3.0 * np.asarray(self.sd)
         return rng.uniform(mean - half, mean + half, size=(n, 2)).astype(np.float64)
+
+
+# tiny fhn MCMC run: 10 observed points, 4 emcee walkers, 20 steps
+TINY_MCMC_CONFIG = """\
+[observation]
+theta_true = { alpha = 0.7, beta = 0.8 }
+state_names = ["x"]
+stride = 10
+noise = "ar1"
+noise_level = 0.05
+rho = 0.7
+seed = 0
+
+[simulation]
+Nt = 200
+dt = 0.2
+
+[sampler]
+name = "emcee"
+n_steps = 20
+seed = 1
+n_walkers = 4
+move = "de"
+"""
+
+
+def fail_if_called(*args: Any, **kwargs: Any) -> NoReturn:
+    """Fail if called, so a test shows that a step was not reached.
+
+    Args:
+        *args: Ignored.
+        **kwargs: Ignored.
+
+    Raises:
+        AssertionError: Always.
+    """
+    raise AssertionError("must not be called")
+
+
+def write_mcmc_config(
+    directory: Path, text: str = TINY_MCMC_CONFIG, name: str = "tiny.toml"
+) -> Path:
+    """Write an MCMC config file.
+
+    Args:
+        directory: Directory of the file.
+        text: Content of the file.
+        name: File name.
+
+    Returns:
+        The path of the file.
+    """
+    path = directory / name
+    path.write_text(text)
+    return path
 
 
 def dataset_slice(

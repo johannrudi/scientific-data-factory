@@ -1,0 +1,411 @@
+"""Tests for the MCMC run config, its checks, and the run of ``mcmc.py``."""
+
+import dataclasses
+import sys
+import tomllib
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import numpy as np
+import pytest
+
+from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
+from scientific_data_factory import mcmc
+from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
+from scientific_data_factory.factories.fhn.factory import SG_SPEC
+from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.io import sha256_file
+from scientific_data_factory.mcmc import (
+    McmcConfig,
+    McmcRun,
+    execute_mcmc,
+    load_mcmc_config,
+    mcmc_paths,
+    prepare_mcmc,
+    print_mcmc_config,
+)
+from scientific_data_factory.naming import MCMC_DATATYPES
+from scientific_data_factory.noise import AR1Noise
+from scientific_data_factory.posterior import ObservationOperator
+from scientific_data_factory.provenance import stage_spec_sha256
+from scientific_data_factory.samplers.base import (
+    EmceeConfig,
+    SamplerResult,
+    acceptance_fraction,
+)
+from scientific_data_factory.seeding import POSTERIOR_STAGE
+from scientific_data_factory.sidecar import read_sidecar, sidecar_path
+from scientific_data_factory.spec import FactorySpec, TimeGrid
+
+N_STEPS = 20
+N_WALKERS = 4
+NT_OBS = 20  # Nt = 200 with stride 10
+
+
+class TinyRun(NamedTuple):
+    """A real tiny run shared by the tests of the written files."""
+
+    config_path: Path
+    save_dir: Path
+    paths: dict[str, Path]
+
+
+def fake_sampler(
+    info: dict[str, Any] | None = None,
+    frozen_chain: int | None = None,
+    minus_inf: tuple[int, int] | None = None,
+    on_call: Callable[[], None] | None = None,
+) -> Callable[..., SamplerResult]:
+    """Return a stand-in for ``run_sampler`` with a random result of the tiny layout.
+
+    ``minus_inf`` is ``(chain, n)``: the first ``n`` log posterior entries of
+    that chain become ``-inf``. ``on_call`` runs first when the stand-in is
+    called.
+    """
+
+    def run(*args: Any, **kwargs: Any) -> SamplerResult:
+        """Return the random result."""
+        if on_call is not None:
+            on_call()
+        rng = np.random.default_rng(0)
+        chain = 0.5 + 0.1 * rng.normal(size=(N_STEPS, N_WALKERS, 2))
+        if frozen_chain is not None:
+            chain[:, frozen_chain, :] = chain[0, frozen_chain, :]
+        log_posterior = rng.normal(size=(N_STEPS, N_WALKERS))
+        if minus_inf is not None:
+            log_posterior[: minus_inf[1], minus_inf[0]] = -np.inf
+        return SamplerResult(
+            chain=chain,
+            log_posterior=log_posterior,
+            acceptance=acceptance_fraction(chain),
+            info={"package": "fake"} if info is None else info,
+        )
+
+    return run
+
+
+def prepared(config_path: Path) -> McmcRun:
+    """Load a config file for ``fhn`` and prepare its run."""
+    return prepare_mcmc(FHN_SPEC, load_mcmc_config(config_path, FHN_SPEC))
+
+
+@pytest.fixture(scope="module")
+def tiny_run(tmp_path_factory: pytest.TempPathFactory) -> TinyRun:
+    """Run the tiny ``fhn`` config once with emcee and write its files."""
+    directory = tmp_path_factory.mktemp("tiny")
+    config_path = write_mcmc_config(directory)
+    save_dir = directory / "out"
+    paths = execute_mcmc(
+        prepared(config_path),
+        "tiny",
+        save_dir,
+        config_path=config_path,
+        progress=False,
+    )
+    return TinyRun(config_path, save_dir, paths)
+
+
+def test_load_config_orders_theta_true_by_prior_names(tmp_path: Path) -> None:
+    """Check that theta_true follows the prior names, not the order in the file."""
+    text = TINY_MCMC_CONFIG.replace(
+        "{ alpha = 0.7, beta = 0.8 }", "{ beta = 0.8, alpha = 0.7 }"
+    )
+    config = load_mcmc_config(write_mcmc_config(tmp_path, text), FHN_SPEC)
+    assert config == McmcConfig(
+        observation_operator=ObservationOperator(("x",), 10),
+        noise=AR1Noise(0.05, 0.7),
+        theta_true=(0.7, 0.8),
+        observation_seed=0,
+        time_grid=TimeGrid(Nt=200, dt=0.2, t0=FHN_SPEC.time_grid.t0),
+        sampler=EmceeConfig(n_walkers=4, move="de"),
+        n_steps=20,
+        sampler_seed=1,
+        n_processes=1,
+    )
+
+
+REDDEMCEE_SWEEP = [
+    ('name = "emcee"', 'name = "reddemcee"'),
+    ('move = "de"', "n_temps = 2\nsteps_per_sweep = 3"),
+]
+
+
+@pytest.mark.parametrize(
+    ("replacements", "key", "fragment"),
+    [
+        ([("seed = 0\n", "seed = 0\nextra = 1\n")], "observation.extra", "unknown"),
+        (
+            [("seed = 0\n", "seed = -1\n")],
+            "observation.seed",
+            "must be non-negative, got -1",
+        ),
+        ([("seed = 1\n", "seed = -1\n")], "sampler.seed", "must be non-negative"),
+        ([("stride = 10\n", "")], "observation.stride", "missing key"),
+        (
+            [('noise = "ar1"', 'noise = "gaussian"')],
+            "observation.rho",
+            'not allowed for noise "gaussian"',
+        ),
+        ([('move = "de"', 'move = "de"\nn_temps = 4')], "sampler.n_temps", "reddemcee"),
+        (
+            [("beta = 0.8", "gamma = 0.8")],
+            "observation.theta_true",
+            "missing ['beta'], extra ['gamma']",
+        ),
+        ([("stride = 10", 'stride = "10"')], "observation.stride", "the string '10'"),
+        (
+            [("alpha = 0.7", "alpha = 1")],
+            "observation.theta_true.alpha",
+            "expected a float, got the integer 1; write 1.0",
+        ),
+        (
+            [("n_steps = 20", "n_steps = true")],
+            "sampler.n_steps",
+            "expected an integer, got the boolean true",
+        ),
+        ([("n_walkers = 4", "n_walkers = 3")], "sampler", "2 * n_params = 4"),
+        (REDDEMCEE_SWEEP, "sampler", "not a multiple of steps_per_sweep 3"),
+    ],
+    ids=[
+        "unknown-key",
+        "negative-observation-seed",
+        "negative-sampler-seed",
+        "missing-key",
+        "rho-with-gaussian",
+        "n-temps-with-emcee",
+        "theta-names",
+        "wrong-type",
+        "int-for-float",
+        "bool-for-int",
+        "too-few-walkers",
+        "steps-per-sweep",
+    ],
+)
+def test_load_config_rejects_bad_keys(
+    tmp_path: Path, replacements: list[tuple[str, str]], key: str, fragment: str
+) -> None:
+    """Check that a bad config raises ValueError naming the file and dotted key."""
+    text = TINY_MCMC_CONFIG
+    for old, new in replacements:
+        assert old in text
+        text = text.replace(old, new)
+    path = write_mcmc_config(tmp_path, text)
+    with pytest.raises(ValueError) as excinfo:
+        load_mcmc_config(path, FHN_SPEC)
+    message = str(excinfo.value)
+    assert message.startswith(f"{path}: {key}: ")
+    assert fragment in message
+
+
+@pytest.mark.parametrize(
+    ("spec", "changes", "missing_package", "error", "fragment"),
+    [
+        (AR1_SPEC, {}, None, TypeError, "stochastic"),
+        (SG_SPEC, {}, None, TypeError, "log_density"),
+        (
+            FHN_SPEC,
+            {"observation_operator": ObservationOperator(("q",), 10)},
+            None,
+            ValueError,
+            "unknown state names",
+        ),
+        (
+            FHN_SPEC,
+            {"observation_operator": ObservationOperator(("x",), 200)},
+            None,
+            ValueError,
+            "need at least 2",
+        ),
+        (FHN_SPEC, {"theta_true": (5.0, 0.8)}, None, ValueError, "outside the support"),
+        (FHN_SPEC, {}, "emcee", ImportError, "uv sync --extra mcmc"),
+    ],
+    ids=["ar1", "fhnsg", "unknown-state", "one-point", "outside-support", "no-pkg"],
+)
+def test_prepare_raises_usage_errors(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    spec: FactorySpec,
+    changes: dict[str, Any],
+    missing_package: str | None,
+    error: type[Exception],
+    fragment: str,
+) -> None:
+    """Check that prepare_mcmc raises each usage error before any sampling."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    config = load_mcmc_config(write_mcmc_config(tmp_path), FHN_SPEC)
+    config = dataclasses.replace(config, **changes)
+    if missing_package is not None:
+        monkeypatch.setitem(sys.modules, missing_package, None)
+    with pytest.raises(error) as excinfo:
+        prepare_mcmc(spec, config)
+    assert fragment in str(excinfo.value)
+
+
+def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
+    """Check the shapes, dtypes, columns, and provenance of the four files."""
+    paths = tiny_run.paths
+    assert list(paths) == list(MCMC_DATATYPES)
+    expected = {
+        "timesteps": ((NT_OBS,), np.float64, []),
+        "observation": ((1, 1, NT_OBS), np.float64, ["x"]),
+        "logpost": (
+            (N_STEPS, N_WALKERS),
+            np.float32,
+            [f"chain{i}" for i in range(N_WALKERS)],
+        ),
+        "chain": ((N_STEPS, N_WALKERS, 2), np.float32, ["alpha", "beta"]),
+    }
+    config_sha256 = sha256_file(tiny_run.config_path)
+    for datatype, (shape, dtype, columns) in expected.items():
+        array = np.load(paths[datatype])
+        assert array.shape == shape
+        assert array.dtype == dtype
+        sidecar = read_sidecar(paths[datatype])
+        assert sidecar["columns"] == columns
+        assert sidecar["activity"]["stage"] == "mcmc"
+        assert sidecar["activity"]["inputs"] == []
+        assert sidecar["activity"]["seed"] == {
+            "observation": 0,
+            "sampler": 1,
+            "stage": POSTERIOR_STAGE,
+            "keys": ["observation", "initial_points", "sampler"],
+        }
+        assert sidecar["spec_sha256"] == stage_spec_sha256(FHN_SPEC, "states")
+        assert sidecar["config"]["config_sha256"] == config_sha256
+        assert sidecar["config"]["spec_hash_stage"] == "states"
+        assert sidecar["sha256"] == sha256_file(paths[datatype])
+        if datatype == "timesteps":
+            assert sidecar["summary"] is None
+        else:
+            assert sidecar["summary"]["columns"] == columns
+    observation = read_sidecar(paths["observation"])
+    assert "reproducible" in observation["config"]
+    assert observation["config"]["observation"]["theta_true"] == {
+        "alpha": 0.7,
+        "beta": 0.8,
+    }
+    summary = read_sidecar(paths["chain"])["summary"]
+    assert summary["diagnostics"]["discard"] == N_STEPS // 2
+    assert len(summary["diagnostics"]["split_rhat"]) == 2
+    assert len(summary["acceptance"]) == N_WALKERS
+    assert summary["info"]["package"] == "emcee"
+    logpost = np.load(paths["logpost"])
+    count_nan = read_sidecar(paths["logpost"])["summary"]["count_nan"]
+    assert len(count_nan) == N_WALKERS
+    assert sum(count_nan) == int(np.sum(~np.isfinite(logpost)))
+
+
+def test_run_is_reproducible(tiny_run: TinyRun) -> None:
+    """Check that another run name with the same config gives identical arrays."""
+    paths = execute_mcmc(
+        prepared(tiny_run.config_path),
+        "again",
+        tiny_run.save_dir,
+        config_path=tiny_run.config_path,
+        progress=False,
+    )
+    for datatype in MCMC_DATATYPES:
+        assert sha256_file(paths[datatype]) == sha256_file(tiny_run.paths[datatype])
+
+
+def test_observation_file_reloads_bit_for_bit(tiny_run: TinyRun) -> None:
+    """Check that the stored observation and time points equal the prepared ones."""
+    observation = prepared(tiny_run.config_path).observation
+    stored = np.load(tiny_run.paths["observation"])
+    timesteps = np.load(tiny_run.paths["timesteps"])
+    np.testing.assert_array_equal(stored[0], observation.data)
+    np.testing.assert_array_equal(timesteps, observation.timesteps)
+
+
+def test_run_refuses_to_overwrite(
+    tiny_run: TinyRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that an existing run raises FileExistsError naming every file."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    with pytest.raises(FileExistsError) as excinfo:
+        execute_mcmc(prepared(tiny_run.config_path), "tiny", tiny_run.save_dir)
+    message = str(excinfo.value)
+    for path in tiny_run.paths.values():
+        assert str(path) in message
+        assert str(sidecar_path(path)) in message
+    assert "--run-name" in message
+
+
+def test_dry_run_writes_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that preparing and printing a dry run writes nothing."""
+    monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
+    run = prepared(write_mcmc_config(tmp_path))
+    save_dir = tmp_path / "out"
+    paths = mcmc_paths(run.spec, "tiny", save_dir)
+    print_mcmc_config(run, paths, dry_run=True)
+    out = capsys.readouterr().out
+    for path in paths.values():
+        assert f"output: {path}" in out
+    assert "dry run: nothing written" in out
+    assert "theta_true: alpha=0.7, beta=0.8" in out
+    assert not save_dir.exists()
+
+
+def test_invalid_sidecar_content_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check that a NaN in the sampler's info raises ValueError before any file."""
+    monkeypatch.setattr(mcmc, "run_sampler", fake_sampler(info={"x": float("nan")}))
+    config_path = write_mcmc_config(tmp_path)
+    save_dir = tmp_path / "out"
+    with pytest.raises(ValueError, match="nothing written"):
+        execute_mcmc(prepared(config_path), "tiny", save_dir, config_path=config_path)
+    directory = save_dir / "fhn"
+    assert not directory.exists() or not any(directory.iterdir())
+
+
+def test_time_grid_override_keeps_spec_hash(tmp_path: Path) -> None:
+    """Check that the config's time grid is applied without changing the spec hash."""
+    run = prepared(write_mcmc_config(tmp_path))
+    assert run.spec.time_grid == TimeGrid(Nt=200, dt=0.2)
+    assert run.spec.time_grid != FHN_SPEC.time_grid
+    for stage in ("params", "states", "stats", "finalize"):
+        assert stage_spec_sha256(run.spec, stage) == stage_spec_sha256(FHN_SPEC, stage)
+
+
+def test_run_with_frozen_walker_writes_sidecar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that one constant chain is written, counted, and warned about.
+
+    Chain 1 also has 3 log posterior entries of ``-inf``, which the ``logpost``
+    sidecar counts in that chain's column only. The stand-in sampler rewrites
+    the config file, so the sidecars show that it was read before sampling.
+    """
+    config_path = write_mcmc_config(tmp_path)
+    original_sha256 = sha256_file(config_path)
+
+    def rewrite_config() -> None:
+        """Replace the config file's content during sampling."""
+        config_path.write_text("# rewritten during sampling\n")
+
+    sampler = fake_sampler(frozen_chain=0, minus_inf=(1, 3), on_call=rewrite_config)
+    monkeypatch.setattr(mcmc, "run_sampler", sampler)
+    paths = execute_mcmc(
+        prepared(config_path), "tiny", tmp_path / "out", config_path=config_path
+    )
+    for path in paths.values():
+        assert path.is_file()
+        assert sidecar_path(path).is_file()
+    sidecar = read_sidecar(paths["chain"])
+    assert sidecar["summary"]["diagnostics"]["n_frozen_chains"] == 1
+    assert sidecar["summary"]["acceptance"][0] == 0.0
+    assert read_sidecar(paths["logpost"])["summary"]["count_nan"] == [0, 3, 0, 0]
+    assert config_path.read_text() == "# rewritten during sampling\n"
+    for path in paths.values():
+        recorded = read_sidecar(path)["config"]
+        assert recorded["config_sha256"] == original_sha256
+        assert recorded["toml"] == tomllib.loads(TINY_MCMC_CONFIG)
+    assert "warning: 1 chains did not move" in capsys.readouterr().err

@@ -237,12 +237,13 @@ class PintsConfig:
 
 SamplerConfig = EmceeConfig | ReddemceeConfig | PintsConfig
 
-# import name of the package per config type; the adapter is {package}_sampler
-_PACKAGES: dict[type, str] = {
-    EmceeConfig: "emcee",
-    ReddemceeConfig: "reddemcee",
-    PintsConfig: "pints",
+# config type per package import name; the adapter is {package}_sampler
+SAMPLER_CONFIGS: Mapping[str, type[SamplerConfig]] = {
+    "emcee": EmceeConfig,
+    "reddemcee": ReddemceeConfig,
+    "pints": PintsConfig,
 }
+_PACKAGES: dict[type, str] = {cls: name for name, cls in SAMPLER_CONFIGS.items()}
 
 
 def _package_name(config: SamplerConfig) -> str:

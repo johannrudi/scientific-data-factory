@@ -8,7 +8,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -56,6 +56,24 @@ Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), wi
 | `test_info_has_sha256_of_final_file` | `writer.info` after writing describes and hashes the final file. |
 | `test_info_raises_before_close_and_after_abort` | `writer.info` raises inside the block and after an aborted write. |
 | `test_failing_hash_leaves_nothing` | A hash failing inside close leaves neither file nor temporary file. |
+
+### `test_mcmc.py`
+
+Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `print_mcmc_config`, `execute_mcmc`), on `fhn` with the tiny config of `helpers.py`; tests that do not need a real run replace `run_sampler`.
+
+| Test | Checks that |
+|---|---|
+| `test_load_config_orders_theta_true_by_prior_names` | `theta_true` follows the prior names, not the order in the file, and the other fields are read. |
+| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other theta names, a wrong type, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
+| `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `theta_true` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
+| `test_run_writes_four_arrays_with_sidecars` | The four files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
+| `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
+| `test_observation_file_reloads_bit_for_bit` | The stored observation and time points equal the prepared observation exactly. |
+| `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
+| `test_dry_run_writes_nothing` | Preparing and printing a dry run prints the paths and writes nothing. |
+| `test_invalid_sidecar_content_writes_nothing` | A NaN in the sampler's info raises `ValueError` before any file is written. |
+| `test_time_grid_override_keeps_spec_hash` | The config's time grid is applied and leaves every stage hash unchanged. |
+| `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
 
 ### `test_naming.py`
 
@@ -154,6 +172,7 @@ Code under test: `provenance.py` (`spec_to_dict`, `stage_spec_hashes`, `STAGE_SP
 | `test_git_state_clean_untracked_dirty` | The git fields are right for a clean, an untracked, and a dirty state. |
 | `test_non_utf8_untracked_name` | A non-UTF-8 untracked file name is listed escaped, not raised. |
 | `test_no_repo_gives_none` | A directory outside a repository gives null git fields. |
+| `test_confirm_clean_tree_asks_for_mcmc` | `mcmc` on a dirty tree without a terminal and without the variable aborts. |
 
 ### `test_record.py`
 
@@ -336,7 +355,7 @@ Code under test: `factories/lorenz63/selectors.py` (`select_indices`, `REPRESENT
 
 ### `test_cli.py`
 
-Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dirty-tree prompt), run with the toy factories.
+Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dirty-tree prompt, the `mcmc` command), run with the toy factories; the `mcmc` tests add `fhn`, `fhnsg`, and `ar1` to the registry and use the tiny config of `helpers.py`.
 
 | Test | Checks that |
 |---|---|
@@ -355,6 +374,15 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_finalize_rejects_split` | `finalize` with `--split` exits with 2. |
 | `test_record_copies_loaded_param_file` | The record copies the `loaded_param_file` of the params sidecars. |
 | `test_finalize_rejects_changed_sidecar_seed` | An edited seed in a states sidecar makes `finalize` raise. |
+| `test_factory_lists_mcmc` | A factory lists the stages and `mcmc`. |
+| `test_mcmc_command_end_to_end` | The tiny config runs through `cli.main` and writes the four arrays with their sidecars. |
+| `test_mcmc_default_run_name_from_config_stem` | The run name defaults to the config file's stem. |
+| `test_mcmc_invalid_run_name_exits_2` | An invalid `--run-name` or config stem exits with 2, the stem case suggesting `--run-name`. |
+| `test_mcmc_rejects_ar1_and_fhnsg` | `ar1` and `fhnsg` exit with 2, also with `--dry-run`. |
+| `test_mcmc_config_error_exits_2` | A config error exits with 2 naming the dotted key, and a missing config file exits with 2 naming the path. |
+| `test_mcmc_usage_error_comes_before_dirty_tree_check` | `theta_true` outside the support exits with 2 before the dirty-tree check. |
+| `test_mcmc_dry_run_validates_and_writes_nothing` | `--dry-run` prints the paths, samples nothing, skips the dirty-tree check, and writes nothing. |
+| `test_mcmc_runtime_error_is_not_exit_2` | An existing run raises `FileExistsError` instead of exiting with 2. |
 
 ### `test_seeding.py`
 
