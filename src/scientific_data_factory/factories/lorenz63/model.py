@@ -16,16 +16,20 @@ class Lorenz63:
     Attributes:
         nominal: Nominal values of the full parameter vector, in model order.
         initial_condition: Initial state ``(x, y, z)``.
-        rtol: Relative tolerance of the ODE solver.
-        atol: Absolute tolerance of the ODE solver.
+        rtol: Relative tolerance of the ODE solver, default ``1e-6``.
+        atol: Absolute tolerance of the ODE solver, default ``1e-9``. The
+            defaults keep the solver error below a tenth of a 5 % noise level
+            across the prior over the predictability horizon (checked for
+            ``t < 5`` in the tolerance check of plan 2026.002 M2); see the
+            factory README for longer horizons.
     """
 
     nominal: Mapping[str, float] = field(
         default_factory=lambda: {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
     )
     initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
-    rtol: float = 1e-3
-    atol: float = 1e-6
+    rtol: float = 1e-6
+    atol: float = 1e-9
     cli_options: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
 

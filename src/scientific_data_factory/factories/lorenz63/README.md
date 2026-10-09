@@ -41,13 +41,13 @@ The acceptance filter (`accept` in the spec) then keeps only rows with all param
 | Full parameter vector | `(sigma, rho, beta)`, nominal `(10, 28, 8/3)`; all three are sampled                            |
 | State variables       | `x`, `y`, `z`                                                                                   |
 | Initial condition     | `(x, y, z) = (0, 1, 1)`                                                                         |
-| Solver                | `scipy.integrate.solve_ivp` with `method="BDF"` and default tolerances, through `ode.solve_ode` |
+| Solver                | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |
 | Model options         | none                                                                                            |
 | Stochastic            | no, so `n_replicas` must be 1                                                                   |
 | Time grid             | `Nt = 4000`, `dt = 0.025`, so `t` runs from 0 to 99.975                                         |
 | States shape          | `(n_samples, 3, 4000)`                                                                          |
 
-All trajectories start from the same initial condition, so the initial transient is part of every trajectory. In the chaotic regime, the trajectories are sensitive to the solver and its tolerances, so they are reproducible on the same software stack but not a reference solution.
+All trajectories start from the same initial condition, so the initial transient is part of every trajectory. In the chaotic regime, the trajectories are sensitive to the solver and its tolerances: the solver error grows to order one after about `ln(1/rtol) / 0.9` time units (about 15 at `rtol=1e-6`), so over `t ∈ [0, 100)` they are reproducible on the same software stack but not a reference solution, whatever the tolerance.
 
 `solve_ode` raises `SimulationError` if the solver fails or the right-hand side is not finite. The `states` stage simulates every row, collects the failed ones, and then aborts with the list of failed rows; it does not write a states file with gaps.
 

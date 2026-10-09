@@ -17,8 +17,10 @@ class FitzhughNagumo:
         nominal: Nominal values of the full parameter vector, in model order.
         stimulus: External stimulus ``zeta``.
         initial_condition: Initial state ``(x, y)``.
-        rtol: Relative tolerance of the ODE solver.
-        atol: Absolute tolerance of the ODE solver.
+        rtol: Relative tolerance of the ODE solver, default ``1e-6``.
+        atol: Absolute tolerance of the ODE solver, default ``1e-9``. The
+            defaults keep the solver error below a tenth of a 5 % noise level
+            across the prior (tolerance check of plan 2026.002 M2).
     """
 
     nominal: Mapping[str, float] = field(
@@ -26,8 +28,8 @@ class FitzhughNagumo:
     )
     stimulus: float = -0.4
     initial_condition: tuple[float, ...] = (0.0, 0.0)
-    rtol: float = 1e-3
-    atol: float = 1e-6
+    rtol: float = 1e-6
+    atol: float = 1e-9
     cli_options: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
 

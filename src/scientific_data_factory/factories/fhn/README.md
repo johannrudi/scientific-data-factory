@@ -58,7 +58,7 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 | Full parameter vector | `(alpha, beta, gamma)`; the sampled `(alpha, beta)` are embedded into the nominal vector, so `gamma = 3.0` |
 | State variables | `x` (voltage), `y` (recovery) |
 | Initial condition | `(x, y) = (0, 0)` |
-| Solver | `scipy.integrate.solve_ivp` with `method="BDF"` and default tolerances, through `ode.solve_ode` |
+| Solver | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |
 | Model options | none |
 | Stochastic | no, so `n_replicas` must be 1 |
 | Time grid | `Nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8 |

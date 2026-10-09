@@ -245,6 +245,7 @@ Code under test: `factories/fhn/model.py` (`FitzhughNagumo`).
 | Test | Checks that |
 |---|---|
 | `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_loose_tolerances_match_frozen_trajectory` | The former loose tolerances (`rtol=1e-3`, `atol=1e-6`) still give the frozen loose values. |
 | `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
 | `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
 
@@ -255,6 +256,7 @@ Code under test: `factories/lorenz63/model.py` (`Lorenz63`).
 | Test | Checks that |
 |---|---|
 | `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_loose_tolerances_match_frozen_trajectory` | The former loose tolerances (`rtol=1e-3`, `atol=1e-6`) still give the frozen loose values. |
 | `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
 | `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
 
