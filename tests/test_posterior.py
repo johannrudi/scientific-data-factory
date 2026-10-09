@@ -1,0 +1,263 @@
+"""Tests for the observation operator, manufactured observations, and the log posterior."""
+
+import dataclasses
+import multiprocessing
+from dataclasses import dataclass
+
+import numpy as np
+import pytest
+
+from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
+from scientific_data_factory.factories.fhn.factory import SG_SPEC as FHNSG_SPEC
+from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.factories.fhn.model import FitzhughNagumo
+from scientific_data_factory.factories.lorenz63.factory import SPEC as LORENZ_SPEC
+from scientific_data_factory.noise import AR1Noise, GaussianNoise
+from scientific_data_factory.ode import SimulationError
+from scientific_data_factory.posterior import (
+    LogPosterior,
+    Observation,
+    ObservationOperator,
+    manufacture_observation,
+)
+from scientific_data_factory.prior import TruncatedGaussianPrior
+from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
+from scientific_data_factory.spec import TimeGrid
+
+SPEC = dataclasses.replace(FHN_SPEC, time_grid=TimeGrid(Nt=200, dt=0.2))
+LORENZ = dataclasses.replace(LORENZ_SPEC, time_grid=TimeGrid(Nt=40, dt=0.025))
+THETA_TRUE = np.array([0.5, 0.3])
+LORENZ_THETA = np.array([10.0, 28.0, 8.0 / 3.0])
+OPERATOR = ObservationOperator(("x",), stride=5)
+NOISE = GaussianNoise(0.05)
+
+
+@dataclass(frozen=True)
+class FailingModel(FitzhughNagumo):
+    """FHN model whose solver always fails."""
+
+    def simulate(
+        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Raise SimulationError for every parameter vector."""
+        raise SimulationError("stub solver failure")
+
+
+@dataclass(frozen=True)
+class UncalledModel(FitzhughNagumo):
+    """FHN model that must never be solved."""
+
+    def simulate(
+        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Raise AssertionError, since the caller must not evaluate the model."""
+        raise AssertionError("the model was evaluated")
+
+
+@pytest.fixture(scope="module")
+def observation() -> Observation:
+    """Return the FHN observation of the voltage at stride 5 with Gaussian noise."""
+    return manufacture_observation(SPEC, OPERATOR, NOISE, THETA_TRUE, seed=0)
+
+
+@pytest.fixture(scope="module")
+def log_post(observation: Observation) -> LogPosterior:
+    """Return the FHN log posterior of the module observation."""
+    return LogPosterior(SPEC, OPERATOR, NOISE, observation)
+
+
+@pytest.fixture(scope="module")
+def lorenz_post() -> LogPosterior:
+    """Return the short lorenz63 log posterior of an x observation at LORENZ_THETA."""
+    operator = ObservationOperator(("x",))
+    obs = manufacture_observation(LORENZ, operator, NOISE, LORENZ_THETA, seed=0)
+    return LogPosterior(LORENZ, operator, NOISE, obs)
+
+
+def test_log_posterior_peaks_near_theta_true(log_post: LogPosterior) -> None:
+    """Check that the maximum on a 5x5 grid around theta_true is within one grid step."""
+    prior = SPEC.prior
+    assert isinstance(prior, TruncatedGaussianPrior)
+    step = 0.02
+    offsets = step * np.arange(-2, 3)
+    for k, (lo, hi) in enumerate(prior.bounds):
+        assert lo < THETA_TRUE[k] + offsets[0] and THETA_TRUE[k] + offsets[-1] < hi
+    values = np.array(
+        [
+            [log_post(THETA_TRUE + np.array([da, db])) for db in offsets]
+            for da in offsets
+        ]
+    )
+    assert np.all(np.isfinite(values))
+    i, j = np.unravel_index(np.argmax(values), values.shape)
+    assert abs(int(i) - 2) <= 1 and abs(int(j) - 2) <= 1
+    # require a discriminating grid, not a flat posterior
+    assert values.max() - values.min() > 10.0
+
+
+def test_minus_inf_outside_support(
+    log_post: LogPosterior, lorenz_post: LogPosterior
+) -> None:
+    """Check that points outside the box or rejected by accept give -inf."""
+    outside_fhn = np.array([1.5, 0.4])
+    assert log_post.log_prior(outside_fhn) == -np.inf
+    assert log_post(outside_fhn) == -np.inf
+
+    prior = LORENZ.prior
+    assert isinstance(prior, TruncatedGaussianPrior)
+    negative = np.array([-1.0, 28.0, 8.0 / 3.0])
+    zero = np.array([0.0, 28.0, 8.0 / 3.0])
+    # the negative entry is outside the box, the zero entry only fails accept
+    assert prior.log_density(negative) == -np.inf
+    assert np.isfinite(prior.log_density(zero))
+    for point in (negative, zero):
+        assert lorenz_post.log_prior(point) == -np.inf
+        assert lorenz_post(point) == -np.inf
+    assert np.isfinite(lorenz_post(LORENZ_THETA))
+
+
+def test_simulation_error_gives_minus_inf(observation: Observation) -> None:
+    """Check that a SimulationError gives -inf and a -inf prior skips the model."""
+    spec = dataclasses.replace(SPEC, model=FailingModel())
+    failing = LogPosterior(spec, OPERATOR, NOISE, observation)
+    assert np.isfinite(failing.log_prior(THETA_TRUE))
+    assert failing.log_likelihood(THETA_TRUE) == -np.inf
+    assert failing(THETA_TRUE) == -np.inf
+    # the stub raises AssertionError if the model is evaluated
+    uncalled = LogPosterior(
+        dataclasses.replace(SPEC, model=UncalledModel()), OPERATOR, NOISE, observation
+    )
+    assert uncalled(np.array([1.5, 0.4])) == -np.inf
+
+
+def test_pickles_into_pool(log_post: LogPosterior) -> None:
+    """Check that a process pool gives exactly the serial log posterior values."""
+    points = [THETA_TRUE, *log_post.initial_points(3, seed=1), np.array([1.5, 0.4])]
+    serial = [log_post(p) for p in points]
+    with multiprocessing.get_context("spawn").Pool(2) as pool:
+        parallel = pool.map(log_post, points)
+    assert parallel == serial
+
+
+def test_observation_is_reproducible(observation: Observation) -> None:
+    """Check that the same seed gives identical data and another seed different data."""
+    same = manufacture_observation(SPEC, OPERATOR, NOISE, THETA_TRUE, seed=0)
+    other = manufacture_observation(SPEC, OPERATOR, NOISE, THETA_TRUE, seed=1)
+    np.testing.assert_array_equal(same.data, observation.data)
+    np.testing.assert_array_equal(same.sigma, observation.sigma)
+    assert not np.array_equal(other.data, observation.data)
+
+
+def test_observation_records_settings() -> None:
+    """Check that the observation records its settings and they reproduce the data."""
+    operator = ObservationOperator(("x", "y"), stride=4)
+    noise = AR1Noise(noise_level=0.1, rho=0.5)
+    obs = manufacture_observation(
+        SPEC, operator, noise, THETA_TRUE, seed=3, rtol=1e-7, atol=1e-9
+    )
+    np.testing.assert_array_equal(obs.theta_true, THETA_TRUE)
+    assert obs.theta_true.dtype == np.float64
+    assert obs.operator == operator
+    assert obs.noise == noise
+    assert (obs.seed, obs.rtol, obs.atol) == (3, 1e-7, 1e-9)
+    assert obs.data.dtype == np.float64 and obs.sigma.dtype == np.float64
+    assert obs.data.shape == (2, 50) and obs.sigma.shape == (2,)
+    np.testing.assert_array_equal(obs.timesteps, SPEC.time_grid.timesteps()[::4])
+    again = manufacture_observation(
+        SPEC,
+        obs.operator,
+        obs.noise,
+        obs.theta_true,
+        seed=obs.seed,
+        rtol=obs.rtol,
+        atol=obs.atol,
+    )
+    np.testing.assert_array_equal(again.data, obs.data)
+    np.testing.assert_array_equal(again.sigma, obs.sigma)
+
+
+def test_log_posterior_rejects_other_operator_or_noise(
+    observation: Observation,
+) -> None:
+    """Check that another stride or noise level than the observation's raises ValueError."""
+    with pytest.raises(ValueError, match="observation_operator"):
+        LogPosterior(SPEC, ObservationOperator(("x",), stride=4), NOISE, observation)
+    with pytest.raises(ValueError, match="noise"):
+        LogPosterior(SPEC, OPERATOR, GaussianNoise(0.1), observation)
+    with pytest.raises(ValueError, match="noise"):
+        LogPosterior(SPEC, OPERATOR, AR1Noise(0.05), observation)
+
+
+def test_observation_operator_selects_and_strides() -> None:
+    """Check that the operator selects the named rows in order and strides the grid."""
+    operator = ObservationOperator(("y", "x"), stride=3)
+    timesteps = operator.timesteps(TimeGrid(Nt=10, dt=0.2))
+    np.testing.assert_allclose(timesteps, [0.0, 0.6, 1.2, 1.8])
+    state = np.arange(8.0).reshape(2, 4)
+    observed = operator.apply(FitzhughNagumo(), state)
+    np.testing.assert_array_equal(observed, state[[1, 0]])
+    for bad in ((), ("x", "x")):
+        with pytest.raises(ValueError, match="state_names"):
+            ObservationOperator(bad)
+    with pytest.raises(ValueError, match="stride"):
+        ObservationOperator(("x",), stride=0)
+
+
+def test_unknown_state_name_raises() -> None:
+    """Check that an unknown state name raises naming it and the known names."""
+    operator = ObservationOperator(("x", "v"))
+    with pytest.raises(ValueError, match=r"\['v'\].*\['x', 'y'\]"):
+        operator.apply(FitzhughNagumo(), np.zeros((2, 5)))
+
+
+def test_stride_leaving_one_point_raises() -> None:
+    """Check that a stride leaving one time point raises before any solve."""
+    # the failing model raises SimulationError if it is ever solved
+    spec = dataclasses.replace(
+        SPEC, model=FailingModel(), time_grid=TimeGrid(Nt=10, dt=0.2)
+    )
+    operator = ObservationOperator(("x",), stride=10)
+    with pytest.raises(ValueError, match=r"Nt=10.*stride=10"):
+        manufacture_observation(spec, operator, NOISE, THETA_TRUE, seed=0)
+
+
+def test_rejects_loaded_prior_and_stochastic_model(observation: Observation) -> None:
+    """Check that the fhnsg and ar1 specs raise TypeError."""
+    with pytest.raises(TypeError, match="log_density"):
+        manufacture_observation(FHNSG_SPEC, OPERATOR, NOISE, THETA_TRUE, seed=0)
+    with pytest.raises(TypeError, match="log_density"):
+        LogPosterior(FHNSG_SPEC, OPERATOR, NOISE, observation)
+    ar1_operator = ObservationOperator(("v0",))
+    with pytest.raises(TypeError, match="stochastic"):
+        manufacture_observation(
+            AR1_SPEC, ar1_operator, NOISE, np.array([0.7, 0.07]), seed=0
+        )
+    with pytest.raises(TypeError, match="stochastic"):
+        LogPosterior(AR1_SPEC, OPERATOR, NOISE, observation)
+
+
+def test_initial_points_in_support(lorenz_post: LogPosterior) -> None:
+    """Check that initial points lie in the box and pass accept for lorenz63."""
+    points = lorenz_post.initial_points(500, seed=2)
+    assert points.shape == (500, 3) and points.dtype == np.float64
+    prior = LORENZ.prior
+    assert isinstance(prior, TruncatedGaussianPrior)
+    lo, hi = np.asarray(prior.bounds).T
+    assert np.all((lo <= points) & (points <= hi))
+    assert np.all(points > 0)
+    assert all(np.isfinite(lorenz_post.log_prior(p)) for p in points)
+
+
+def test_initial_points_are_reproducible(log_post: LogPosterior) -> None:
+    """Check that initial points are seeded and differ from the observation stream."""
+    a = log_post.initial_points(8, seed=1)
+    b = log_post.initial_points(8, seed=1)
+    c = log_post.initial_points(8, seed=2)
+    assert a.shape == (8, 2)
+    np.testing.assert_array_equal(a, b)
+    assert not np.array_equal(a, c)
+    # the same draw from the observation noise stream gives other points
+    from_observation_stream = SPEC.prior.sample(
+        8, rng_for(1, "observation", POSTERIOR_STAGE), "initial_points"
+    )
+    assert not np.array_equal(a, from_observation_stream)

@@ -1,0 +1,412 @@
+"""Log posterior of a factory's parameters given a manufactured observation.
+
+The log posterior is a pure function of the spec, the observation operator, the
+noise model, and the observation, all frozen and picklable, so it can be passed
+to a process pool or an external MCMC sampler as is.
+"""
+
+import dataclasses
+from dataclasses import dataclass
+from typing import Any, Protocol, cast
+
+import numpy as np
+
+from scientific_data_factory.noise import Noise
+from scientific_data_factory.ode import SimulationError
+from scientific_data_factory.prior import rejection_sample
+from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
+from scientific_data_factory.spec import FactorySpec, Model, TimeGrid, embed
+
+# --------------------------------------
+# Prior
+# --------------------------------------
+
+
+class DensityPrior(Protocol):
+    """Prior with a log density, as needed by the log posterior."""
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Names of the sampled parameters, in column order."""
+        ...
+
+    def log_density(self, theta: np.ndarray) -> float:
+        """Return the log density up to a constant.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            The log density, ``-inf`` outside the support of the prior.
+        """
+        ...
+
+    def sample(
+        self, n_samples: int, rng: np.random.Generator, split: str
+    ) -> np.ndarray:
+        """Return float64 parameters of shape ``(n_samples, n_params)``.
+
+        Args:
+            n_samples: Number of rows.
+            rng: Random number generator.
+            split: Split name.
+
+        Returns:
+            Parameters of shape ``(n_samples, n_params)``.
+        """
+        ...
+
+
+def _check_spec(spec: FactorySpec) -> DensityPrior:
+    """Check that a spec has a prior density and a deterministic model.
+
+    Args:
+        spec: Factory spec.
+
+    Returns:
+        ``spec.prior``, typed as a prior with a log density.
+
+    Raises:
+        TypeError: If the prior has no ``log_density`` method or the model is
+            stochastic.
+    """
+    if not callable(getattr(spec.prior, "log_density", None)):
+        raise TypeError(
+            f"factory {spec.name!r}: prior {type(spec.prior).__name__} has no "
+            "log_density, a posterior needs a prior density"
+        )
+    if spec.model.stochastic:
+        raise TypeError(
+            f"factory {spec.name!r}: model {type(spec.model).__name__} is stochastic; "
+            "the log posterior needs a deterministic model"
+        )
+    return cast(DensityPrior, spec.prior)
+
+
+def _log_prior(spec: FactorySpec, theta: np.ndarray) -> float:
+    """Return the log prior density, ``-inf`` outside the support.
+
+    Args:
+        spec: Factory spec whose prior has a log density.
+        theta: Parameter vector of shape ``(n_params,)``.
+
+    Returns:
+        ``spec.prior.log_density(theta)``, or ``-inf`` if ``spec.accept`` is set
+        and rejects ``theta``.
+    """
+    prior = cast(DensityPrior, spec.prior)
+    if spec.accept is not None and not bool(
+        np.asarray(spec.accept(theta[None]), dtype=bool)[0]
+    ):
+        return -np.inf
+    return float(prior.log_density(theta))
+
+
+# --------------------------------------
+# Observation Operator
+# --------------------------------------
+
+
+@dataclass(frozen=True)
+class ObservationOperator:
+    """Observed state variables and time stride.
+
+    Attributes:
+        state_names: Names of the observed state variables, in output order.
+        stride: Every ``stride``-th time point of the time grid is observed.
+    """
+
+    state_names: tuple[str, ...]
+    stride: int = 1
+
+    def __post_init__(self) -> None:
+        """Validate the state names and the stride.
+
+        Raises:
+            ValueError: If ``state_names`` is empty or has duplicates, or
+                ``stride < 1``.
+        """
+        if not self.state_names:
+            raise ValueError("state_names must not be empty")
+        if len(set(self.state_names)) != len(self.state_names):
+            raise ValueError(f"state_names has duplicates: {self.state_names}")
+        if self.stride < 1:
+            raise ValueError(f"stride must be at least 1, got {self.stride}")
+
+    def timesteps(self, time_grid: TimeGrid) -> np.ndarray:
+        """Return the observed time points ``time_grid.timesteps()[::stride]``.
+
+        Args:
+            time_grid: Time grid of the simulation.
+
+        Returns:
+            Observed time points, shape ``(Nt_obs,)``.
+
+        Raises:
+            ValueError: If fewer than 2 time points remain.
+        """
+        timesteps = time_grid.timesteps()[:: self.stride]
+        if len(timesteps) < 2:
+            raise ValueError(
+                f"Nt={time_grid.Nt} with stride={self.stride} leaves "
+                f"{len(timesteps)} observed time point, need at least 2"
+            )
+        return timesteps
+
+    def apply(self, model: Model, state: np.ndarray) -> np.ndarray:
+        """Return the observed rows of a trajectory.
+
+        Args:
+            model: Model whose ``state_names`` label the rows of ``state``.
+            state: Trajectory of shape ``(n_state_vars, Nt_obs)``.
+
+        Returns:
+            The rows for ``state_names``, shape ``(n_obs_vars, Nt_obs)``.
+
+        Raises:
+            ValueError: If a name is not a state variable of the model.
+        """
+        known = model.state_names
+        unknown = [n for n in self.state_names if n not in known]
+        if unknown:
+            raise ValueError(f"unknown state names {unknown}; known: {list(known)}")
+        rows = [known.index(n) for n in self.state_names]
+        return state[rows]
+
+
+@dataclass(frozen=True, eq=False)
+class Observation:
+    """A manufactured observation and how it was made; eq=False, since the fields are arrays.
+
+    Attributes:
+        data: Noisy observation, float64, shape ``(n_obs_vars, Nt_obs)``.
+        sigma: Noise standard deviation per variable, shape ``(n_obs_vars,)``.
+        timesteps: Observed time points, shape ``(Nt_obs,)``.
+        theta_true: Parameters of the clean trajectory, shape ``(n_params,)``.
+        operator: Observation operator that made ``data``.
+        noise: Noise model that made ``data``.
+        seed: Key of ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
+        rtol: Relative solver tolerance of the clean trajectory.
+        atol: Absolute solver tolerance of the clean trajectory.
+    """
+
+    data: np.ndarray
+    sigma: np.ndarray
+    timesteps: np.ndarray
+    theta_true: np.ndarray
+    operator: ObservationOperator
+    noise: Noise
+    seed: int
+    rtol: float
+    atol: float
+
+
+def manufacture_observation(
+    spec: FactorySpec,
+    observation_operator: ObservationOperator,
+    noise: Noise,
+    theta_true: np.ndarray,
+    seed: int,
+    rtol: float = 1e-8,
+    atol: float = 1e-10,
+) -> Observation:
+    """Simulate at theta_true with tight tolerances, apply H, add noise.
+
+    Args:
+        spec: Factory spec with a deterministic model and a prior density.
+        observation_operator: Observed state variables and time stride.
+        noise: Noise model added to the clean observation.
+        theta_true: True sampled parameters, shape ``(n_params,)``.
+        seed: Seed of the noise, ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
+        rtol: Relative solver tolerance of the clean trajectory.
+        atol: Absolute solver tolerance of the clean trajectory.
+
+    Returns:
+        The observation with the settings that made it.
+
+    Raises:
+        TypeError: If the prior has no log density, the model is stochastic,
+            or the model has no ``rtol``/``atol`` fields.
+        ValueError: If fewer than 2 time points are observed, ``theta_true`` is
+            outside the support, a state name is unknown, or an observed
+            variable is constant.
+        SimulationError: If the solver fails at ``theta_true``.
+    """
+    prior = _check_spec(spec)
+    timesteps = observation_operator.timesteps(spec.time_grid)
+    theta_true = np.array(theta_true, dtype=np.float64)
+    if not np.isfinite(_log_prior(spec, theta_true)):
+        raise ValueError(
+            f"factory {spec.name!r}: theta_true {theta_true.tolist()} is outside "
+            "the support of the prior"
+        )
+    # cast through Any, since the Model protocol is no dataclass type for replace
+    model = cast(
+        Model, dataclasses.replace(cast(Any, spec.model), rtol=rtol, atol=atol)
+    )
+    state = model.simulate(
+        embed(spec.model.nominal, prior.names, theta_true),
+        timesteps,
+        np.random.default_rng(0),
+    )
+    clean = np.asarray(observation_operator.apply(model, state), dtype=np.float64)
+    sigma = np.asarray(noise.sigma(clean), dtype=np.float64)
+    data = noise.sample(
+        clean, sigma, timesteps, rng_for(seed, "observation", POSTERIOR_STAGE)
+    )
+    return Observation(
+        data=np.asarray(data, dtype=np.float64),
+        sigma=sigma,
+        timesteps=timesteps,
+        theta_true=theta_true,
+        operator=observation_operator,
+        noise=noise,
+        seed=seed,
+        rtol=rtol,
+        atol=atol,
+    )
+
+
+# --------------------------------------
+# Posterior
+# --------------------------------------
+
+
+@dataclass(frozen=True)
+class LogPosterior:
+    """Log posterior ``log p(theta) + log p(y | theta)`` up to a constant.
+
+    Attributes:
+        spec: Factory spec with a deterministic model and a prior density.
+        observation_operator: Observed state variables and time stride.
+        noise: Noise model of the observation.
+        observation: Observation made with ``observation_operator`` and ``noise``.
+    """
+
+    spec: FactorySpec
+    observation_operator: ObservationOperator
+    noise: Noise
+    observation: Observation
+
+    def __post_init__(self) -> None:
+        """Validate the spec and the observation.
+
+        Raises:
+            TypeError: If the prior has no log density or the model is stochastic.
+            ValueError: If the observation shapes do not match the observation
+                operator and the parameters, or the observation was made with
+                another observation operator or noise model.
+        """
+        prior = _check_spec(self.spec)
+        obs = self.observation
+        if self.observation_operator != obs.operator:
+            raise ValueError(
+                f"observation_operator {self.observation_operator} differs from the "
+                f"one that made the observation, {obs.operator}"
+            )
+        if self.noise != obs.noise:
+            raise ValueError(
+                f"noise {self.noise} differs from the one that made the "
+                f"observation, {obs.noise}"
+            )
+        n_obs_vars = len(self.observation_operator.state_names)
+        expected_data = (n_obs_vars, len(obs.timesteps))
+        if obs.data.shape != expected_data:
+            raise ValueError(
+                f"observation data has shape {obs.data.shape}, expected "
+                f"{expected_data} from the observation operator and timesteps"
+            )
+        if obs.sigma.shape != (n_obs_vars,):
+            raise ValueError(
+                f"observation sigma has shape {obs.sigma.shape}, expected "
+                f"{(n_obs_vars,)}"
+            )
+        expected_theta = (len(prior.names),)
+        if obs.theta_true.shape != expected_theta:
+            raise ValueError(
+                f"observation theta_true has shape {obs.theta_true.shape}, expected "
+                f"{expected_theta} from the prior names {prior.names}"
+            )
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Names of the sampled parameters, ``spec.prior.names``."""
+        return self.spec.prior.names
+
+    def log_prior(self, theta: np.ndarray) -> float:
+        """Return the log prior density, ``-inf`` outside the support.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            ``prior.log_density(theta)``, or ``-inf`` if ``spec.accept`` rejects
+            ``theta``.
+        """
+        return _log_prior(self.spec, np.asarray(theta, dtype=np.float64))
+
+    def log_likelihood(self, theta: np.ndarray) -> float:
+        """Return the log-likelihood of the observation up to a constant.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            ``noise.log_likelihood`` of the predicted observation, or ``-inf``
+            if the solver fails or the prediction is not finite.
+        """
+        spec = self.spec
+        obs = self.observation
+        param = embed(spec.model.nominal, spec.prior.names, theta)
+        try:
+            state = spec.model.simulate(param, obs.timesteps, np.random.default_rng(0))
+        except SimulationError:
+            return -np.inf
+        predicted = self.observation_operator.apply(spec.model, state)
+        if not np.all(np.isfinite(predicted)):
+            return -np.inf
+        return float(self.noise.log_likelihood(predicted, obs.data, obs.sigma))
+
+    def __call__(self, theta: np.ndarray) -> float:
+        """Return the log posterior up to a constant.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            ``log_prior + log_likelihood``; the likelihood is skipped when the
+            prior is ``-inf``.
+        """
+        theta = np.asarray(theta, dtype=np.float64)
+        lp = self.log_prior(theta)
+        if not np.isfinite(lp):
+            return -np.inf
+        return lp + self.log_likelihood(theta)
+
+    def initial_points(self, n: int, seed: int) -> np.ndarray:
+        """Draw starting points for walkers or chains from the prior support.
+
+        Args:
+            n: Number of points.
+            seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
+
+        Returns:
+            Float64 points of shape ``(n, n_params)``, inside the prior box and
+            accepted by ``spec.accept`` when it is set.
+
+        Raises:
+            ValueError: If ``n < 1``.
+            RuntimeError: If the filters reject almost all draws.
+        """
+        if n < 1:
+            raise ValueError(f"n must be at least 1, got {n}")
+        rng = rng_for(seed, "initial_points", POSTERIOR_STAGE)
+        prior = self.spec.prior
+        accept = self.spec.accept
+        if accept is None:
+            points = prior.sample(n, rng, "initial_points")
+        else:
+            points = rejection_sample(
+                lambda k: prior.sample(k, rng, "initial_points"), accept, n
+            )
+        return np.asarray(points, dtype=np.float64)

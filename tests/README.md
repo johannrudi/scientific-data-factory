@@ -50,6 +50,19 @@ Code under test: `naming.py` (`file_name`, the record name).
 | `test_file_name_rejects` | `file_name` rejects invalid tokens, counts, and `dt` collisions. |
 | `test_record_name` | The record name has the replicas, a model tag, and the time grid. |
 
+### `test_noise.py`
+
+Code under test: `noise.py` (`GaussianNoise`, `AR1Noise`).
+
+| Test | Checks that |
+|---|---|
+| `test_ar1_log_likelihood_matches_multivariate_normal` | AR(1) log-likelihood differences equal the multivariate normal ones with covariance `sigma_k**2 * rho**abs(i-j)` (ship gate). |
+| `test_gaussian_log_likelihood_matches_scipy` | Gaussian log-likelihood differences equal the `scipy.stats.norm` ones. |
+| `test_sigma_is_level_times_std` | `sigma` is the noise level times the std over time, as float64, and a constant variable raises. |
+| `test_sample_is_seeded` | The same rng gives the same noisy sample and another seed differs. |
+| `test_ar1_sample_has_target_std_and_correlation` | A long AR(1) series has its std within 5 % of `sigma` and its lag-1 correlation within 0.05 of `rho`. |
+| `test_invalid_settings_raise` | A non-positive noise level or `abs(rho) >= 1` raises `ValueError`. |
+
 ### `test_ode.py`
 
 Code under test: `ode.py` (`solve_ode`, `SimulationError`).
@@ -59,6 +72,26 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 | `test_nan_rhs_raises_simulation_error` | A NaN right-hand side under BDF raises `SimulationError`. |
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
 | `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
+
+### `test_posterior.py`
+
+Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `TimeGrid(Nt=200, dt=0.2)` and a short `lorenz63` spec.
+
+| Test | Checks that |
+|---|---|
+| `test_log_posterior_peaks_near_theta_true` | The maximum on a 5x5 grid of step 0.02 around `theta_true` is within one grid step, and the grid is not flat. |
+| `test_minus_inf_outside_support` | Points outside the box (`fhn`, `lorenz63`) or rejected by `accept` (`lorenz63`) give `-inf`. |
+| `test_simulation_error_gives_minus_inf` | A model raising `SimulationError` gives `-inf`, and a point outside the box gives `-inf` without evaluating the model. |
+| `test_pickles_into_pool` | A process pool gives exactly the serial log posterior values. |
+| `test_observation_is_reproducible` | The same seed gives identical data and another seed different data. |
+| `test_observation_records_settings` | The observation records its settings, and they reproduce `data` and `sigma`. |
+| `test_log_posterior_rejects_other_operator_or_noise` | Another stride or noise model than the observation's raises `ValueError`. |
+| `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the grid, and validates its fields. |
+| `test_unknown_state_name_raises` | An unknown state name raises naming it and the known names. |
+| `test_stride_leaving_one_point_raises` | A stride leaving one time point raises `ValueError` before any solve. |
+| `test_rejects_loaded_prior_and_stochastic_model` | The `fhnsg` and `ar1` specs raise `TypeError`. |
+| `test_initial_points_in_support` | Initial points of `lorenz63` lie in the box and pass `accept`. |
+| `test_initial_points_are_reproducible` | Initial points are seeded and differ from the observation noise stream. |
 
 ### `test_prior.py`
 
