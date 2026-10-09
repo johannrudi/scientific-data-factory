@@ -429,7 +429,7 @@ def test_mcmc_invalid_run_name_exits_2(
 @pytest.mark.parametrize(
     ("factory", "theta", "fragment"),
     [
-        ("ar1", "{ rho = 0.7, stddev = 0.07 }", "stochastic"),
+        ("ar1", "{ rho = 0.7, sigma = 0.07 }", "stochastic"),
         ("fhnsg", "{ alpha = 0.7, beta = 0.8 }", "log_density"),
     ],
 )

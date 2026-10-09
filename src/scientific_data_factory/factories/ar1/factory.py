@@ -11,7 +11,7 @@ from scientific_data_factory.spec import FactorySpec, TimeGrid
 SPEC = FactorySpec(
     name="ar1",
     prior=GaussianPrior(
-        names=("rho", "stddev"),
+        names=("rho", "sigma"),
         mean=(0.7, 0.07),
         stddev=(0.05, 0.01),
     ),

@@ -17,9 +17,9 @@ The factory has no statistics.
 | Parameter | Meaning                                           | Mean |  Std |
 | --------- | ------------------------------------------------- | ---: | ---: |
 | `rho`     | correlation factor between consecutive time steps |  0.7 | 0.05 |
-| `stddev`  | noise level, before division by `dt`              | 0.07 | 0.01 |
+| `sigma`   | noise level, before division by `dt`              | 0.07 | 0.01 |
 
-The acceptance filter (`accept` in the spec) keeps only rows with `abs(rho) < 1` and `stddev > 0`; rejected rows are redrawn until the split is full (`prior.rejection_sample`). Both limits are more than six standard deviations from the mean, so in practice the filter almost never rejects a draw.
+The acceptance filter (`accept` in the spec) keeps only rows with `abs(rho) < 1` and `sigma > 0`; rejected rows are redrawn until the split is full (`prior.rejection_sample`). Both limits are more than six standard deviations from the mean, so in practice the filter almost never rejects a draw.
 
 ## Model
 
@@ -27,16 +27,16 @@ The acceptance filter (`accept` in the spec) keeps only rows with `abs(rho) < 1`
 
 ```math
 \begin{aligned}
-y_0 &\sim \mathcal{N}\!\left(0,\ \frac{\mathrm{stddev}^2}{dt^2}\right), \\
-y_i &= \rho\, y_{i-1} + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}\!\left(0,\ \frac{\mathrm{stddev}^2}{dt^2}\,(1 - \rho^2)\right), \quad i = 1, \dots, N_t - 1.
+y_0 &\sim \mathcal{N}\!\left(0,\ \frac{\sigma^2}{dt^2}\right), \\
+y_i &= \rho\, y_{i-1} + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}\!\left(0,\ \frac{\sigma^2}{dt^2}\,(1 - \rho^2)\right), \quad i = 1, \dots, N_t - 1.
 \end{aligned}
 ```
 
-The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` has marginal standard deviation `stddev / dt` (0.35 with the nominal values and `dt = 0.2`), and the lag-`k` correlation is `rho^k`. The model needs at least two time points to infer `dt`.
+The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` has marginal standard deviation `sigma / dt` (0.35 with the nominal values and `dt = 0.2`), and the lag-`k` correlation is `rho^k`. The model needs at least two time points to infer `dt`.
 
 | Property              | Value                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Full parameter vector | `(rho, stddev)`, nominal `(0.7, 0.07)`; both are sampled                                                                  |
+| Full parameter vector | `(rho, sigma)`, nominal `(0.7, 0.07)`; both are sampled                                                                   |
 | State variables       | `v0, …, v{n_vars-1}`, all independent with the same parameters                                                            |
 | Model option          | `n_vars` (CLI `--n-vars`), default 1, at least 1; it appears in file names as `nvars{n}`                                  |
 | Stochastic            | yes; each row (sample `j`, replica `k`) draws its noise from its own generator `rng_for(seed, split, STATES_STAGE, j, k)` |
@@ -51,8 +51,8 @@ Replicas of one sample share the parameter row (rows are repeated contiguously i
 
 1. The first target is the prior mean `(0.7, 0.07)`.
 2. For each quantile `q`, a shell at the radius `sqrt(chi2.ppf(q, 2))` in units of the prior standard deviation, which encloses the probability mass `q` of the Gaussian. For the quantiles 0.25, 0.5, and 0.75 the radii are 0.76, 1.18, and 1.67.
-3. Each shell carries `n_shell` equispaced directions on the circle, scaled per parameter by the prior standard deviation `(0.05, 0.01)`, so the shells are ellipses in `(rho, stddev)`.
-4. Shell `k` is rotated by the angle `offset + k * pi/9` in the `(rho, stddev)` plane, so the points of neighboring shells do not line up.
+3. Each shell carries `n_shell` equispaced directions on the circle, scaled per parameter by the prior standard deviation `(0.05, 0.01)`, so the shells are ellipses in `(rho, sigma)`.
+4. Shell `k` is rotated by the angle `offset + k * pi/9` in the `(rho, sigma)` plane, so the points of neighboring shells do not line up.
 
 The settings per subset (`REPRESENTATIVE_PARAMS_SETTINGS`):
 
@@ -62,7 +62,7 @@ The settings per subset (`REPRESENTATIVE_PARAMS_SETTINGS`):
 | `validation` | 0.25, 0.5, 0.75 |         5 | pi/36 (5°)  |      16 |
 | `test`       | 0.25, 0.5, 0.75 |         5 | pi/18 (10°) |      16 |
 
-The different offsets give `validation` and `test` targets that differ from each other and from those of `train`. All targets lie well inside the acceptance region `abs(rho) < 1`, `stddev > 0`.
+The different offsets give `validation` and `test` targets that differ from each other and from those of `train`. All targets lie well inside the acceptance region `abs(rho) < 1`, `sigma > 0`.
 
 Distances are Euclidean after dividing each parameter by the prior's `stddev` (`subsets.nearest_param_index_set`). The selector picks distinct samples; with replicas, the record lists each selected sample and all of its `n_replicas` rows. The record also stores the targets, the selected parameters, and the distances. A subset without settings (an extra split such as `check`) gets no index sets. If two targets select the same sample, which is common in small runs, the selector prints a warning and that subset gets no `representative` set.
 

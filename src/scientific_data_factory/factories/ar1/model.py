@@ -17,7 +17,7 @@ class AR1:
     """
 
     nominal: Mapping[str, float] = field(
-        default_factory=lambda: {"rho": 0.7, "stddev": 0.07}
+        default_factory=lambda: {"rho": 0.7, "sigma": 0.07}
     )
     n_vars: int = 1
     cli_options: ClassVar[tuple[str, ...]] = ("n_vars",)
@@ -39,10 +39,10 @@ class AR1:
 
     @staticmethod
     def parameters_valid(param: np.ndarray) -> np.ndarray:
-        """Check ``abs(rho) < 1`` and ``stddev > 0``.
+        """Check ``abs(rho) < 1`` and ``sigma > 0``.
 
         Args:
-            param: Full parameter vectors ``(rho, stddev)``, shape ``(..., 2)``.
+            param: Full parameter vectors ``(rho, sigma)``, shape ``(..., 2)``.
 
         Returns:
             Boolean array of shape ``param.shape[:-1]``.
@@ -60,11 +60,11 @@ class AR1:
         where
 
             -1 < rho < +1
-            noise_0 ~ N(0, stddev^2/dt^2)
-            eps     ~ N(0, stddev^2/dt^2 * (1 - rho^2))
+            noise_0 ~ N(0, sigma^2/dt^2)
+            eps     ~ N(0, sigma^2/dt^2 * (1 - rho^2))
 
         Args:
-            param: Full parameter vector ``[rho, stddev]``.
+            param: Full parameter vector ``[rho, sigma]``.
             timesteps: Equidistant time points, shape ``(Nt,)``; ``dt`` is their
                 spacing.
             rng: Random number generator of the noise.
@@ -82,16 +82,16 @@ class AR1:
         dt = float(timesteps[1] - timesteps[0])
         Nt = len(timesteps)
         n_vars = self.n_vars
-        correlation_factor, noise_stddev = param
+        correlation_factor, noise_std = param
 
-        stddev_total = noise_stddev / dt
-        stddev_iid = noise_stddev / dt * np.sqrt(1.0 - correlation_factor**2)
-        noise_iid = rng.normal(0.0, stddev_iid, (n_vars, Nt))
+        std_total = noise_std / dt
+        std_iid = noise_std / dt * np.sqrt(1.0 - correlation_factor**2)
+        noise_iid = rng.normal(0.0, std_iid, (n_vars, Nt))
 
         y = np.empty((n_vars, Nt))
 
         # calculate time steps
-        y[:, 0] = rng.normal(0.0, stddev_total, n_vars)
+        y[:, 0] = rng.normal(0.0, std_total, n_vars)
         for i in range(1, Nt):
             y[:, i] = correlation_factor * y[:, i - 1] + noise_iid[:, i]
 
