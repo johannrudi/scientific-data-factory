@@ -110,6 +110,20 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
 | `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
 
+### `test_parallel.py`
+
+Code under test: `parallel.py` (`resolve_processes`, `auto_chunk_size`, `map_ordered`); the pool tests spawn two worker processes and use module-level functions of the test file.
+
+| Test | Checks that |
+|---|---|
+| `test_resolve_processes` | 0 gives the number of usable CPUs, a positive value is unchanged, and a negative raises. |
+| `test_auto_chunk_size` | The chunk size stays within its bounds and gives at least `CHUNKS_PER_PROCESS` chunks per process. |
+| `test_map_ordered_serial_runs_in_process` | One process runs the function in the current process, without pickling. |
+| `test_map_ordered_keeps_order_across_processes` | Results keep the task order although a later task finishes first. |
+| `test_map_ordered_bounds_tasks_in_flight` | At most the window plus one tasks are pulled before the first result. |
+| `test_map_ordered_propagates_worker_exception` | A worker `ValueError` re-raises in the parent with its message. |
+| `test_map_ordered_closes_early` | Leaving the loop after the first result does not hang or pull more tasks. |
+
 ### `test_posterior.py`
 
 Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `TimeGrid(Nt=200, dt=0.2)` and a short `lorenz63` spec.
@@ -227,6 +241,7 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 | `test_split_order_does_not_matter` | Rewriting timesteps from another split keeps stats valid. |
 | `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
 | `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
+| `test_activity_extra_is_merged_and_optional` | `activity_extra` follows `duration_s` and is absent when not given. |
 
 ### `test_spec.py`
 
@@ -395,6 +410,16 @@ Code under test: `seeding.py`, tested directly (`rng_for`, the stage constants) 
 | `test_replicas` | Params rows and replica 0 match `R=1`, and the replicas differ. |
 | `test_lorenz_params_positive` | `lorenz63` runs and saves only positive parameter rows. |
 | `test_posterior_stage_differs_from_other_stages` | The posterior stage gives a stream different from the other stages. |
+
+### `test_states_baseline.py`
+
+Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lorenz63`, and every stochastic registry factory (split `check`, 4 samples, seed 0, `block_rows=3`, 50 time points). The frozen values were generated before the stage was parallelized; `uv run python tests/test_states_baseline.py` prints them for pasting.
+
+| Test | Checks that |
+|---|---|
+| `test_deterministic_states_match_frozen` | The states of `fhn` and `lorenz63` equal the frozen values of rows 0 and 3. |
+| `test_deterministic_summary_matches_frozen` | The sidecar summary means of `fhn` and `lorenz63` equal the frozen means. |
+| `test_stochastic_states_match_frozen` | The states of every stochastic factory equal the frozen values of rows 0, 1, 5, and 7, which pins the generator key, and a factory without a frozen entry fails. |
 
 ### `test_finalize_end_to_end.py`
 

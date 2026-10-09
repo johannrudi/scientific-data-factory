@@ -54,6 +54,7 @@ def write_sidecar(
     started: str,
     duration_s: float,
     shared: bool = False,
+    activity_extra: Mapping[str, Any] | None = None,
 ) -> Path:
     """Write the sidecar of a finished array atomically.
 
@@ -73,6 +74,8 @@ def write_sidecar(
         duration_s: Duration of the stage in seconds.
         shared: The file is shared by all splits; ``activity`` then has no
             ``seed`` and no ``inputs``.
+        activity_extra: Further facts about the run that are not inputs to the
+            data; merged into ``activity`` after ``duration_s``.
 
     Returns:
         The path of the sidecar.
@@ -86,6 +89,7 @@ def write_sidecar(
         "started": started,
         "duration_s": duration_s,
     }
+    activity.update(activity_extra or {})
     if not shared:
         activity["seed"] = None if seed is None else dict(seed)
         activity["inputs"] = [dict(entry) for entry in inputs]
@@ -172,6 +176,7 @@ class Provenance:
         seed: Mapping[str, Any] | None,
         shared: bool = False,
         duration_s: float | None = None,
+        activity_extra: Mapping[str, Any] | None = None,
     ) -> Path:
         """Write the sidecar of a finished array with this run's provenance.
 
@@ -190,6 +195,8 @@ class Provenance:
             seed: Seed description of the generator; ``None`` if none is used.
             shared: The file is shared by all splits.
             duration_s: Duration to record; ``None`` means the time elapsed now.
+            activity_extra: Further facts about the run that are not inputs to
+                the data; merged into ``activity`` after ``duration_s``.
 
         Returns:
             The path of the sidecar.
@@ -208,6 +215,7 @@ class Provenance:
             started=self.started,
             duration_s=self.elapsed() if duration_s is None else duration_s,
             shared=shared,
+            activity_extra=activity_extra,
         )
 
 

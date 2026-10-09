@@ -162,6 +162,33 @@ def test_round_trip(tmp_path: Path) -> None:
         read_sidecar(path)
 
 
+def test_activity_extra_is_merged_and_optional(tmp_path: Path) -> None:
+    """Check that activity_extra follows duration_s and is absent when not given."""
+    path = tmp_path / "x.npy"
+    with writing(NpyStore(), path, (2, 1), np.float32) as w:
+        w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
+    kwargs: dict[str, Any] = dict(
+        stage="states",
+        columns=("a",),
+        summary=None,
+        inputs=[{"file": "f", "sha256": "s"}],
+        store_format="npy",
+        config={},
+        seed=None,
+        spec_sha256="abc",
+        software={},
+        started="2026-10-06T00:00:00Z",
+        duration_s=0.5,
+    )
+    write_sidecar(w.info, **kwargs)
+    plain = list(read_sidecar(path)["activity"])
+    assert plain[3:] == ["duration_s", "seed", "inputs"]
+    write_sidecar(w.info, **kwargs, activity_extra={"n_processes_used": 3})
+    activity = read_sidecar(path)["activity"]
+    assert list(activity) == [*plain[:4], "n_processes_used", *plain[4:]]
+    assert activity["n_processes_used"] == 3
+
+
 @pytest.mark.parametrize("text", ["{not json", "[1, 2]"], ids=["invalid", "list"])
 def test_corrupt_sidecar_raises(tmp_path: Path, text: str) -> None:
     """Check that a sidecar that is not a JSON object raises naming its path."""
