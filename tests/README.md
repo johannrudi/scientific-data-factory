@@ -58,6 +58,7 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 |---|---|
 | `test_nan_rhs_raises_simulation_error` | A NaN right-hand side under BDF raises `SimulationError`. |
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
+| `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
 
 ### `test_prior.py`
 
@@ -76,6 +77,8 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `LoadedP
 | `test_loaded_params_errors` | A missing split, a missing file, and a wrong shape raise. |
 | `test_loaded_params_error_names_resolved_path` | A relative path is reported as its resolved absolute path. |
 | `test_loaded_params_rejects_bad_stddev` | A `stddev` of wrong length or with a value `<= 0` raises. |
+| `test_log_density_is_negative_objective` | The Gaussian and truncated log density inside the box equal minus the objective. |
+| `test_truncated_log_density_is_minus_inf_outside_box` | The truncated log density is `-inf` outside the box and finite on the boundary. |
 
 ### `test_provenance.py`
 
@@ -202,6 +205,26 @@ Code under test: `summary.py` (`SummaryAccumulator`).
 
 ## Factories
 
+### `test_fhn_model.py`
+
+Code under test: `factories/fhn/model.py` (`FitzhughNagumo`).
+
+| Test | Checks that |
+|---|---|
+| `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
+| `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
+
+### `test_lorenz63_model.py`
+
+Code under test: `factories/lorenz63/model.py` (`Lorenz63`).
+
+| Test | Checks that |
+|---|---|
+| `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
+| `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
+
 ### `test_fhn_selectors.py`
 
 Code under test: `factories/fhn/selectors.py` (`select_indices`) and its use in `factories/fhn/factory.py`.
@@ -255,7 +278,7 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 
 ### `test_seeding.py`
 
-Code under test: `seeding.py`, run through the CLI with the real factories.
+Code under test: `seeding.py`, tested directly (`rng_for`, the stage constants) and through the CLI with the real factories.
 
 | Test | Checks that |
 |---|---|
@@ -263,6 +286,7 @@ Code under test: `seeding.py`, run through the CLI with the real factories.
 | `test_variant_differs` | Another split or another `--seed` gives different rows. |
 | `test_replicas` | Params rows and replica 0 match `R=1`, and the replicas differ. |
 | `test_lorenz_params_positive` | `lorenz63` runs and saves only positive parameter rows. |
+| `test_posterior_stage_differs_from_other_stages` | The posterior stage gives a stream different from the other stages. |
 
 ### `test_finalize_end_to_end.py`
 

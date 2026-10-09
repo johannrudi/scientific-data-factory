@@ -16,6 +16,8 @@ def solve_ode(
     y0: ArrayLike,
     timesteps_eval: np.ndarray,
     method: str = "BDF",
+    rtol: float = 1e-3,
+    atol: float = 1e-6,
 ) -> np.ndarray:
     """Integrate an ODE and evaluate it at the given time points.
 
@@ -28,6 +30,8 @@ def solve_ode(
         timesteps_eval: Increasing time points; the first and last bound the
             integration, ``t_eval`` of ``scipy.integrate.solve_ivp``.
         method: Method name of ``scipy.integrate.solve_ivp``.
+        rtol: Relative tolerance, ``rtol`` of ``scipy.integrate.solve_ivp``.
+        atol: Absolute tolerance, ``atol`` of ``scipy.integrate.solve_ivp``.
 
     Returns:
         The solution of shape ``(n_state_vars, len(timesteps_eval))``.
@@ -53,6 +57,8 @@ def solve_ode(
         y0=y0,
         method=method,
         t_eval=timesteps_eval,
+        rtol=rtol,
+        atol=atol,
     )
     if not sol.success:
         raise SimulationError(sol.message)

@@ -166,6 +166,17 @@ class _GaussianBase:
         stddev = np.asarray(self.stddev)
         return (parameter_inversion - mean[idx]) / (stddev[idx] ** 2)
 
+    def log_density(self, theta: np.ndarray) -> float:
+        """Return the log density up to a constant.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            Minus the objective at ``theta``.
+        """
+        return float(-self.objective(theta))
+
     def _draw(self, n: int, rng: np.random.Generator) -> np.ndarray:
         return rng.normal(self.mean, self.stddev, (n, len(self.names)))
 
@@ -239,6 +250,24 @@ class TruncatedGaussianPrior(_GaussianBase):
             lambda s: np.all((lo <= s) & (s <= hi), axis=1),
             n_samples,
         )
+
+    def log_density(self, theta: np.ndarray) -> float:
+        """Return the log density up to a constant, ``-inf`` outside the box.
+
+        The normalizing constant of the truncation does not depend on ``theta``
+        and is dropped.
+
+        Args:
+            theta: Parameter vector of shape ``(n_params,)``.
+
+        Returns:
+            ``-inf`` if an entry lies outside the closed box ``bounds``, else
+            minus the objective at ``theta``.
+        """
+        lo, hi = np.asarray(self.bounds).T
+        if not np.all((lo <= theta) & (theta <= hi)):
+            return -np.inf
+        return super().log_density(theta)
 
 
 @dataclass(frozen=True)

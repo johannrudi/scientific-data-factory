@@ -98,6 +98,32 @@ def test_objective_and_gradient_formulas(
         )
 
 
+def test_log_density_is_negative_objective() -> None:
+    """Check that the log density is minus the objective (inside the box)."""
+    p = np.array([0.1, 0.7, -0.3])
+    gaussian = GaussianPrior(NAMES, MEAN, STDDEV)
+    truncated = TruncatedGaussianPrior(NAMES, MEAN, STDDEV, WIDE)
+    for prior in (gaussian, truncated):
+        value = prior.log_density(p)
+        assert value == pytest.approx(-prior.objective(p))
+        assert isinstance(value, float)
+
+
+def test_truncated_log_density_is_minus_inf_outside_box() -> None:
+    """Check that the truncated log density is -inf outside the box, finite on it."""
+    bounds = ((0.0, 1.0), (-2.0, 0.0), (1.9, 2.1))
+    prior = TruncatedGaussianPrior(NAMES, MEAN, STDDEV, bounds)
+    inside = np.array([0.5, -1.0, 2.0])
+    assert np.isfinite(prior.log_density(inside))
+    for j in range(3):
+        for value in (bounds[j][0] - 1e-9, bounds[j][1] + 1e-9):
+            outside = inside.copy()
+            outside[j] = value
+            assert prior.log_density(outside) == -np.inf
+    corner = np.array([bounds[0][0], bounds[1][1], bounds[2][0]])
+    assert np.isfinite(prior.log_density(corner))
+
+
 def test_loaded_params_keeps_file_order(tmp_path: Path) -> None:
     """Check that LoadedParams returns the rows in file order as float64."""
     rows = np.array([[3.0, 1.0], [1.0, 2.0], [2.0, 0.0]], dtype=np.float32)

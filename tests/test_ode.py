@@ -19,3 +19,11 @@ def test_finite_rhs_solves() -> None:
     y = solve_ode(lambda t, y: -y, [1.0], TIMESTEPS)
     assert y.shape == (1, 20)
     np.testing.assert_allclose(y[0], np.exp(-TIMESTEPS), rtol=1e-2)
+
+
+def test_tolerances_are_passed() -> None:
+    """Check that a tighter rtol brings the solution closer to the exact one."""
+    exact = np.exp(-TIMESTEPS)
+    loose = solve_ode(lambda t, y: -y, [1.0], TIMESTEPS, rtol=1e-3, atol=1e-6)
+    tight = solve_ode(lambda t, y: -y, [1.0], TIMESTEPS, rtol=1e-10, atol=1e-12)
+    assert np.max(np.abs(tight[0] - exact)) < np.max(np.abs(loose[0] - exact))

@@ -7,6 +7,13 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
+from scientific_data_factory.seeding import (
+    FINALIZE_STAGE,
+    PARAMS_STAGE,
+    POSTERIOR_STAGE,
+    STATES_STAGE,
+    rng_for,
+)
 
 N_SAMPLES = 4
 NT = 50
@@ -95,3 +102,11 @@ def test_lorenz_params_positive(tmp_path: Path) -> None:
     )
     assert params.shape == (3, 3)
     assert np.all(params > 0)
+
+
+def test_posterior_stage_differs_from_other_stages() -> None:
+    """Check that the posterior stage gives a stream unlike the other stages."""
+    others = (PARAMS_STAGE, STATES_STAGE, FINALIZE_STAGE)
+    draw = rng_for(0, "test", POSTERIOR_STAGE).random(5)
+    for stage in others:
+        assert not np.array_equal(draw, rng_for(0, "test", stage).random(5))

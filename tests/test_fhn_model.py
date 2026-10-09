@@ -1,0 +1,68 @@
+"""Tests for the FitzHugh-Nagumo model."""
+
+from dataclasses import replace
+from typing import cast
+
+import numpy as np
+import pytest
+
+from scientific_data_factory.factories.fhn.factory import SPEC
+from scientific_data_factory.factories.fhn.model import FitzhughNagumo
+from scientific_data_factory.spec import TimeGrid
+
+MODEL = cast(FitzhughNagumo, SPEC.model)
+GRID = TimeGrid(Nt=50, dt=0.2)
+INDICES = (0, 10, 25, 40, 49)
+
+# frozen with SciPy 1.18.1; regenerate with ``uv run python tests/test_fhn_model.py``
+FROZEN: dict[int, list[float]] = {
+    0: [0.0, 0.0],
+    10: [-1.3789687684553908, 1.0392828803525793],
+    25: [1.8243253308667353, 0.5251363016090282],
+    40: [1.2002029383673418, -0.29072324814577755],
+    49: [0.8034334639242584, -0.3205735544129604],
+}
+
+
+def nominal_trajectory(model: FitzhughNagumo) -> np.ndarray:
+    """Simulate the model at the nominal parameters on the short grid.
+
+    Args:
+        model: Model to simulate.
+
+    Returns:
+        Trajectory of shape ``(2, GRID.Nt)``.
+    """
+    param = np.array(list(model.nominal.values()), dtype=np.float64)
+    return model.simulate(param, GRID.timesteps(), np.random.default_rng(0))
+
+
+def test_simulate_matches_frozen_trajectory() -> None:
+    """Check that the nominal trajectory equals the frozen values."""
+    y = nominal_trajectory(MODEL)
+    for i in INDICES:
+        np.testing.assert_allclose(y[:, i], FROZEN[i], rtol=1e-10)
+
+
+def test_tight_tolerances_change_little() -> None:
+    """Check that tight tolerances give a close but not identical trajectory."""
+    default = nominal_trajectory(MODEL)
+    tight = nominal_trajectory(replace(MODEL, rtol=1e-8, atol=1e-10))
+    assert not np.array_equal(default, tight)
+    assert np.max(np.abs(default - tight)) / np.max(np.abs(tight)) < 5e-2
+
+
+def test_nonpositive_tolerance_raises() -> None:
+    """Check that a non-positive rtol or atol raises."""
+    with pytest.raises(ValueError, match="positive"):
+        FitzhughNagumo(rtol=0.0)
+    with pytest.raises(ValueError, match="positive"):
+        FitzhughNagumo(atol=-1e-6)
+
+
+if __name__ == "__main__":
+    traj = nominal_trajectory(MODEL)
+    print("FROZEN: dict[int, list[float]] = {")
+    for idx in INDICES:
+        print(f"    {idx}: {[float(v) for v in traj[:, idx]]!r},")
+    print("}")

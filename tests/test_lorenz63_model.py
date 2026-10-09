@@ -1,0 +1,68 @@
+"""Tests for the Lorenz-63 model."""
+
+from dataclasses import replace
+from typing import cast
+
+import numpy as np
+import pytest
+
+from scientific_data_factory.factories.lorenz63.factory import SPEC
+from scientific_data_factory.factories.lorenz63.model import Lorenz63
+from scientific_data_factory.spec import TimeGrid
+
+MODEL = cast(Lorenz63, SPEC.model)
+GRID = TimeGrid(Nt=50, dt=0.025)
+INDICES = (0, 10, 25, 40, 49)
+
+# frozen with SciPy 1.18.1; regenerate with ``uv run python tests/test_lorenz63_model.py``
+FROZEN: dict[int, list[float]] = {
+    0: [0.0, 1.0, 1.0],
+    10: [5.244852195527257, 11.152895822051711, 2.8206826846763846],
+    25: [-3.083344761921759, -8.462878978560447, 28.621733911314077],
+    40: [-9.655370178478218, -9.649858678936539, 28.53639760286223],
+    49: [-7.549352476968082, -6.7453437466710415, 26.960749707858874],
+}
+
+
+def nominal_trajectory(model: Lorenz63) -> np.ndarray:
+    """Simulate the model at the nominal parameters on the short grid.
+
+    Args:
+        model: Model to simulate.
+
+    Returns:
+        Trajectory of shape ``(3, GRID.Nt)``.
+    """
+    param = np.array(list(model.nominal.values()), dtype=np.float64)
+    return model.simulate(param, GRID.timesteps(), np.random.default_rng(0))
+
+
+def test_simulate_matches_frozen_trajectory() -> None:
+    """Check that the nominal trajectory equals the frozen values."""
+    y = nominal_trajectory(MODEL)
+    for i in INDICES:
+        np.testing.assert_allclose(y[:, i], FROZEN[i], rtol=1e-10)
+
+
+def test_tight_tolerances_change_little() -> None:
+    """Check that tight tolerances give a close but not identical trajectory."""
+    default = nominal_trajectory(MODEL)
+    tight = nominal_trajectory(replace(MODEL, rtol=1e-8, atol=1e-10))
+    assert not np.array_equal(default, tight)
+    assert np.max(np.abs(default - tight)) / np.max(np.abs(tight)) < 5e-2
+
+
+def test_nonpositive_tolerance_raises() -> None:
+    """Check that a non-positive rtol or atol raises."""
+    with pytest.raises(ValueError, match="positive"):
+        Lorenz63(rtol=0.0)
+    with pytest.raises(ValueError, match="positive"):
+        Lorenz63(atol=-1e-6)
+
+
+if __name__ == "__main__":
+    traj = nominal_trajectory(MODEL)
+    print("FROZEN: dict[int, list[float]] = {")
+    for idx in INDICES:
+        print(f"    {idx}: {[float(v) for v in traj[:, idx]]!r},")
+    print("}")

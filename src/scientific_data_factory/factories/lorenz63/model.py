@@ -16,14 +16,29 @@ class Lorenz63:
     Attributes:
         nominal: Nominal values of the full parameter vector, in model order.
         initial_condition: Initial state ``(x, y, z)``.
+        rtol: Relative tolerance of the ODE solver.
+        atol: Absolute tolerance of the ODE solver.
     """
 
     nominal: Mapping[str, float] = field(
         default_factory=lambda: {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
     )
     initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
+    rtol: float = 1e-3
+    atol: float = 1e-6
     cli_options: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        """Validate the solver tolerances.
+
+        Raises:
+            ValueError: If ``rtol`` or ``atol`` is not positive.
+        """
+        if not (self.rtol > 0 and self.atol > 0):
+            raise ValueError(
+                f"rtol and atol must be positive, got {self.rtol} and {self.atol}"
+            )
 
     @property
     def state_names(self) -> tuple[str, ...]:
@@ -85,4 +100,6 @@ class Lorenz63:
             y0=np.array(self.initial_condition, dtype=np.float64),
             timesteps_eval=timesteps,
             method="BDF",
+            rtol=self.rtol,
+            atol=self.atol,
         )
