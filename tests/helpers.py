@@ -1,9 +1,107 @@
 """Shared helpers for the tests that are not fixtures."""
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from scientific_data_factory.prior import Prior
+from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 from scientific_data_factory.subsets import DatasetSlice
+
+
+@dataclass(frozen=True)
+class GaussianTarget:
+    """Analytic 2-D Gaussian posterior with a wide box prior, for the samplers.
+
+    Module-level and frozen, so it pickles into process pools.
+
+    Attributes:
+        mean: Mean per coordinate.
+        sd: Standard deviation per coordinate.
+        corr: Correlation of the two coordinates.
+        width: Half-width of the prior box in standard deviations.
+    """
+
+    mean: tuple[float, ...] = (1.0, -2.0)
+    sd: tuple[float, ...] = (0.5, 2.0)
+    corr: float = 0.8
+    width: float = 10.0
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Names of the two parameters, ``("a", "b")``."""
+        return ("a", "b")
+
+    @property
+    def cov(self) -> np.ndarray:
+        """Covariance matrix of the Gaussian, shape ``(2, 2)``."""
+        sd0, sd1 = self.sd
+        off = self.corr * sd0 * sd1
+        return np.array([[sd0**2, off], [off, sd1**2]])
+
+    def log_prior(self, theta: np.ndarray) -> float:
+        """Return the log density of the box prior up to a constant.
+
+        Args:
+            theta: Parameter vector of shape ``(2,)``.
+
+        Returns:
+            ``0.0`` inside the closed box ``mean ± width * sd``, ``-inf`` outside.
+        """
+        theta = np.asarray(theta, dtype=np.float64)
+        mean = np.asarray(self.mean)
+        half = self.width * np.asarray(self.sd)
+        inside = np.all((theta >= mean - half) & (theta <= mean + half))
+        return 0.0 if inside else -np.inf
+
+    def log_likelihood(self, theta: np.ndarray) -> float:
+        """Return the exact bivariate Gaussian log density, constant included.
+
+        Args:
+            theta: Parameter vector of shape ``(2,)``.
+
+        Returns:
+            The log density at ``theta``.
+        """
+        z = np.asarray(theta, dtype=np.float64) - np.asarray(self.mean)
+        cov = self.cov
+        _, logdet = np.linalg.slogdet(cov)
+        quad = float(z @ np.linalg.solve(cov, z))
+        return -0.5 * quad - np.log(2.0 * np.pi) - 0.5 * float(logdet)
+
+    def __call__(self, theta: np.ndarray) -> float:
+        """Return the log posterior, as ``LogPosterior.__call__``.
+
+        Args:
+            theta: Parameter vector of shape ``(2,)``.
+
+        Returns:
+            ``log_prior + log_likelihood``, ``-inf`` outside the box.
+        """
+        lp = self.log_prior(theta)
+        if not np.isfinite(lp):
+            return -np.inf
+        return lp + self.log_likelihood(theta)
+
+    def initial_points(self, n: int, seed: int) -> np.ndarray:
+        """Draw starting points uniformly from the box ``mean ± 3 * sd``.
+
+        Args:
+            n: Number of points.
+            seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
+
+        Returns:
+            Float64 points of shape ``(n, 2)``.
+
+        Raises:
+            ValueError: If ``n < 1``.
+        """
+        if n < 1:
+            raise ValueError(f"n must be at least 1, got {n}")
+        rng = rng_for(seed, "initial_points", POSTERIOR_STAGE)
+        mean = np.asarray(self.mean)
+        half = 3.0 * np.asarray(self.sd)
+        return rng.uniform(mean - half, mean + half, size=(n, 2)).astype(np.float64)
 
 
 def dataset_slice(

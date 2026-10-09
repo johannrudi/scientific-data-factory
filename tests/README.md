@@ -8,7 +8,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -21,6 +21,23 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 | `allow_dirty_tree` | Sets `DATA_FACTORY_ALLOW_DIRTY=1` for every test (autouse), as stdin is no terminal under pytest. |
 
 ## Core modules
+
+### `test_diagnostics.py`
+
+Code under test: `diagnostics.py` (`integrated_autocorr_time`, `effective_sample_size`, `split_rhat`, `frozen_chains`, `summarize`).
+
+| Test | Checks that |
+|---|---|
+| `test_autocorr_time_matches_emcee` | One AR(1) chain gives emcee's `tau` and is within 15 % of the exact 19. |
+| `test_ess_of_independent_draws` | Independent draws have an ESS near `n_steps * n_chains`. |
+| `test_split_rhat_near_one_for_agreeing_chains` | Chains from the same distribution give R-hat near 1. |
+| `test_split_rhat_large_for_shifted_chains` | Chains with shifted means give R-hat above 1.1. |
+| `test_frozen_chain_keeps_tau_finite` | One constant chain among moving ones keeps `tau`, ESS, and R-hat finite. |
+| `test_all_frozen_gives_nan` | Constant chains give NaN or inf and do not raise. |
+| `test_frozen_chains_counts_constant_chains` | `frozen_chains` counts the chains in which no coordinate changes. |
+| `test_summarize_discards_and_is_json` | The summary is strict JSON with the right `discard`, `n_kept`, and `n_frozen_chains`. |
+| `test_summarize_writes_null_with_note` | With 3 kept steps or all chains constant, the lists hold `None` and `note` names the reason. |
+| `test_too_few_steps_raise` | The numerical functions raise `ValueError` below 4 steps. |
 
 ### `test_io.py`
 
@@ -148,6 +165,30 @@ Code under test: `record.py` (`generate_record`), including how it checks a sele
 | `test_out_of_range_samples_raise` | A selector returning a sample outside the slice raises. |
 | `test_bare_array_is_wrapped` | A bare array becomes an index set without info, with absolute samples and rows. |
 | `test_replicas_give_sample_level_slices` | Selectors see one row per sample with `R=3`, and the record lists the rows of all replicas. |
+
+### `test_samplers.py`
+
+Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`, `seeded_global_numpy`, `acceptance_fraction`) and the adapters `samplers/emcee_sampler.py`, `samplers/reddemcee_sampler.py`, and `samplers/pints_sampler.py`, run on `GaussianTarget`.
+
+| Test | Checks that |
+|---|---|
+| `test_sampler_recovers_gaussian_target` | Each package recovers the Gaussian's mean within 0.1 sd and covariance within 10 % with an ESS of at least 1000 at seed 0 (ship gate). |
+| `test_same_seed_gives_identical_result` | Two runs of each package with the same seed give identical results. |
+| `test_other_seed_gives_other_result` | Another seed gives another chain for each package. |
+| `test_pool_equals_serial` | emcee and reddemcee with a pool of 2 processes give exactly the serial result. |
+| `test_pints_parallel_is_reproducible` | Two parallel PINTS runs give identical results. |
+| `test_global_numpy_state_is_restored` | reddemcee and PINTS runs leave `np.random`'s global state unchanged. |
+| `test_result_layout` | Each package gives the shapes `(n_steps, n_chains, d)`, `(n_steps, n_chains)`, `(n_chains,)`, finite float64 values, and JSON info. |
+| `test_progress_false_is_quiet` | With `progress=False`, `capfd` captures no output for each package (it also replaces `sys.stdout` and `sys.stderr`). |
+| `test_reddemcee_keeps_cold_chain` | reddemcee's stored log posterior equals the target at every step, as only at `beta = 1`. |
+| `test_package_seeds_are_distinct_and_reproducible` | `package_seeds` gives distinct, reproducible seeds whose first entry equals the single seed. |
+| `test_reddemcee_streams_differ` | The stream reddemcee's moves draw from (recorded in `_create_model`) is seeded with the first package seed, the global state with the second, and their first draws differ. |
+| `test_reddemcee_gets_likelihood_and_prior` | reddemcee's `log_like` slot gets `TARGET.log_likelihood` and its `log_prior` slot `TARGET.log_prior`. |
+| `test_seeded_global_numpy_restores_on_error` | `seeded_global_numpy` restores the global state when its body raises. |
+| `test_reddemcee_rejects_hot_chain` | A ladder whose index 0 does not end at `beta = 1` raises `RuntimeError`. |
+| `test_invalid_configs_raise` | Unknown moves or methods, `SliceRankShrinkingMCMC`, too few walkers for emcee, steps not a multiple of `steps_per_sweep`, and small counts raise. |
+| `test_missing_package_names_extra` | A missing package raises `ImportError` naming the `mcmc` extra. |
+| `test_acceptance_fraction_counts_moves` | The acceptance fraction counts the steps in which any coordinate changed. |
 
 ### `test_sidecar.py`
 
