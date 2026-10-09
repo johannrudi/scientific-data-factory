@@ -2,7 +2,7 @@
 
 ## Overview
 
-One installable package `scientific_data_factory` with the command `data-factory` generates synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each factory is one `FactorySpec` in `src/scientific_data_factory/factories/<model>/factory.py` (`fhn/` holds both `fhn` and `fhnsg`), registered in `factories/__init__.py`; the factories are `ar1`, `fhn`, `fhnsg`, and `lorenz63`. `src/scientific_data_factory/noise.py` and `posterior.py` provide the noise models and the log posterior for sampling posteriors of the factory models. `samplers/` (emcee, reddemcee, and PINTS adapters behind `run_sampler`) and `diagnostics.py` (split R-hat, autocorrelation time, effective sample size) sample the posterior and judge the chains. `mcmc.py` runs a posterior from a TOML config and writes the chain, log posterior, and observation (`data-factory <factory> mcmc`). See `docs/features/2026.002__mcmc_sampling__3-usage.md`. `SparseGridPoints/` is separate and unchanged. `FitzhughNagumo/generated_data_*/` are untracked archives; never delete them.
+One installable package `scientific_data_factory` with the command `data-factory` generates synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each factory is one `FactorySpec` in `src/scientific_data_factory/factories/<model>/factory.py` (`fhn/` holds both `fhn` and `fhnsg`), registered in `factories/__init__.py`; the factories are `ar1`, `fhn`, `fhnsg`, and `lorenz63`. `src/scientific_data_factory/parallel.py` provides the process pool of the `states` stage. `src/scientific_data_factory/noise.py` and `posterior.py` provide the noise models and the log posterior for sampling posteriors of the factory models. `samplers/` (emcee, reddemcee, and PINTS adapters behind `run_sampler`) and `diagnostics.py` (split R-hat, autocorrelation time, effective sample size) sample the posterior and judge the chains. `mcmc.py` runs a posterior from a TOML config and writes the chain, log posterior, and observation (`data-factory <factory> mcmc`). See `docs/features/2026.002__mcmc_sampling__3-usage.md`. `SparseGridPoints/` is separate and unchanged. `FitzhughNagumo/generated_data_*/` are untracked archives; never delete them.
 
 ## Environment
 
@@ -25,6 +25,7 @@ uv run data-factory lorenz63 all
 # small checks
 uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
 uv run data-factory lorenz63 all --split check --n-samples 10 --save-dir <tmp dir>
+uv run data-factory lorenz63 all --split check --n-samples 10 --n-processes 2 --save-dir <tmp dir>
 uv run data-factory ar1 all --split check --n-samples 10 --n-vars 2 --save-dir <tmp dir>
 uv run data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>
 
@@ -46,6 +47,7 @@ cd SparseGridPoints && uv run python get_SG_points.py
 - `all` and `mcmc` on a dirty git tree ask for confirmation; for a check, pass `--allow-dirty` or set `DATA_FACTORY_ALLOW_DIRTY=1` for that one command.
 - Always use `--save-dir` to a scratch or temp directory for checks, and delete it immediately or as the last step in a session.
 - Delete any scratch output you create under `./generated_data/`.
+- The `states` stage takes `--n-processes N` (default 1; 0 means all usable CPUs); the files are byte-identical for every N.
 
 ## Quality checks
 
@@ -71,6 +73,7 @@ After changing code, run:
 - Keep array shapes: parameters `(rows, n_params)`, states `(rows, n_state_vars, n_timesteps)`, statistics `(rows, n_stats)`, with `rows = n_samples * n_replicas`; chain `(n_steps, n_chains, n_params)`, log posterior `(n_steps, n_chains)`, and observation `(1, n_obs_vars, Nt_obs)`.
 - A new factory is one spec file, one model file (plus a statistics file if it has statistics), and one registry line; do not add per-factory argparse, file names, sample loops, seeding, or save code.
 - Models, statistics, and selectors must be frozen dataclasses or module-level functions (static methods are fine; no lambdas, nested functions, or functions defined in `factory.py`), so the spec stays serializable.
+- Run work in several processes only through `parallel.map_ordered`; the functions it runs are module-level functions with picklable arguments and results, and only the main process writes files.
 - Add a new `FactorySpec` field to the right stage in `provenance.STAGE_SPEC_FIELDS` (and every later stage), or to `RUN_DEFAULT_FIELDS` if the CLI can override it and the sidecar `config` records it; a test fails until it is assigned.
 - Import from submodules inside the package (e.g. `scientific_data_factory.spec`), never from the package root.
 

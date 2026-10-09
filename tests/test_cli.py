@@ -14,6 +14,7 @@ from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.naming import MCMC_DATATYPES
+from scientific_data_factory.parallel import resolve_processes
 from scientific_data_factory.sidecar import ProvenanceError
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 
@@ -160,6 +161,22 @@ def test_listings_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
         (["toy", "params", "--split", "check"], "give --n-samples"),
         (["toy", "params", "--split", "Bad_Split", "--n-samples", "2"], "split"),
         (["toy", "params", "--split", "test", "--Nt", "0"], "Nt"),
+        (
+            ["toy", "states", "--split", "test", "--n-processes", "-1"],
+            "--n-processes must be 0 or more",
+        ),
+        (
+            ["toy", "params", "--split", "test", "--n-processes", "2"],
+            "--n-processes applies to the states stage",
+        ),
+        (
+            ["toy", "stats", "--split", "test", "--n-processes", "2"],
+            "--n-processes applies to the states stage",
+        ),
+        (
+            ["toy", "finalize", "--n-processes", "2"],
+            "--n-processes applies to the states stage",
+        ),
     ],
 )
 def test_user_errors_exit_2(
@@ -170,6 +187,30 @@ def test_user_errors_exit_2(
         cli.main(argv)
     assert exc.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def test_n_processes_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Check that --n-processes 2 writes the same states bytes as the default run, and a dry run prints n_processes: 2."""
+    serial = tmp_path / "serial"
+    parallel = tmp_path / "parallel"
+    name = "toy/toy_test_N4_states_nvars1_Nt20_dt0.5.npy"
+    base = ["toy", "all", "--split", "test"]
+    assert cli.main([*base, "--save-dir", str(serial)]) == 0
+    argv = [*base, "--n-processes", "2", "--save-dir", str(parallel)]
+    assert cli.main(argv) == 0
+    assert (serial / name).read_bytes() == (parallel / name).read_bytes()
+    capsys.readouterr()
+    assert cli.main([*argv, "--dry-run"]) == 0
+    assert "n_processes: 2" in capsys.readouterr().out
+
+
+def test_n_processes_zero_resolves_to_cpu_count(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that a dry run with --n-processes 0 prints a count of at least 1."""
+    argv = ["toy", "states", "--split", "test", "--n-processes", "0", "--dry-run"]
+    assert cli.main(argv) == 0
+    assert f"n_processes: {resolve_processes(0)}" in capsys.readouterr().out
 
 
 def test_unknown_factory(capsys: pytest.CaptureFixture[str]) -> None:

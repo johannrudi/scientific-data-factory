@@ -20,6 +20,7 @@ from typing import Any
 
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
+from scientific_data_factory.parallel import resolve_processes
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import confirm_clean_tree, stage_spec_hashes
 from scientific_data_factory.record import generate_record
@@ -155,6 +156,13 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         type=Path,
         default=Path("generated_data"),
         help="directory that receives the generated files",
+    )
+    parser.add_argument(
+        "--n-processes",
+        type=int,
+        default=None,
+        help="processes of the states stage; default 1; 0 means all usable CPUs; "
+        "the files are identical for every value",
     )
     if isinstance(spec.prior, LoadedParams):
         files = ", ".join(f"{k}={v}" for k, v in spec.prior.param_files.items())
@@ -373,6 +381,12 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     if load_params is not None and args.split is None:
         parser.error("--load-params needs --split")
 
+    # check the n_processes argument
+    if args.n_processes is not None and args.stage not in ("states", "all"):
+        parser.error("--n-processes applies to the states stage")
+    if args.n_processes is not None and args.n_processes < 0:
+        parser.error("--n-processes must be 0 or more")
+
     # create the target splits and num samples per split
     splits: list[str] = [args.split] if args.split is not None else list(spec.splits)
     sizes: dict[str, int] = {}
@@ -391,6 +405,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     registry_hashes = stage_spec_hashes(spec)
 
     # create the target runs
+    n_processes = 1 if args.n_processes is None else resolve_processes(args.n_processes)
     try:
         effective_spec = _apply_cli_overrides(spec, args)
         time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
@@ -404,6 +419,7 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
                 save_dir=args.save_dir,
                 dry_run=args.dry_run,
                 spec_hashes=registry_hashes,
+                n_processes=n_processes,
             )
             for split, n_samples in sizes.items()
         ]

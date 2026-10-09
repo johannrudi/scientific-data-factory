@@ -34,6 +34,8 @@ uv run data-factory fhn all               # full pipeline (2000 test + 20000 tra
 uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
 # small run of one split (no finalize)
 uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
+# the states stage in 2 processes; the files are the same as with 1 process
+uv run data-factory fhn all --split check --n-samples 10 --n-processes 2 --save-dir <tmp dir>
 uv run data-factory fhn --help            # show all options and defaults
 # sample the posterior of a factory with emcee, reddemcee, or PINTS
 uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir <tmp dir>
@@ -60,6 +62,7 @@ data-factory <factory> mcmc --config <file> [options]   # posterior sampling (fh
 | `--Nt`, `--dt`               | factory time grid                 | number of time points and time step                                                                                                                  |
 | `--seed`                     | factory seed (0)                  | base seed                                                                                                                                            |
 | `--save-dir`                 | `generated_data`                  | base directory; files go to `<save-dir>/<factory>/`                                                                                                  |
+| `--n-processes`              | 1                                 | processes of the `states` stage, for `states` and `all` only; 0 means all usable CPUs; the files are identical for every value                       |
 | `--load-params`              | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split                                                               |
 | `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check; for `mcmc`, validates the config with one solve (the observation), samples nothing, and writes nothing |
 | `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all` and `mcmc`; the warning still prints                                                                        |
@@ -94,7 +97,7 @@ Shapes, with `rows = n_samples * n_replicas`:
 - `stats`: `(rows, n_stats)`
 - `timesteps`: `(Nt,)`, float64
 
-Arrays are float32 except `timesteps`. The same factory, split, seed, and config give the same files.
+Arrays are float32 except `timesteps`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
 
 Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one record per factory and run configuration (replicas, model options, time grid) with the subsets, scales, and index sets; to use the data you only need the record (snippet below).
 

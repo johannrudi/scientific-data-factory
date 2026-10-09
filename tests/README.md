@@ -384,7 +384,9 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_load_params` | `toyloaded` runs with `--load-params` and needs `--split` for it. |
 | `test_replicas_in_names_and_rejected_for_deterministic` | `toy` gets `_R2` names, and the error names the deterministic model. |
 | `test_listings_exit_zero` | The bare command lists factories and a factory lists stages. |
-| `test_user_errors_exit_2` | User errors exit with status 2 and a message. |
+| `test_user_errors_exit_2` | User errors exit with status 2 and a message, including a negative `--n-processes` and `--n-processes` with `params`, `stats`, or `finalize`. |
+| `test_n_processes_flag` | `--n-processes 2` writes the same states bytes as the default run, and a dry run prints `n_processes: 2`. |
+| `test_n_processes_zero_resolves_to_cpu_count` | A dry run with `--n-processes 0` prints a count of at least 1. |
 | `test_unknown_factory` | An unknown factory returns status 2 and names the known ones. |
 | `test_dirty_all` | `all` on a dirty tree runs only with the flag or the variable set to 1. |
 | `test_dirty_single_stages_only_warn` | Single stages on a dirty tree run and warn without asking. |
