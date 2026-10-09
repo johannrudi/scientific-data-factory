@@ -2,7 +2,7 @@
 
 import pytest
 
-from scientific_data_factory.naming import file_name
+from scientific_data_factory.naming import MCMC_DATATYPES, file_name, mcmc_file_name
 from scientific_data_factory.spec import TimeGrid
 
 GRID = TimeGrid(Nt=2000, dt=0.2)
@@ -148,3 +148,28 @@ def test_record_name() -> None:
         ext="json",
     )
     assert name == "ar1_record_R10_nvars2_Nt2000_dt0.2.json"
+
+
+def test_mcmc_file_name() -> None:
+    """Check the MCMC file name for every datatype and an extension."""
+    for datatype in MCMC_DATATYPES:
+        expected = f"fhn_mcmc_run1_{datatype}.npy"
+        assert mcmc_file_name("fhn", "run1", datatype) == expected
+    assert mcmc_file_name("fhn", "run1", "chain", ext="json") == (
+        "fhn_mcmc_run1_chain.json"
+    )
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(name="Fhn", run_name="run1", datatype="chain"),
+        dict(name="fhn", run_name="run_1", datatype="chain"),
+        dict(name="fhn", run_name="run1", datatype="chain", ext="np_y"),
+        dict(name="fhn", run_name="run1", datatype="params"),
+    ],
+)
+def test_mcmc_file_name_rejects_bad_tokens(kwargs: dict[str, str]) -> None:
+    """Check that a bad name, run name, datatype, or extension raises a ValueError."""
+    with pytest.raises(ValueError):
+        mcmc_file_name(**kwargs)

@@ -18,6 +18,13 @@ dependencies = [
 [project.scripts]
 data-factory = "scientific_data_factory.cli:main"
 
+[project.optional-dependencies]
+mcmc = [
+    "emcee>=3.1,<4",
+    "pints>=0.6,<0.7",
+    "reddemcee>=1,<2",
+]
+
 [build-system]
 requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
@@ -28,10 +35,13 @@ build-backend = "uv_build"
 dev = [
     "basedpyright>=1,<2",
     "black[jupyter]>=25,<26",
+    "emcee>=3.1,<4",
     "ipykernel>=6,<8",
     "isort>=5,<8",
     "matplotlib>=3,<4",
+    "pints>=0.6,<0.7",
     "pytest>=9,<10",
+    "reddemcee>=1,<2",
 ]
 
 # --------------------------------------

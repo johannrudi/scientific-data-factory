@@ -4,17 +4,20 @@ import json
 import os
 import shlex
 import sys
+import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any, Self
 
 from scientific_data_factory.io import ArrayInfo, sha256_file
-from scientific_data_factory.provenance import git_state_differs
-
-# NOTE: Import for the annotation only. Stages imports this module, so this avoid
-#       circular imports. Use double-quotes in the type annotations.
-if TYPE_CHECKING:
-    from scientific_data_factory.stages import RunConfig
+from scientific_data_factory.provenance import (
+    git_state_differs,
+    software_info,
+    stage_spec_hashes,
+)
+from scientific_data_factory.spec import FactorySpec
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"
 SCHEMA_VERSION = 1
@@ -43,7 +46,7 @@ def write_sidecar(
     columns: Sequence[str],
     summary: Mapping[str, Any] | None,
     inputs: Sequence[Mapping[str, str]],
-    runconfig: "RunConfig",
+    store_format: str,
     config: Mapping[str, Any],
     seed: Mapping[str, Any] | None,
     spec_sha256: str,
@@ -60,7 +63,7 @@ def write_sidecar(
         columns: Column names of the array.
         summary: Dataset summary, ``None`` if there is none.
         inputs: File name and sha256 of every input.
-        runconfig: Run config; gives the store format.
+        store_format: Format of the store that wrote the array.
         config: Config the array depends on.
         seed: Seed description of the generator; ``None`` if none is used.
         spec_sha256: Hash of the spec fields this artifact's stage depends on
@@ -91,7 +94,7 @@ def write_sidecar(
         "schema_version": SCHEMA_VERSION,
         "file": info.path.name,
         "sha256": info.sha256,
-        "format": runconfig.store.format,
+        "format": store_format,
         "shape": list(info.shape),
         "dtype": info.dtype,
         "columns": list(columns),
@@ -104,6 +107,108 @@ def write_sidecar(
     path = sidecar_path(info.path)
     write_json(path, obj)
     return path
+
+
+@dataclass(frozen=True)
+class Provenance:
+    """Provenance of one run, shared by its input checks and sidecars.
+
+    Attributes:
+        started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
+        t0: ``time.perf_counter()`` at the start.
+        spec_hashes: Per-stage hashes of the spec as defined in code.
+        software: Git state and software versions of the current run.
+    """
+
+    started: str
+    t0: float
+    spec_hashes: Mapping[str, str]
+    software: dict[str, Any]
+
+    @classmethod
+    def start(
+        cls, spec: FactorySpec, spec_hashes: Mapping[str, str] | None = None
+    ) -> Self:
+        """Record the start of a run.
+
+        Args:
+            spec: Factory spec.
+            spec_hashes: Per-stage spec hashes to use; ``None`` means hashing
+                ``spec`` with ``stage_spec_hashes``.
+
+        Returns:
+            The provenance of the run.
+        """
+        return cls(
+            started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            t0=time.perf_counter(),
+            spec_hashes=(
+                dict(spec_hashes)
+                if spec_hashes is not None
+                else stage_spec_hashes(spec)
+            ),
+            software=software_info(),
+        )
+
+    def elapsed(self) -> float:
+        """Return the seconds since the start, rounded to milliseconds.
+
+        Returns:
+            The duration.
+        """
+        return round(time.perf_counter() - self.t0, 3)
+
+    def sidecar(
+        self,
+        info: ArrayInfo,
+        *,
+        store_format: str,
+        stage: str,
+        hash_stage: str | None = None,
+        columns: Sequence[str],
+        summary: Mapping[str, Any] | None,
+        inputs: Sequence[Mapping[str, str]],
+        config: Mapping[str, Any],
+        seed: Mapping[str, Any] | None,
+        shared: bool = False,
+        duration_s: float | None = None,
+    ) -> Path:
+        """Write the sidecar of a finished array with this run's provenance.
+
+        The sidecar's ``spec_sha256`` is the spec hash of ``hash_stage``, or of
+        ``stage`` if ``hash_stage`` is ``None``.
+
+        Args:
+            info: Description of the finished array, with its sha256.
+            store_format: Format of the store that wrote the array.
+            stage: Stage that wrote the array.
+            hash_stage: Key of ``spec_hashes`` to record; ``None`` means ``stage``.
+            columns: Column names of the array.
+            summary: Dataset summary, ``None`` if there is none.
+            inputs: File name and sha256 of every input.
+            config: Config the array depends on.
+            seed: Seed description of the generator; ``None`` if none is used.
+            shared: The file is shared by all splits.
+            duration_s: Duration to record; ``None`` means the time elapsed now.
+
+        Returns:
+            The path of the sidecar.
+        """
+        return write_sidecar(
+            info,
+            stage=stage,
+            columns=columns,
+            summary=summary,
+            inputs=inputs,
+            store_format=store_format,
+            config=config,
+            seed=seed,
+            spec_sha256=self.spec_hashes[hash_stage or stage],
+            software=self.software,
+            started=self.started,
+            duration_s=self.elapsed() if duration_s is None else duration_s,
+            shared=shared,
+        )
 
 
 def write_json(path: Path, obj: Mapping[str, Any]) -> None:

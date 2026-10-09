@@ -42,13 +42,15 @@ Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), wi
 
 ### `test_naming.py`
 
-Code under test: `naming.py` (`file_name`, the record name).
+Code under test: `naming.py` (`file_name`, the record name, `mcmc_file_name`).
 
 | Test | Checks that |
 |---|---|
 | `test_file_name` | `file_name` builds the documented names. |
 | `test_file_name_rejects` | `file_name` rejects invalid tokens, counts, and `dt` collisions. |
 | `test_record_name` | The record name has the replicas, a model tag, and the time grid. |
+| `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype and an extension. |
+| `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, datatype, or extension. |
 
 ### `test_noise.py`
 
@@ -149,7 +151,7 @@ Code under test: `record.py` (`generate_record`), including how it checks a sele
 
 ### `test_sidecar.py`
 
-Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`), and the provenance checks in `stages.py`.
+Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, `Provenance`), and the provenance checks in `stages.py`.
 
 | Test | Checks that |
 |---|---|
@@ -163,6 +165,8 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`),
 | `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the params sidecar, and later stages run without it. |
 | `test_timesteps_sidecar_has_only_time_grid` | The timesteps sidecar holds only the time grid. |
 | `test_split_order_does_not_matter` | Rewriting timesteps from another split keeps stats valid. |
+| `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
+| `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
 
 ### `test_spec.py`
 

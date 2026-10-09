@@ -6,13 +6,11 @@ early on a dry run.
 """
 
 import shlex
-import time
 import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 from numpy.typing import DTypeLike
@@ -29,15 +27,14 @@ from scientific_data_factory.io import (
 from scientific_data_factory.naming import check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams, rejection_sample
-from scientific_data_factory.provenance import software_info, stage_spec_hashes
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.sidecar import (
+    Provenance,
     ProvenanceError,
     check_input,
     read_sidecar,
     sidecar_path,
     warn_git_state,
-    write_sidecar,
 )
 from scientific_data_factory.spec import (
     FactorySpec,
@@ -345,110 +342,13 @@ def _open_input(
         ) from exc
 
 
-@dataclass(frozen=True)
-class _Provenance:
-    """Provenance of one stage run, shared by its input checks and sidecars.
-
-    Attributes:
-        started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
-        t0: ``time.perf_counter()`` at the start.
-        spec_hashes: Per-stage hashes of the spec as defined in code.
-        software: Git state and software versions of the current run.
-    """
-
-    started: str
-    t0: float
-    spec_hashes: Mapping[str, str]
-    software: dict[str, Any]
-
-    @classmethod
-    def start(cls, spec: FactorySpec, runconfig: RunConfig) -> Self:
-        """Record the start of a stage run.
-
-        Args:
-            spec: Factory spec.
-            runconfig: Run config; its ``spec_hashes``, if set, are used instead of
-                hashing ``spec``.
-
-        Returns:
-            The provenance of the run.
-        """
-        return cls(
-            started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-            t0=time.perf_counter(),
-            spec_hashes=(
-                dict(runconfig.spec_hashes)
-                if runconfig.spec_hashes is not None
-                else stage_spec_hashes(spec)
-            ),
-            software=software_info(),
-        )
-
-    def elapsed(self) -> float:
-        """Return the seconds since the start, rounded to milliseconds.
-
-        Returns:
-            The duration.
-        """
-        return round(time.perf_counter() - self.t0, 3)
-
-    def sidecar(
-        self,
-        info: ArrayInfo,
-        runconfig: RunConfig,
-        *,
-        stage: str,
-        columns: Sequence[str],
-        summary: Mapping[str, Any] | None,
-        inputs: Sequence[Mapping[str, str]],
-        config: Mapping[str, Any],
-        seed: Mapping[str, Any] | None,
-        shared: bool = False,
-        duration_s: float | None = None,
-    ) -> Path:
-        """Write the sidecar of a finished array with this run's provenance.
-
-        The sidecar's ``spec_sha256`` is the spec hash of ``stage``.
-
-        Args:
-            info: Description of the finished array, with its sha256.
-            runconfig: Run config.
-            stage: Stage that wrote the array.
-            columns: Column names of the array.
-            summary: Dataset summary, ``None`` if there is none.
-            inputs: File name and sha256 of every input.
-            config: Config the array depends on.
-            seed: Seed description of the generator; ``None`` if none is used.
-            shared: The file is shared by all splits.
-            duration_s: Duration to record; ``None`` means the time elapsed now.
-
-        Returns:
-            The path of the sidecar.
-        """
-        return write_sidecar(
-            info,
-            stage=stage,
-            columns=columns,
-            summary=summary,
-            inputs=inputs,
-            runconfig=runconfig,
-            config=config,
-            seed=seed,
-            spec_sha256=self.spec_hashes[stage],
-            software=self.software,
-            started=self.started,
-            duration_s=self.elapsed() if duration_s is None else duration_s,
-            shared=shared,
-        )
-
-
 def _checked_input(
     spec: FactorySpec,
     runconfig: RunConfig,
     path: Path,
     stage: str,
     expected: Mapping[str, Any],
-    prov: _Provenance,
+    prov: Provenance,
 ) -> dict[str, Any]:
     """Read an input's sidecar, check it, and warn on another git state.
 
@@ -606,7 +506,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
     _print_config(spec, runconfig, "params", inputs, [out_path])
     if runconfig.dry_run:
         return out_path
-    prov = _Provenance.start(spec, runconfig)
+    prov = Provenance.start(spec, runconfig.spec_hashes)
 
     rng = rng_for(runconfig.seed, runconfig.split, PARAMS_STAGE)
     prior = spec.prior
@@ -654,7 +554,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         writer.write(slice(0, out.shape[0]), out)
     prov.sidecar(
         writer.info,
-        runconfig,
+        store_format=runconfig.store.format,
         stage="params",
         columns=prior.names,
         summary=acc.result(prior.names),
@@ -696,7 +596,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     _print_config(spec, runconfig, "states", [in_path], [out_path, ts_path])
     if runconfig.dry_run:
         return out_path
-    prov = _Provenance.start(spec, runconfig)
+    prov = Provenance.start(spec, runconfig.spec_hashes)
     sidecar_config = _sidecar_simulation_config(spec, runconfig)
 
     params = _open_input(spec, runconfig, in_path, "params", n_rows=runconfig.n_rows)
@@ -770,7 +670,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     duration_s = prov.elapsed()
     prov.sidecar(
         writer.info,
-        runconfig,
+        store_format=runconfig.store.format,
         stage="states",
         columns=spec.model.state_names,
         summary=acc.result(spec.model.state_names),
@@ -789,7 +689,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     # the timesteps file is shared by all splits; its sidecar has no split data
     prov.sidecar(
         ts_writer.info,
-        runconfig,
+        store_format=runconfig.store.format,
         stage="states",
         columns=["t"],
         summary=None,
@@ -836,7 +736,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
     _print_config(spec, runconfig, "stats", [states_in, ts_in], [out_path])
     if runconfig.dry_run:
         return out_path
-    prov = _Provenance.start(spec, runconfig)
+    prov = Provenance.start(spec, runconfig.spec_hashes)
     sidecar_config = _sidecar_simulation_config(spec, runconfig)
 
     states = _open_input(
@@ -903,7 +803,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
             writer.write(slice(start, stop), block[: stop - start])
     prov.sidecar(
         writer.info,
-        runconfig,
+        store_format=runconfig.store.format,
         stage="stats",
         columns=statistics.names,
         summary=acc.result(statistics.names),

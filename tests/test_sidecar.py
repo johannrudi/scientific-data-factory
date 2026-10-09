@@ -12,7 +12,9 @@ import pytest
 from scientific_data_factory import cli
 from scientific_data_factory.io import NpyStore, sha256_file, writing
 from scientific_data_factory.prior import LoadedParams
+from scientific_data_factory.provenance import stage_spec_hashes
 from scientific_data_factory.sidecar import (
+    Provenance,
     ProvenanceError,
     read_sidecar,
     sidecar_path,
@@ -109,14 +111,6 @@ def line_spec(path: Path, n: int) -> FactorySpec:
 def test_round_trip(tmp_path: Path) -> None:
     """Check that a written sidecar reads back with its fields in order."""
     path = tmp_path / "x_dt0.2.npy"
-    runconfig = RunConfig(
-        split="test",
-        n_samples=2,
-        n_replicas=1,
-        time_grid=TimeGrid(Nt=3, dt=0.2),
-        seed=0,
-        save_dir=tmp_path,
-    )
     with writing(NpyStore(), path, (2, 1), np.float32) as w:
         w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
     seed = {"base": 0, "split_key": 1, "stage": 1, "rule": "r"}
@@ -147,7 +141,7 @@ def test_round_trip(tmp_path: Path) -> None:
         columns=("a",),
         summary={"columns": ["a"], "mean": [1.0]},
         inputs=[{"file": "f", "sha256": "s"}],
-        runconfig=runconfig,
+        store_format="npy",
         config={"split": "test", "seed": 0},
         seed=seed,
         spec_sha256="abc",
@@ -315,3 +309,34 @@ def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> N
     generate_states(toy_spec, test)
     assert generate_stats(toy_spec, train) == stats_path(toy_spec, train)
     assert sha256_file(ts) == before
+
+
+def test_provenance_start_uses_given_hashes(toy_spec: FactorySpec) -> None:
+    """Check that given spec hashes are kept and None hashes the spec."""
+    given = {"params": "p", "states": "s"}
+    assert Provenance.start(toy_spec, given).spec_hashes == given
+    assert Provenance.start(toy_spec).spec_hashes == stage_spec_hashes(toy_spec)
+
+
+def test_provenance_sidecar_uses_hash_stage(
+    toy_spec: FactorySpec, tmp_path: Path
+) -> None:
+    """Check that hash_stage picks the recorded spec hash and stage the name."""
+    path = tmp_path / "x.npy"
+    with writing(NpyStore(), path, (2, 1), np.float32) as w:
+        w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
+    prov = Provenance.start(toy_spec, {"params": "hp", "states": "hs"})
+    common: dict[str, Any] = dict(
+        store_format="npy",
+        columns=("a",),
+        summary=None,
+        inputs=[],
+        config={},
+        seed=None,
+    )
+    prov.sidecar(w.info, stage="mcmc", hash_stage="states", **common)
+    data = read_sidecar(path)
+    assert data["spec_sha256"] == "hs"
+    assert data["activity"]["stage"] == "mcmc"
+    prov.sidecar(w.info, stage="params", **common)
+    assert read_sidecar(path)["spec_sha256"] == "hp"

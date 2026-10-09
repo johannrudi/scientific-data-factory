@@ -17,7 +17,12 @@ from scientific_data_factory.io import factory_dir
 from scientific_data_factory.naming import file_name
 from scientific_data_factory.provenance import spec_to_dict
 from scientific_data_factory.seeding import FINALIZE_STAGE, rng_for
-from scientific_data_factory.sidecar import ProvenanceError, sidecar_path, write_json
+from scientific_data_factory.sidecar import (
+    Provenance,
+    ProvenanceError,
+    sidecar_path,
+    write_json,
+)
 from scientific_data_factory.spec import FactorySpec, model_options, model_tag
 from scientific_data_factory.stages import (
     RunConfig,
@@ -26,7 +31,6 @@ from scientific_data_factory.stages import (
     _expected,
     _input_entry,
     _print_block,
-    _Provenance,
     _sidecar_simulation_config,
     _sidecar_split_config,
     _time_grid_dict,
@@ -260,7 +264,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         return out_path
     if out_path.exists():
         print(f"overwriting {out_path}")
-    prov = _Provenance.start(spec, first)
+    prov = Provenance.start(spec, first.spec_hashes)
 
     # check every array against its sidecar and the current run
     artifacts: dict[str, dict[str, Any]] = {}

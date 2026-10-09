@@ -1,6 +1,7 @@
 """File naming for the generated arrays.
 
 The names follow ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...][_Nt{Nt}_dt{dt:g}].{ext}``.
+The names of MCMC runs follow ``{name}_mcmc_{run_name}_{datatype}.{ext}``.
 Every token is validated, so ``_`` stays a safe separator.
 """
 
@@ -11,6 +12,7 @@ if TYPE_CHECKING:
     from scientific_data_factory.spec import TimeGrid
 
 DATATYPES = ("params", "states", "timesteps", "stats", "record")
+MCMC_DATATYPES = ("timesteps", "observation", "logpost", "chain")
 
 _IDENTIFIER = re.compile(r"^[a-z0-9]+$")
 _TAG_TOKEN = re.compile(r"^[a-z][a-z0-9.]*$")
@@ -98,3 +100,29 @@ def file_name(
     if time_grid is not None:
         tokens += [f"Nt{time_grid.Nt}", f"dt{time_grid.dt:g}"]
     return "_".join(tokens) + f".{ext}"
+
+
+def mcmc_file_name(name: str, run_name: str, datatype: str, ext: str = "npy") -> str:
+    """Return ``{name}_mcmc_{run_name}_{datatype}.{ext}``.
+
+    Args:
+        name: Factory name.
+        run_name: Name of the MCMC run.
+        datatype: One of ``MCMC_DATATYPES``.
+        ext: File extension without the dot.
+
+    Returns:
+        The file name.
+
+    Raises:
+        ValueError: If ``name``, ``run_name``, or ``ext`` is not a valid name
+            token, or ``datatype`` is not one of ``MCMC_DATATYPES``.
+    """
+    check_identifier(name, "name")
+    check_identifier(run_name, "run name")
+    if datatype not in MCMC_DATATYPES:
+        raise ValueError(
+            f"invalid datatype {datatype!r}: must be one of {MCMC_DATATYPES}"
+        )
+    check_identifier(ext, "extension")
+    return f"{name}_mcmc_{run_name}_{datatype}.{ext}"
