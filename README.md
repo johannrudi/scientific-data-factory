@@ -35,7 +35,11 @@ uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
 # small run of one split (no finalize)
 uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
 uv run data-factory fhn --help            # show all options and defaults
+# sample the posterior of a factory with emcee, reddemcee, or PINTS
+uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir <tmp dir>
 ```
+
+The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/features/2026.002__mcmc_sampling__3-usage.md`.
 
 For sparse grid points, see `SparseGridPoints/README.md`.
 
@@ -43,8 +47,9 @@ For sparse grid points, see `SparseGridPoints/README.md`.
 
 ```
 data-factory                                  # lists factories
-data-factory <factory>                        # lists stages
+data-factory <factory>                        # lists stages and mcmc
 data-factory <factory> <stage> [options]      # stage: params | states | stats | finalize | all
+data-factory <factory> mcmc --config <file> [options]   # posterior sampling (fhn, lorenz63)
 ```
 
 | Option                       | Default                           | Notes                                                                                                                                                |
@@ -56,14 +61,14 @@ data-factory <factory> <stage> [options]      # stage: params | states | stats |
 | `--seed`                     | factory seed (0)                  | base seed                                                                                                                                            |
 | `--save-dir`                 | `generated_data`                  | base directory; files go to `<save-dir>/<factory>/`                                                                                                  |
 | `--load-params`              | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split                                                               |
-| `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check                                                                            |
-| `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all`; the warning still prints                                                                        |
+| `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check; for `mcmc`, validates the config with one solve (the observation), samples nothing, and writes nothing |
+| `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all` and `mcmc`; the warning still prints                                                                        |
 | `DATA_FACTORY_ALLOW_DIRTY=1` | unset                             | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
 | model options                | factory value                     | one flag per model option, e.g. `--n-vars` for `ar1`                                                                                                 |
 
 Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split of the factory, so `all --split check` does not run `finalize`. `finalize` reads every split and takes no `--split`.
 
-On a dirty git tree, single stages print a warning, and `all` prints the warning and asks whether to continue; without a terminal, it aborts. The dirty state is also recorded in the sidecars and the record.
+On a dirty git tree, single stages print a warning, and `all` and `mcmc` print the warning and ask whether to continue; without a terminal, they abort. The dirty state is also recorded in the sidecars and the record.
 
 ## Outputs
 
