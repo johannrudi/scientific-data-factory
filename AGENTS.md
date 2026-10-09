@@ -2,7 +2,7 @@
 
 ## Overview
 
-One installable package `scientific_data_factory` with the command `data-factory` generates synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each factory is one `FactorySpec` in `src/scientific_data_factory/factories/<model>/factory.py` (`fhn/` holds both `fhn` and `fhnsg`), registered in `factories/__init__.py`; the factories are `ar1`, `fhn`, `fhnsg`, and `lorenz63`. `SparseGridPoints/` is separate and unchanged. `FitzhughNagumo/generated_data_*/` are untracked archives; never delete them.
+One installable package `scientific_data_factory` with the command `data-factory` generates synthetic training and test data (`.npy` files) for inverse problems and machine learning. Each factory is one `FactorySpec` in `src/scientific_data_factory/factories/<model>/factory.py` (`fhn/` holds both `fhn` and `fhnsg`), registered in `factories/__init__.py`; the factories are `ar1`, `fhn`, `fhnsg`, and `lorenz63`. `src/scientific_data_factory/noise.py` and `posterior.py` provide the noise models and the log posterior for sampling posteriors of the factory models; see `docs/features/2026.002__mcmc_sampling__3-usage.md`. `SparseGridPoints/` is separate and unchanged. `FitzhughNagumo/generated_data_*/` are untracked archives; never delete them.
 
 ## Environment
 
