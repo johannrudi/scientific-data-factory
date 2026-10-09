@@ -1,7 +1,8 @@
 """End-to-end test of ``finalize``: reproducible across split orders, detects tampering.
 
 The short time grid (``--Nt 250``) keeps the test fast; it still gives ``NaN`` spike
-rates, non-constant statistics, and a validation index set.
+rates, non-constant statistics, and the warning for a validation subset too small for the
+representative index set.
 """
 
 import json
@@ -45,11 +46,14 @@ def npy_bytes(directory: Path) -> dict[str, bytes]:
     return {p.name: p.read_bytes() for p in (directory / "fhn").glob("*.npy")}
 
 
-def test_finalize_is_reproducible_and_detects_tampering(tmp_path: Path) -> None:
+def test_finalize_is_reproducible_and_detects_tampering(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Check that the split order does not change the record and tampering raises."""
     dir1 = tmp_path / "all"
     dir2 = tmp_path / "stages"
     assert cli.main(["fhn", "all", *N, "--save-dir", str(dir1)]) == 0
+    err = capsys.readouterr().err
     # run the splits in the reverse order of all
     for split in ("train", "test"):
         for stage in ("params", "states", "stats"):
@@ -100,9 +104,10 @@ def test_finalize_is_reproducible_and_detects_tampering(tmp_path: Path) -> None:
             1 / scale["mult"][col], np.nanstd(stats[:, col]), rtol=1e-12
         )
 
-    rows = record["index_sets"]["validation"]["representative"]["rows"]
-    assert rows
-    assert all(16 <= row < 20 for row in rows)
+    # the 4 validation rows cannot hold 20 distinct nearest samples
+    assert "warning: subset validation:" in err
+    assert "no representative index set" in err
+    assert "representative" not in record["index_sets"].get("validation", {})
 
     # flip the last byte of the train states, in the data area after the header
     path = files / "fhn_train_N20_states_Nt250_dt0.2.npy"

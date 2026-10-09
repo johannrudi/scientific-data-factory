@@ -265,8 +265,8 @@ Code under test: `factories/fhn/selectors.py` (`select_indices`) and its use in 
 | Test | Checks that |
 |---|---|
 | `test_fhn_selector_wired_into_both_specs` | `fhn` and `fhnsg` use the FHN selector. |
-| `test_fhn_selector_picks_nearest_samples` | One representative set holds the two targets with distinct samples. |
-| `test_fhn_selector_warns_on_one_sample` | A one-sample slice warns and gets no representative set. |
+| `test_fhn_selector_picks_nearest_samples` | Each target selects its nearest, distinct sample. |
+| `test_fhn_selector_warns_on_duplicate_selection` | A one-sample slice warns and gets no representative set. |
 | `test_fhn_selector_skips_unknown_subset` | A subset without targets gets no index sets. |
 
 ### `test_lorenz63_selectors.py`
@@ -327,7 +327,7 @@ Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`st
 
 | Test | Checks that |
 |---|---|
-| `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and record, the scales match the train rows, and a changed states file makes `finalize` raise. |
+| `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and record, the scales match the train rows, a validation subset too small for the representative set warns and gets none, and a changed states file makes `finalize` raise. |
 
 ## Test documentation
 
