@@ -648,7 +648,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
             f"params file {in_path} has shape {params.shape}, expected "
             f"({runconfig.n_rows}, {n_params})"
         )
-    full = embed(spec.model.nominal, spec.prior.names, params)
+    params_full = embed(spec.model.nominal, spec.prior.names, params)
     timesteps = runconfig.time_grid.timesteps()
     n_rows = runconfig.n_rows
     state_shape = (len(spec.model.state_names), runconfig.time_grid.Nt)
@@ -667,7 +667,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         )
         for i_glo in range(n_rows)
     )
-    tasks = zip(full, rngs)
+    tasks = zip(params_full, rngs)
     simulate = partial(_try_simulate, spec.model, timesteps)
 
     with (

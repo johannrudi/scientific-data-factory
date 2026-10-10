@@ -17,7 +17,9 @@ def process_pool(n_processes: int) -> Iterator[Pool | None]:
 
     The pool uses ``multiprocessing.get_context("spawn")``, so the work is
     pickled into fresh processes. It is terminated on exit, so an exception or
-    Ctrl+C stops the workers at once.
+    Ctrl+C stops the workers at once. A worker killed from outside (for example
+    by the out-of-memory killer) is replaced, but its task never returns, so a
+    caller waiting on that result hangs.
 
     Args:
         n_processes: Number of processes.

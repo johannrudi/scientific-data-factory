@@ -418,7 +418,7 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 | `test_deterministic_summary_matches_frozen` | The sidecar summary means of `fhn` and `lorenz63` equal the frozen means. |
 | `test_stochastic_states_match_frozen` | The states of every stochastic factory equal the frozen values of rows 0, 1, 5, and 7, which pins the generator key, and a factory without a frozen entry fails. |
 
-### `test_parallel_states.py`
+### `test_states_parallel.py`
 
 Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, for `fhn`, `lorenz63`, and every stochastic registry factory (38 rows, `block_rows=6`, 50 time points, so the last block is short), and the pickling of every registered model.
 
