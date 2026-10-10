@@ -14,7 +14,6 @@ from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.naming import MCMC_DATATYPES
-from scientific_data_factory.parallel import resolve_processes
 from scientific_data_factory.sidecar import ProvenanceError
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 
@@ -162,20 +161,20 @@ def test_listings_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
         (["toy", "params", "--split", "Bad_Split", "--n-samples", "2"], "split"),
         (["toy", "params", "--split", "test", "--Nt", "0"], "Nt"),
         (
-            ["toy", "states", "--split", "test", "--n-processes", "-1"],
-            "--n-processes must be 0 or more",
+            ["toy", "states", "--split", "test", "--n-processes", "0"],
+            "n_processes must be at least 1, got 0",
         ),
         (
             ["toy", "params", "--split", "test", "--n-processes", "2"],
-            "--n-processes applies to the states stage",
+            "--n-processes above 1 applies only to the 'states' stage",
         ),
         (
             ["toy", "stats", "--split", "test", "--n-processes", "2"],
-            "--n-processes applies to the states stage",
+            "--n-processes above 1 applies only to the 'states' stage",
         ),
         (
             ["toy", "finalize", "--n-processes", "2"],
-            "--n-processes applies to the states stage",
+            "--n-processes above 1 applies only to the 'states' stage",
         ),
     ],
 )
@@ -202,15 +201,6 @@ def test_n_processes_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) ->
     capsys.readouterr()
     assert cli.main([*argv, "--dry-run"]) == 0
     assert "n_processes: 2" in capsys.readouterr().out
-
-
-def test_n_processes_zero_resolves_to_cpu_count(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Check that a dry run with --n-processes 0 prints a count of at least 1."""
-    argv = ["toy", "states", "--split", "test", "--n-processes", "0", "--dry-run"]
-    assert cli.main(argv) == 0
-    assert f"n_processes: {resolve_processes(0)}" in capsys.readouterr().out
 
 
 def test_unknown_factory(capsys: pytest.CaptureFixture[str]) -> None:
@@ -317,7 +307,7 @@ def test_load_params_rejected_outside_params(
     with pytest.raises(SystemExit) as exc:
         cli.main(["toyloaded", *argv, "--load-params", "x.npy"])
     assert exc.value.code == 2
-    assert "--load-params applies to the params stage" in capsys.readouterr().err
+    assert "--load-params applies to the 'params' stage" in capsys.readouterr().err
 
 
 def test_load_params_accepted_with_params(tmp_path: Path) -> None:

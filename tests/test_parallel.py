@@ -14,7 +14,6 @@ from scientific_data_factory.parallel import (
     MAX_CHUNK_SIZE,
     auto_chunk_size,
     map_ordered,
-    resolve_processes,
 )
 
 N_PROCESSES = 2
@@ -81,14 +80,6 @@ class CountingTasks:
         for i in range(self.n):
             self.pulled += 1
             yield i
-
-
-def test_resolve_processes() -> None:
-    """Check that 0 gives the number of usable CPUs, a positive value is unchanged, and a negative raises."""
-    assert 1 <= resolve_processes(0) <= (os.cpu_count() or 1)
-    assert resolve_processes(5) == 5
-    with pytest.raises(ValueError, match="negative"):
-        resolve_processes(-1)
 
 
 def test_auto_chunk_size() -> None:

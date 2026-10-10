@@ -47,7 +47,7 @@ cd SparseGridPoints && uv run python get_SG_points.py
 - `all` and `mcmc` on a dirty git tree ask for confirmation; for a check, pass `--allow-dirty` or set `DATA_FACTORY_ALLOW_DIRTY=1` for that one command.
 - Always use `--save-dir` to a scratch or temp directory for checks, and delete it immediately or as the last step in a session.
 - Delete any scratch output you create under `./generated_data/`.
-- The `states` stage takes `--n-processes N` (default 1; 0 means all usable CPUs); the files are byte-identical for every N.
+- The `states` stage takes `--n-processes N` (default 1); the files are byte-identical for every N.
 
 ## Quality checks
 

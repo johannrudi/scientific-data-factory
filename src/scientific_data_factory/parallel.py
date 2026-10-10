@@ -6,7 +6,6 @@ consumes the results, so it stays the only one that writes files.
 """
 
 import multiprocessing
-import os
 from collections import deque
 from collections.abc import Callable, Generator, Iterable
 from concurrent.futures import Future, ProcessPoolExecutor
@@ -19,29 +18,6 @@ R = TypeVar("R")
 MAX_CHUNK_SIZE = 16  # cap the chunk size
 CHUNKS_PER_PROCESS = 4  # aim for this many chunks per process
 IN_FLIGHT_PER_PROCESS = 2  # submit this many tasks per process
-
-
-def resolve_processes(n_processes: int) -> int:
-    """Return the number of processes for a requested count.
-
-    Args:
-        n_processes: Requested count; 0 stands for all usable CPUs.
-
-    Returns:
-        The number of usable CPUs (at least 1) for 0, else ``n_processes``.
-        The count of usable CPUs is ``os.sched_getaffinity(0)`` where it exists,
-        which respects ``taskset`` and cgroup limits, else ``os.cpu_count()``.
-
-    Raises:
-        ValueError: If ``n_processes`` is negative.
-    """
-    if n_processes < 0:
-        raise ValueError(f"n_processes must not be negative, got {n_processes}")
-    if n_processes > 0:
-        return n_processes
-    if hasattr(os, "sched_getaffinity"):
-        return max(1, len(os.sched_getaffinity(0)))
-    return os.cpu_count() or 1
 
 
 def auto_chunk_size(n_rows: int, n_processes: int, block_rows: int) -> int:
