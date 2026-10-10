@@ -54,12 +54,16 @@ cd SparseGridPoints && uv run python get_SG_points.py
 
 After changing code, run:
 
-- `uv run python -m compileall -q src tests` (do not compile `.`, which includes `.venv/`).
+- `uv run python -m compileall -q src tests benchmarks` (do not compile `.`, which includes `.venv/`).
 - `uv run pytest`.
 - One small `data-factory` run of the affected factory into a scratch `--save-dir`, as shown above.
 - `uv run black <files>` and `uv run isort <files>` on the files you changed only.
-- `uv run basedpyright src tests` for type checks.
+- `uv run basedpyright src tests benchmarks` for type checks.
 - When you add, rename, move, or delete a test or a test file, update `tests/README.md` (one section per test file, naming the code under test and listing each test); `tests/test_readme.py` fails until it matches, and `uv run python tests/test_readme.py --list` prints every test with its docstring.
+
+## Benchmarks
+
+`benchmarks/bench_states.py` times the `states` stage (`generate_states`) of `fhn` and `lorenz63` with 1, 4, and 8 processes, 32 rows on the full time grid, in about 2 minutes. `uv run pytest` does not run it. Run it only for work on the speed of the `states` stage, such as the process pool (`pool.py`), the row loop of `generate_states`, or a model's `simulate`: save a run on the unchanged code with `uv run pytest benchmarks --benchmark-autosave` (in `.benchmarks/`, untracked), then compare the changed code with `uv run pytest benchmarks --benchmark-compare`. Times depend on the machine and vary by about 10 % between runs, so compare runs of the same machine only.
 
 ## Coding rules
 

@@ -1,6 +1,9 @@
 # Generated files
 /generated_data/
 
+# Saved runs of the benchmarks (machine-specific)
+/.benchmarks/
+
 # Agent logs of the impl-feature skill
 /logs/impl/
 
