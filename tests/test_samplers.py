@@ -207,12 +207,10 @@ def test_pints_parallel_is_reproducible() -> None:
 def test_global_numpy_state_is_restored(package: str) -> None:
     """A run leaves ``np.random``'s global state unchanged."""
     np.random.seed(123)
-    before = np.random.get_state()
+    before = np.random.get_state(legacy=False)
     run_small(package)
-    after = np.random.get_state()
-    assert before[0] == after[0]
-    np.testing.assert_array_equal(before[1], after[1])
-    assert before[2:] == after[2:]
+    after = np.random.get_state(legacy=False)
+    np.testing.assert_equal(after, before)
 
 
 @pytest.mark.parametrize("package", PACKAGES)
