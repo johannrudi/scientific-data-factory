@@ -1,11 +1,8 @@
 """Tests that the ``states`` files do not depend on the process count.
 
 The ship gate runs the real factories in spawned worker processes, which can
-unpickle their package-level models. The sizes force chunks that do not divide
-the block: 38 rows in blocks of 6 rows give 4 rows per chunk with 2 processes,
-so every block is cut into a chunk of 4 and a chunk of 2. The ship gate asserts
-this chunk size, so tuning the constants of ``parallel.py`` cannot silently
-weaken it; if it fails, change the sizes here and in ``tests/README.md``.
+unpickle their package-level models. 38 rows in blocks of 6 rows end with a
+short block.
 """
 
 import pickle
@@ -16,7 +13,6 @@ from typing import Any
 import pytest
 
 from scientific_data_factory.factories import FACTORIES
-from scientific_data_factory.parallel import auto_chunk_size
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.spec import FactorySpec, TimeGrid
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
@@ -30,7 +26,6 @@ STOCHASTIC = [n for n, s in FACTORIES.items() if type(s.model).stochastic]
 CASES = [(n, 1) for n in DETERMINISTIC] + [
     (n, N_REPLICAS_STOCHASTIC) for n in STOCHASTIC
 ]
-CHUNK_SIZES = (1, 4, 5, 7)
 
 
 def build_runconfig(
@@ -90,11 +85,6 @@ def test_process_count_does_not_change_states(
     name: str, n_replicas: int, tmp_path: Path
 ) -> None:
     """Check that 1 and 2 processes give identical states bytes, summary, and sha256 (ship gate)."""
-    assert auto_chunk_size(N_ROWS, 2, BLOCK_ROWS) == 4, (
-        "the ship gate needs a chunk size that cuts the 6-row blocks into chunks "
-        "of 4 and 2 rows; adjust the sizes as described in the module docstring "
-        "and the test_parallel_states.py section of tests/README.md"
-    )
     spec = FACTORIES[name]
     params_dir = tmp_path / "params"
     generate_params(spec, build_runconfig(spec, n_replicas, params_dir, 1))
@@ -103,33 +93,6 @@ def test_process_count_does_not_change_states(
     assert bytes1 == bytes2
     assert sidecar1["summary"] == sidecar2["summary"]
     assert sidecar1["sha256"] == sidecar2["sha256"]
-    assert sidecar1["activity"]["n_processes_used"] == 1
-    assert sidecar2["activity"]["n_processes_used"] == 2
-
-
-@pytest.mark.parametrize(
-    ("name", "n_replicas"),
-    [("lorenz63", 1)] + [(n, N_REPLICAS_STOCHASTIC) for n in STOCHASTIC],
-)
-def test_chunk_size_does_not_change_states(
-    name: str, n_replicas: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Check that chunk sizes 1, 4, 5, and 7 with 2 processes give the serial states bytes."""
-    spec = FACTORIES[name]
-    generate_params(spec, build_runconfig(spec, n_replicas, tmp_path / "params", 1))
-    reference, _ = states_in_copy(
-        spec, n_replicas, tmp_path / "params", tmp_path / "serial", 1
-    )
-    for size in CHUNK_SIZES:
-        monkeypatch.setattr(
-            "scientific_data_factory.stages.auto_chunk_size",
-            lambda n_rows, n_processes, block_rows, size=size: size,
-        )
-        data, sidecar = states_in_copy(
-            spec, n_replicas, tmp_path / "params", tmp_path / f"chunk{size}", 2
-        )
-        assert data == reference, f"chunk size {size}"
-        assert sidecar["activity"]["n_processes_used"] == 2
 
 
 @pytest.mark.parametrize("name", list(FACTORIES))

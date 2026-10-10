@@ -110,18 +110,15 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
 | `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
 
-### `test_parallel.py`
+### `test_pool.py`
 
-Code under test: `parallel.py` (`auto_chunk_size`, `map_ordered`); the pool tests spawn two worker processes and use module-level functions of the test file.
+Code under test: `pool.py` (`process_pool`); the pool tests spawn two worker processes and use module-level functions of the test file.
 
 | Test | Checks that |
 |---|---|
-| `test_auto_chunk_size` | The chunk size stays within its bounds and gives at least `CHUNKS_PER_PROCESS` chunks per process. |
-| `test_map_ordered_serial_runs_in_process` | One process runs the function in the current process, without pickling. |
-| `test_map_ordered_keeps_order_across_processes` | Results keep the task order although a later task finishes first. |
-| `test_map_ordered_bounds_tasks_in_flight` | At most the window plus one tasks are pulled before the first result. |
-| `test_map_ordered_propagates_worker_exception` | A worker `ValueError` re-raises in the parent with its message. |
-| `test_map_ordered_closes_early` | Leaving the loop after the first result does not hang or pull more tasks. |
+| `test_single_process_yields_none` | One process yields no pool. |
+| `test_workers_are_spawned` | Two processes run the work in fresh worker processes that import the module anew. |
+| `test_exit_terminates_workers` | An exception inside the block stops running workers at once. |
 
 ### `test_posterior.py`
 
@@ -240,7 +237,6 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 | `test_split_order_does_not_matter` | Rewriting timesteps from another split keeps stats valid. |
 | `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
 | `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
-| `test_activity_extra_is_merged_and_optional` | `activity_extra` follows `duration_s` and is absent when not given. |
 
 ### `test_spec.py`
 
@@ -267,9 +263,6 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
 | `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
-| `test_more_processes_than_chunks` | `n_processes=8` for 3 rows uses 3 processes and records exactly 3 in `activity.n_processes_used`. |
-| `test_unpicklable_model_names_n_processes` | A model holding a lambda raises `TypeError` naming `--n-processes 1` for 2 processes and runs for 1. |
-| `test_broken_pool_error_names_causes` | A broken pool raises a `RuntimeError` naming `--n-processes 1` and a `.py` module, chained to the pool error, and leaves no file. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
 | `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
 | `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
@@ -427,12 +420,11 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 
 ### `test_parallel_states.py`
 
-Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, for `fhn`, `lorenz63`, and every stochastic registry factory (38 rows, `block_rows=6`, 50 time points, so 2 processes cut every block into chunks of 4 and 2 rows), and the pickling of every registered model.
+Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, for `fhn`, `lorenz63`, and every stochastic registry factory (38 rows, `block_rows=6`, 50 time points, so the last block is short), and the pickling of every registered model.
 
 | Test | Checks that |
 |---|---|
-| `test_process_count_does_not_change_states` | 1 and 2 processes give identical states bytes, sidecar summary, and sha256, and record 1 and 2 in `activity.n_processes_used` (ship gate). |
-| `test_chunk_size_does_not_change_states` | Chunk sizes 1, 4, 5, and 7 with 2 processes give the serial states bytes for `lorenz63` and every stochastic factory. |
+| `test_process_count_does_not_change_states` | 1 and 2 processes give identical states bytes, sidecar summary, and sha256 (ship gate). |
 | `test_every_registered_model_pickles` | The model of every registered factory pickles to an equal model. |
 
 ### `test_finalize_end_to_end.py`

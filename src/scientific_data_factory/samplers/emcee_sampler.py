@@ -3,13 +3,13 @@
 import emcee
 import numpy as np
 
+from scientific_data_factory.pool import process_pool
 from scientific_data_factory.samplers.base import (
     EmceeConfig,
     SamplerResult,
     Target,
     acceptance_fraction,
     package_seeds,
-    process_pool,
 )
 
 _MOVES = {

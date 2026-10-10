@@ -8,11 +8,9 @@ Every adapter returns a ``SamplerResult`` with the chain of shape
 
 import importlib
 import importlib.util
-import multiprocessing
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from multiprocessing.pool import Pool
 from typing import Any, Protocol
 
 import numpy as np
@@ -372,26 +370,6 @@ def package_seeds(seed: int, n: int) -> tuple[int, ...]:
     _check_at_least(n, 1, "n")
     rng = rng_for(seed, "sampler", POSTERIOR_STAGE)
     return tuple(int(s) for s in rng.integers(2**32, size=n))
-
-
-@contextmanager
-def process_pool(n_processes: int) -> Iterator[Pool | None]:
-    """Yield a spawned process pool, or ``None`` for a single process.
-
-    The pool uses ``multiprocessing.get_context("spawn")``, so the target is
-    pickled into fresh processes; it is closed on exit.
-
-    Args:
-        n_processes: Number of processes.
-
-    Yields:
-        A pool of ``n_processes`` processes for ``n_processes > 1``, else ``None``.
-    """
-    if n_processes <= 1:
-        yield None
-        return
-    with multiprocessing.get_context("spawn").Pool(n_processes) as pool:
-        yield pool
 
 
 @contextmanager

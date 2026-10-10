@@ -9,13 +9,13 @@ returned.
 import numpy as np
 import reddemcee
 
+from scientific_data_factory.pool import process_pool
 from scientific_data_factory.samplers.base import (
     ReddemceeConfig,
     SamplerResult,
     Target,
     acceptance_fraction,
     package_seeds,
-    process_pool,
     seeded_global_numpy,
 )
 
