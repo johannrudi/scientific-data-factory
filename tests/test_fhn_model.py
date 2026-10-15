@@ -8,7 +8,7 @@ import pytest
 
 from scientific_data_factory.factories.fhn.factory import SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
-from scientific_data_factory.spec import TimeGrid
+from scientific_data_factory.grid import TimeGrid
 
 MODEL = cast(FitzhughNagumo, SPEC.model)
 LOOSE_MODEL = replace(MODEL, rtol=1e-3, atol=1e-6)

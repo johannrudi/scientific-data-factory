@@ -2,8 +2,8 @@
 
 import pytest
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.naming import MCMC_DATATYPES, file_name, mcmc_file_name
-from scientific_data_factory.spec import TimeGrid
 
 GRID = TimeGrid(Nt=2000, dt=0.2)
 

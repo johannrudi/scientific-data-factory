@@ -9,7 +9,7 @@ import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from scientific_data_factory.spec import TimeGrid
+    from scientific_data_factory.grid import TimeGrid
 
 DATATYPES = ("params", "states", "timesteps", "stats", "record")
 MCMC_DATATYPES = ("timesteps", "observation", "logpost", "chain")

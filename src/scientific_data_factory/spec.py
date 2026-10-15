@@ -8,45 +8,12 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
 
 SCALED_DATATYPES = ("params", "states", "stats")
-
-
-@dataclass(frozen=True)
-class TimeGrid:
-    """Equidistant time grid.
-
-    Attributes:
-        Nt: Number of time points.
-        dt: Time step.
-        t0: First time point.
-    """
-
-    Nt: int
-    dt: float
-    t0: float = 0.0
-
-    def __post_init__(self) -> None:
-        """Validate the grid.
-
-        Raises:
-            ValueError: If ``Nt < 1`` or ``dt <= 0``.
-        """
-        if self.Nt < 1:
-            raise ValueError(f"Nt must be at least 1, got {self.Nt}")
-        if not self.dt > 0:
-            raise ValueError(f"dt must be positive, got {self.dt}")
-
-    def timesteps(self) -> np.ndarray:
-        """Return exactly Nt float64 points t0 + dt * arange(Nt).
-
-        Returns:
-            The time points, shape ``(Nt,)``.
-        """
-        return self.t0 + self.dt * np.arange(self.Nt, dtype=np.float64)
 
 
 class Model(Protocol):

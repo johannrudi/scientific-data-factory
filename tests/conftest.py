@@ -8,8 +8,9 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import factories
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 
 
 @dataclass(frozen=True)

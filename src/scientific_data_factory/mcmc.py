@@ -48,6 +48,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from scientific_data_factory.diagnostics import summarize
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.io import NpyStore, factory_dir, writing
 from scientific_data_factory.naming import MCMC_DATATYPES, mcmc_file_name
 from scientific_data_factory.noise import AR1Noise, GaussianNoise, Noise
@@ -65,7 +66,7 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import Provenance, sidecar_path
-from scientific_data_factory.spec import FactorySpec, TimeGrid, model_options
+from scientific_data_factory.spec import FactorySpec, model_options
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
 

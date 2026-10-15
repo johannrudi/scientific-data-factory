@@ -17,6 +17,7 @@ import pytest
 from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
     RUN_DEFAULT_FIELDS,
@@ -28,7 +29,7 @@ from scientific_data_factory.provenance import (
     stage_spec_sha256,
 )
 from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.subsets import DatasetSlice, IndexSet
 
 
@@ -121,7 +122,7 @@ def test_fhn_types_and_fhnsg_relative_paths() -> None:
         "scientific_data_factory.prior:TruncatedGaussianPrior"
     )
     assert fhn["prior"]["bounds"] == [[-0.2, 1.0], [-0.4, 1.2]]
-    assert fhn["time_grid"]["type"] == "scientific_data_factory.spec:TimeGrid"
+    assert fhn["time_grid"]["type"] == "scientific_data_factory.grid:TimeGrid"
     assert fhn["statistics"]["type"].endswith(":SpikeStatistics")
     fhnsg = spec_to_dict(FACTORIES["fhnsg"])
     assert fhnsg["prior"]["param_files"] == {

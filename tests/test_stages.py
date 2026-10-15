@@ -8,10 +8,11 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.ode import SimulationError, solve_ode
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,

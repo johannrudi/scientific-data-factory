@@ -12,6 +12,7 @@ from scientific_data_factory.factories.fhn.factory import SG_SPEC as FHNSG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.lorenz63.factory import SPEC as LORENZ_SPEC
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.posterior import (
@@ -22,7 +23,6 @@ from scientific_data_factory.posterior import (
 )
 from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.spec import TimeGrid
 
 SPEC = dataclasses.replace(FHN_SPEC, time_grid=TimeGrid(Nt=200, dt=0.2))
 LORENZ = dataclasses.replace(LORENZ_SPEC, time_grid=TimeGrid(Nt=40, dt=0.025))

@@ -17,6 +17,7 @@ import numpy as np
 from numpy.typing import DTypeLike
 from tqdm import tqdm
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.io import (
     ArrayInfo,
     ArrayStore,
@@ -41,7 +42,6 @@ from scientific_data_factory.sidecar import (
 from scientific_data_factory.spec import (
     FactorySpec,
     Model,
-    TimeGrid,
     embed,
     model_options,
     model_tag,

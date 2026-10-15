@@ -5,8 +5,9 @@ import sys
 from scientific_data_factory.cli import run
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
 from scientific_data_factory.factories.lorenz63.selectors import select_indices
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import TruncatedGaussianPrior
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 
 SPEC = FactorySpec(
     name="lorenz63",

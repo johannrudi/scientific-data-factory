@@ -39,6 +39,28 @@ Code under test: `diagnostics.py` (`integrated_autocorr_time`, `effective_sample
 | `test_summarize_writes_null_with_note` | With 3 kept steps or all chains constant, the lists hold `None` and `note` names the reason. |
 | `test_too_few_steps_raise` | The numerical functions raise `ValueError` below 4 steps. |
 
+### `test_grid.py`
+
+Code under test: `grid.py` (`Axis`, `Grid`, `TimeGrid`, `RectilinearGrid`), on a rectilinear grid with the irregular axes `q` (4 points) and `x` (5 points).
+
+| Test | Checks that |
+|---|---|
+| `test_timegrid_has_exactly_nt_points` | The grid has exactly `Nt` float64 points from `t0`. |
+| `test_timegrid_rejects` | An invalid grid raises. |
+| `test_axis_stores_floats` | An axis converts array points to a tuple of Python floats. |
+| `test_axis_rejects` | A name that is no name token, starts with a digit, or is reserved, and points that are empty, not 1-D, not finite, or not strictly increasing raise. |
+| `test_timegrid_axis_and_points` | A time grid has the single axis `timesteps`, whose points equal `timesteps()`; another axis name raises `KeyError`. |
+| `test_timegrid_tag_and_dict` | The tag is `("Nt{Nt}", "dt{dt:g}")`, and `to_dict` and `describe` give the documented values. |
+| `test_timegrid_tag_rejects_dt_collision` | `tag` rejects a `dt` with more than 6 significant digits. |
+| `test_rectilinear_grid_shape_and_points` | `shape`, `n_points`, `axis_names`, and `points` are right; an unknown axis raises `KeyError` naming the known axes. |
+| `test_rectilinear_grid_rejects` | A grid without axes or with two axes of the same name raises. |
+| `test_rectilinear_tag_pinned_hash` | The tag is pinned to `("q4", "x5", "gb198cc02")`, and moving one point changes the hash only. |
+| `test_rectilinear_tag_tells_apart_equal_size_tokens` | An axis `x` with 110 points and an axis `x1` with 10 points share the size token `x110` but not the tag. |
+| `test_rectilinear_to_dict_survives_json` | `to_dict` survives a JSON round trip and rebuilds an equal grid with the same tag. |
+| `test_subgrid_copies_points_bit_for_bit` | A subgrid holds `points[::k]` per axis bit for bit, for a time grid and for one strided axis of a rectilinear grid. |
+| `test_subgrid_rejects` | `subgrid` rejects an unknown axis and a stride below 1. |
+| `test_rectilinear_describe` | `describe` gives one entry per axis with its size and range. |
+
 ### `test_io.py`
 
 Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), with `summary.SummaryAccumulator` as the summary passed to the writer.
@@ -240,12 +262,10 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 
 ### `test_spec.py`
 
-Code under test: `spec.py` (`FactorySpec`, `TimeGrid`, `embed`, `model_tag`) and the registry in `factories/__init__.py`.
+Code under test: `spec.py` (`FactorySpec`, `embed`, `model_tag`) and the registry in `factories/__init__.py`.
 
 | Test | Checks that |
 |---|---|
-| `test_timegrid_has_exactly_nt_points` | The grid has exactly `Nt` float64 points from `t0`. |
-| `test_timegrid_rejects` | An invalid grid raises. |
 | `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
 | `test_embed_unknown_name` | `embed` rejects an unknown parameter name. |
 | `test_model_tag` | `model_tag` formats one token per option. |
@@ -310,6 +330,24 @@ Code under test: `summary.py` (`SummaryAccumulator`).
 | `test_state_pooling_over_samples_and_time` | States are pooled over samples and timesteps per variable. |
 | `test_column_without_finite_values_gives_none` | A column of only NaN gives `None` and counts every value. |
 | `test_invalid_arguments_raise` | The constructor, `update`, and `result` validate their arguments. |
+
+### `test_variables.py`
+
+Code under test: `variables.py` (`Variable`, `scalars`, `check_variables`, `n_values`, `slices`, `unflatten`, `flatten`, `column_entries`, `state_column_entries`), on the variables `a` (scalar), `w` (shape `(2, 3)`), and `b` (scalar).
+
+| Test | Checks that |
+|---|---|
+| `test_variable_size_and_shape` | The size is the product of the shape, and the shape is stored as a tuple of ints. |
+| `test_variable_rejects` | An empty name or a negative dimension raises `ValueError`, a non-integer dimension `TypeError`. |
+| `test_scalars` | `scalars` builds shape-`()` variables in order. |
+| `test_check_variables` | Duplicate names and an empty sequence raise. |
+| `test_n_values_and_slices` | `n_values` and the slices into the flat layout are right. |
+| `test_unflatten_single_row` | `unflatten` splits one row into views of each variable's shape. |
+| `test_flatten_unflatten_round_trip_with_batch` | `flatten` inverts `unflatten` exactly on leading batch axes. |
+| `test_flatten_from_nested_lists` | `flatten` takes floats and nested lists in any key order. |
+| `test_unflatten_rejects_wrong_length` | `unflatten` rejects a last axis of the wrong length and a 0-d array. |
+| `test_flatten_rejects` | `flatten` rejects missing or extra keys, a wrong shape, and differing leading axes. |
+| `test_column_entries` | The column entries of variables and of states on a rectilinear and a time grid. |
 
 ## Factories
 

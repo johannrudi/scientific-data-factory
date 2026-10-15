@@ -20,13 +20,14 @@ import scipy
 
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.mcmc import (
     McmcRun,
     load_mcmc_config,
     mcmc_paths,
     prepare_mcmc,
 )
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,

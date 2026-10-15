@@ -15,6 +15,7 @@ from scientific_data_factory import mcmc
 from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import (
     McmcConfig,
@@ -36,7 +37,7 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import read_sidecar, sidecar_path
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 
 N_STEPS = 20
 N_WALKERS = 4

@@ -9,8 +9,9 @@ import numpy as np
 import pytest
 
 from scientific_data_factory.factories import FACTORIES, fhn
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
-from scientific_data_factory.spec import FactorySpec, TimeGrid, embed, model_tag
+from scientific_data_factory.spec import FactorySpec, embed, model_tag
 
 
 @dataclass(frozen=True)
@@ -56,31 +57,6 @@ def make_spec(**kwargs: Any) -> FactorySpec:
         name="dummy", prior=PRIOR, model=DummyModel(), time_grid=GRID
     )
     return FactorySpec(**{**base, **kwargs})
-
-
-@pytest.mark.parametrize(
-    ("grid", "last"),
-    [
-        (TimeGrid(Nt=500, dt=0.7), 0.7 * 499),
-        (TimeGrid(Nt=3, dt=0.5, t0=1.0), 2.0),
-    ],
-)
-def test_timegrid_has_exactly_nt_points(grid: TimeGrid, last: float) -> None:
-    """Check that the grid has exactly Nt float64 points from t0 (D3)."""
-    t = grid.timesteps()
-    assert t.shape == (grid.Nt,)
-    assert t.dtype == np.float64
-    assert t[0] == grid.t0
-    assert t[-1] == pytest.approx(last)
-
-
-@pytest.mark.parametrize(
-    "kwargs", [dict(Nt=0, dt=0.1), dict(Nt=5, dt=0.0), dict(Nt=5, dt=-1.0)]
-)
-def test_timegrid_rejects(kwargs: dict) -> None:
-    """Check that an invalid grid raises."""
-    with pytest.raises(ValueError):
-        TimeGrid(**kwargs)
 
 
 def test_embed_single_and_batch() -> None:

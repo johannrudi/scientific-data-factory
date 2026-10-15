@@ -11,11 +11,12 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import rejection_sample
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.spec import FactorySpec, Model, TimeGrid, embed
+from scientific_data_factory.spec import FactorySpec, Model, embed
 
 # --------------------------------------
 # Prior

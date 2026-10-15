@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import stage_spec_hashes
@@ -20,7 +21,7 @@ from scientific_data_factory.sidecar import (
     sidecar_path,
     write_sidecar,
 )
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,

@@ -18,12 +18,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import confirm_clean_tree, stage_spec_hashes
 from scientific_data_factory.record import generate_record
-from scientific_data_factory.spec import FactorySpec, TimeGrid
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,
