@@ -110,7 +110,7 @@ def test_spec_to_dict_is_json(name: str) -> None:
     data = spec_to_dict(FACTORIES[name])
     json.dumps(data, allow_nan=False)
     assert data["type"] == "scientific_data_factory.spec:FactorySpec"
-    for key in ("prior", "model", "time_grid"):
+    for key in ("prior", "model", "grid"):
         assert "type" in data[key]
     if FACTORIES[name].statistics is not None:
         assert "type" in data["statistics"]
@@ -123,7 +123,7 @@ def test_fhn_types_and_fhnsg_relative_paths() -> None:
         "scientific_data_factory.prior:TruncatedGaussianPrior"
     )
     assert fhn["prior"]["bounds"] == [[-0.2, 1.0], [-0.4, 1.2]]
-    assert fhn["time_grid"]["type"] == "scientific_data_factory.grid:TimeGrid"
+    assert fhn["grid"]["type"] == "scientific_data_factory.grid:TimeGrid"
     assert fhn["statistics"]["type"].endswith(":SpikeStatistics")
     fhnsg = spec_to_dict(FACTORIES["fhnsg"])
     assert fhnsg["prior"]["param_files"] == {
@@ -248,7 +248,7 @@ def test_run_defaults_leave_hashes_unchanged(toy_spec: FactorySpec) -> None:
         {"seed": 7},
         {"splits": {"train": 3}},
         {"n_replicas": 2},
-        {"time_grid": TimeGrid(Nt=5, dt=0.1)},
+        {"grid": TimeGrid(Nt=5, dt=0.1)},
     ):
         assert stage_spec_hashes(dataclasses.replace(toy_spec, **changes)) == hashes
 

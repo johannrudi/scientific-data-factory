@@ -1,4 +1,4 @@
-"""Specification of a data factory: prior, model, time grid, and statistics."""
+"""Specification of a data factory: prior, model, grid, and statistics."""
 
 import json
 import numbers
@@ -8,7 +8,7 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
@@ -87,7 +87,8 @@ class FactorySpec:
         name: Factory name, a valid identifier.
         prior: Prior of the sampled parameters.
         model: Forward model.
-        time_grid: Time grid of the simulation.
+        grid: Grid of the states; the command line can override only a
+            ``TimeGrid``.
         statistics: Optional summary statistics.
         accept: Optional filter returning a boolean mask over parameter rows.
         splits: Number of distinct parameter samples per split.
@@ -105,7 +106,7 @@ class FactorySpec:
     name: str
     prior: Prior
     model: Model
-    time_grid: TimeGrid
+    grid: Grid
     statistics: Statistics | None = None
     accept: Callable[[np.ndarray], np.ndarray] | None = None
     splits: Mapping[str, int] = field(

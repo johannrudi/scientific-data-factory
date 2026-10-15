@@ -103,7 +103,8 @@ class McmcConfig:
         noise: Noise model of the manufactured observation.
         theta_true: True sampled parameters, in ``spec.prior.names`` order.
         observation_seed: Seed of the observation noise.
-        time_grid: Time grid of the simulation; ``None`` means ``spec.time_grid``.
+        time_grid: Time grid of the ``[simulation]`` table; ``None`` means
+            ``spec.grid``.
         sampler: Sampler config; its type selects the package.
         n_steps: Number of steps per chain.
         sampler_seed: Seed of the initial points and of the sampler.
@@ -392,13 +393,20 @@ def _read_simulation(
         The time grid.
 
     Raises:
-        ValueError: If a key is unknown, missing, or has a wrong value.
+        ValueError: If the spec has no time grid, or a key is unknown, missing,
+            or has a wrong value.
     """
+    if not isinstance(spec.grid, TimeGrid):
+        raise reader.error(
+            "simulation",
+            f"applies only to a factory on a time grid; {spec.name!r} has a "
+            f"{type(spec.grid).__name__}",
+        )
     reader.keys(table, "simulation", _SIMULATION_KEYS, _SIMULATION_KEYS)
     nt = reader.int_(table["Nt"], "simulation.Nt")
     dt = reader.float_(table["dt"], "simulation.dt")
     try:
-        return TimeGrid(Nt=nt, dt=dt, t0=spec.time_grid.t0)
+        return TimeGrid(Nt=nt, dt=dt, t0=spec.grid.t0)
     except ValueError as exc:
         raise reader.error("simulation", str(exc)) from exc
 
@@ -584,7 +592,7 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
         ImportError: If the sampler package is not installed.
     """
     if config.time_grid is not None:
-        spec = dataclasses.replace(spec, time_grid=config.time_grid)
+        spec = dataclasses.replace(spec, grid=config.time_grid)
     require_package(config.sampler)
     observation = manufacture_observation(
         spec,
@@ -634,7 +642,6 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
     """
     spec = run.spec
     config = run.config
-    grid = spec.time_grid
     operator = config.observation_operator
     names = VariableLayout(spec.prior.variables).names
     lines = {
@@ -647,7 +654,7 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
         ),
         "noise": config.noise,
         "observation_seed": config.observation_seed,
-        "time_grid": f"Nt={grid.Nt}, dt={grid.dt:g}, t0={grid.t0:g}",
+        "grid": spec.grid.describe(),
         "sampler": config.sampler,
         "n_steps": config.n_steps,
         "sampler_seed": config.sampler_seed,
@@ -708,7 +715,6 @@ def _sidecar_config(
     spec = run.spec
     config = run.config
     obs = run.observation
-    grid = spec.time_grid
     sampler_names = {cls: name for name, cls in SAMPLER_CONFIGS.items()}
     model_rtol = getattr(spec.model, "rtol", None)
     model_atol = getattr(spec.model, "atol", None)
@@ -723,7 +729,7 @@ def _sidecar_config(
         "config_file": None if config_path is None else str(config_path),
         "config_sha256": config_sha256,
         "run_name": run_name,
-        "time_grid": {"Nt": grid.Nt, "dt": float(grid.dt), "t0": float(grid.t0)},
+        "grid": spec.grid.to_dict(),
         "model_options": model_options(spec.model),
         "model_rtol": None if model_rtol is None else float(model_rtol),
         "model_atol": None if model_atol is None else float(model_atol),
@@ -975,7 +981,7 @@ def execute_mcmc(
             store_format=store.format,
             stage="mcmc",
             hash_stage="states",
-            columns=[] if variable_layout is None else list(variable_layout.names),
+            columns=() if variable_layout is None else variable_layout.variables,
             summary=summary,
             inputs=[],
             config={**sidecar_config, **b.config_extra},

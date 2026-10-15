@@ -60,7 +60,7 @@ def test_blocks_equal_numpy_with_nan(block: int) -> None:
     variable_layout = VariableLayout(tuple(Variable(n) for n in ("a", "b", "c", "d")))
     result = accumulate(data, variable_layout, block).result()
     expected = reference(data, (0,))
-    assert [c["name"] for c in result["columns"]] == ["a", "b", "c", "d"]
+    assert list(result) == ["mean", "std", "min", "max", "count_nan"]
     assert result["count_nan"] == expected["count_nan"]
     assert all(isinstance(c, int) for c in result["count_nan"])
     for key in ("mean", "std", "min", "max"):
@@ -75,10 +75,6 @@ def test_state_pooling_over_samples_and_time() -> None:
     variable_layout = VariableLayout((Variable("u", (30,)), Variable("v", (30,))))
     result = accumulate(data, variable_layout, 4).result()
     expected = reference(data, (0, 2))
-    assert result["columns"] == [
-        {"name": "u", "shape": [30]},
-        {"name": "v", "shape": [30]},
-    ]
     assert result["count_nan"] == [0, 0]
     for key in ("mean", "std", "min", "max"):
         np.testing.assert_allclose(result[key], expected[key], rtol=1e-10)
@@ -96,11 +92,7 @@ def test_variable_pools_its_elements(shape: tuple[int, ...], block: int) -> None
     data[rng.random(size=shape) < 0.1] = np.nan
     data[..., 4] = np.inf
     result = accumulate(data, variable_layout, block).result()
-    assert result["columns"] == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-        {"name": "b", "shape": [2]},
-    ]
+    assert all(len(values) == 3 for values in result.values())
     flat = data.reshape(-1, 9)
     for k, s in enumerate(variable_layout.slices.values()):
         expected = reference(flat[:, s].reshape(-1), (0,))

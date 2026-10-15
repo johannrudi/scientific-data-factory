@@ -11,7 +11,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
+from scientific_data_factory.grid import Axis, Grid, RectilinearGrid
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import rejection_sample
@@ -147,22 +147,24 @@ class ObservationOperator:
         if self.stride < 1:
             raise ValueError(f"stride must be at least 1, got {self.stride}")
 
-    def timesteps(self, time_grid: TimeGrid) -> np.ndarray:
-        """Return the observed time points ``time_grid.timesteps()[::stride]``.
+    def timesteps(self, grid: Grid) -> np.ndarray:
+        """Return the observed time points ``grid.points("timesteps")[::stride]``.
 
         Args:
-            time_grid: Time grid of the simulation.
+            grid: Grid of the simulation, with the axis ``timesteps``.
 
         Returns:
             Observed time points, shape ``(Nt_obs,)``.
 
         Raises:
+            KeyError: If the grid has no axis ``timesteps``.
             ValueError: If fewer than 2 time points remain.
         """
-        timesteps = time_grid.timesteps()[:: self.stride]
+        points = grid.points("timesteps")
+        timesteps = points[:: self.stride]
         if len(timesteps) < 2:
             raise ValueError(
-                f"Nt={time_grid.Nt} with stride={self.stride} leaves "
+                f"Nt={len(points)} with stride={self.stride} leaves "
                 f"{len(timesteps)} observed time point, need at least 2"
             )
         return timesteps
@@ -247,7 +249,7 @@ def manufacture_observation(
         SimulationError: If the solver fails at ``theta_true``.
     """
     prior = _check_spec(spec)
-    timesteps = observation_operator.timesteps(spec.time_grid)
+    timesteps = observation_operator.timesteps(spec.grid)
     theta_true = np.array(theta_true, dtype=np.float64)
     if not np.isfinite(_log_prior(spec, theta_true)):
         raise ValueError(

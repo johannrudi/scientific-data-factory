@@ -159,6 +159,24 @@ def test_get_prior_stddev(
     assert result.tolist() == [0.3, 0.4]
 
 
+A_W = (Variable("a"), Variable("w", (2,)))
+
+
+@pytest.mark.parametrize(
+    "prior",
+    [
+        GaussianPrior(A_W, (0.0, 0.0), (0.3, 2.0)),
+        LoadedParams(A_W, FILES, stddev=(0.3, 2.0)),
+    ],
+    ids=["gaussian", "loaded"],
+)
+def test_get_prior_stddev_repeats_per_element(
+    prior: GaussianPrior | LoadedParams,
+) -> None:
+    """Check that an array variable's stddev is repeated over its elements."""
+    assert get_prior_stddev(prior).tolist() == [0.3, 2.0, 2.0]
+
+
 def test_nearest_in_stddev_units() -> None:
     """Check that scaled distances pick another row than raw distances."""
     params = np.array([[1.0, 0.0], [0.0, 0.5]])
@@ -386,6 +404,18 @@ def test_shell_points_accept_truncated_gaussian_prior() -> None:
     assert representative_gaussian_quantile_shell_points(
         truncated, [0.5], 4
     ) == pytest.approx(representative_gaussian_quantile_shell_points(plain, [0.5], 4))
+
+
+def test_shell_points_repeat_array_variable() -> None:
+    """Check that an array variable gives one dimension per element."""
+    array = make_slice(GaussianPrior(A_W, (1.0, 2.0), (0.5, 1.5)))
+    scalars = gaussian_slice(np.array([1.0, 2.0, 2.0]), np.array([0.5, 1.5, 1.5]))
+    points = representative_gaussian_quantile_shell_points(array, [0.5], 4)
+    assert points.shape == (5, 3)
+    np.testing.assert_array_equal(points[0], [1.0, 2.0, 2.0])
+    np.testing.assert_array_equal(
+        points, representative_gaussian_quantile_shell_points(scalars, [0.5], 4)
+    )
 
 
 def test_shell_points_reject_non_gaussian_prior() -> None:

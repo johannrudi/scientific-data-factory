@@ -18,6 +18,7 @@ from scientific_data_factory.provenance import (
     stage_spec_hashes,
 )
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.variable import Variable
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"
 SCHEMA_VERSION = 1
@@ -43,7 +44,7 @@ def write_sidecar(
     info: ArrayInfo,
     *,
     stage: str,
-    columns: Sequence[str],
+    columns: Sequence[Variable],
     summary: Mapping[str, Any] | None,
     inputs: Sequence[Mapping[str, str]],
     store_format: str,
@@ -60,8 +61,11 @@ def write_sidecar(
     Args:
         info: Description of the finished array, with its sha256.
         stage: Stage that wrote the array.
-        columns: Column names of the array.
-        summary: Dataset summary, ``None`` if there is none.
+        columns: One variable per entry along the column axis of the array,
+            written as its column entry ``Variable.to_dict()``; empty for an
+            array without a column axis.
+        summary: Dataset summary, ``None`` if there is none; its lists align
+            with ``columns``.
         inputs: File name and sha256 of every input.
         store_format: Format of the store that wrote the array.
         config: Config the array depends on.
@@ -97,7 +101,7 @@ def write_sidecar(
         "format": store_format,
         "shape": list(info.shape),
         "dtype": info.dtype,
-        "columns": list(columns),
+        "columns": [v.to_dict() for v in columns],
         "summary": None if summary is None else dict(summary),
         "activity": activity,
         "config": dict(config),
@@ -165,7 +169,7 @@ class Provenance:
         store_format: str,
         stage: str,
         hash_stage: str | None = None,
-        columns: Sequence[str],
+        columns: Sequence[Variable],
         summary: Mapping[str, Any] | None,
         inputs: Sequence[Mapping[str, str]],
         config: Mapping[str, Any],
@@ -183,7 +187,7 @@ class Provenance:
             store_format: Format of the store that wrote the array.
             stage: Stage that wrote the array.
             hash_stage: Key of ``spec_hashes`` to record; ``None`` means ``stage``.
-            columns: Column names of the array.
+            columns: One variable per entry along the column axis of the array.
             summary: Dataset summary, ``None`` if there is none.
             inputs: File name and sha256 of every input.
             config: Config the array depends on.

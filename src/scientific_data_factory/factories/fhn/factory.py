@@ -25,7 +25,7 @@ SPEC = FactorySpec(
         ),
     ),
     model=FitzhughNagumo(),
-    time_grid=TimeGrid(Nt=2000, dt=0.2),
+    grid=TimeGrid(Nt=2000, dt=0.2),
     statistics=SpikeStatistics(),
     index_selector=select_indices,
 )

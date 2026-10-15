@@ -166,7 +166,7 @@ STAGE_SPEC_FIELDS: dict[str, tuple[str, ...]] = {
 
 # spec fields never hashed: the command line can override them, and the values
 # actually used are written to each sidecar's config and checked there
-RUN_DEFAULT_FIELDS = ("splits", "seed", "n_replicas", "time_grid")
+RUN_DEFAULT_FIELDS = ("splits", "seed", "n_replicas", "grid")
 
 
 def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:

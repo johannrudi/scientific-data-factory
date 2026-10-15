@@ -96,10 +96,10 @@ class SummaryAccumulator:
         """Return the summary without changing the state.
 
         Returns:
-            Dict with keys ``columns`` (``Variable.to_dict()`` per variable),
-            ``mean``, ``std``, ``min``, ``max`` (lists of ``float``, ``None``
-            for a variable without finite values) and ``count_nan`` (list of
-            ``int``).
+            Dict with keys ``mean``, ``std``, ``min``, ``max`` (lists of
+            ``float``, ``None`` for a variable without finite values) and
+            ``count_nan`` (list of ``int``), one entry per variable in layout
+            order, aligned with the sidecar's top-level ``columns``.
         """
         has = self._count > 0
         std = np.sqrt(
@@ -111,7 +111,6 @@ class SummaryAccumulator:
             return [float(v) if h else None for v, h in zip(array, has, strict=True)]
 
         return {
-            "columns": [v.to_dict() for v in self.variable_layout.variables],
             "mean": values(self._mean),
             "std": values(std),
             "min": values(self._min),

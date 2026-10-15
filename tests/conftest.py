@@ -94,7 +94,7 @@ def toy_spec() -> FactorySpec:
         name="toy",
         prior=TOY_PRIOR,
         model=ToyModel(),
-        time_grid=TOY_GRID,
+        grid=TOY_GRID,
         statistics=ToyStats(),
         splits={"test": 4, "train": 6},
     )
@@ -107,7 +107,7 @@ def det_spec() -> FactorySpec:
         name="det",
         prior=TOY_PRIOR,
         model=DeterministicToyModel(),
-        time_grid=TOY_GRID,
+        grid=TOY_GRID,
         splits={"test": 4, "train": 6},
     )
 
@@ -121,7 +121,7 @@ def loaded_spec() -> FactorySpec:
             (Variable("a"), Variable("b")), {"test": Path("missing.npy")}
         ),
         model=ToyModel(),
-        time_grid=TOY_GRID,
+        grid=TOY_GRID,
         statistics=ToyStats(),
         splits={"test": 3, "train": 3},
     )

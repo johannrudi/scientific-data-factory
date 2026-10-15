@@ -132,18 +132,20 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         default=spec.n_replicas,
         help="replicas per sample; above 1 only for stochastic models",
     )
-    parser.add_argument(
-        "--Nt",
-        type=int,
-        default=spec.time_grid.Nt,
-        help="number of time points",
-    )
-    parser.add_argument(
-        "--dt",
-        type=float,
-        default=spec.time_grid.dt,
-        help="time step",
-    )
+    # only a time grid can be overridden from the command line
+    if isinstance(spec.grid, TimeGrid):
+        parser.add_argument(
+            "--Nt",
+            type=int,
+            default=spec.grid.Nt,
+            help="number of time points",
+        )
+        parser.add_argument(
+            "--dt",
+            type=float,
+            default=spec.grid.dt,
+            help="time step",
+        )
     parser.add_argument(
         "--seed",
         type=int,
@@ -403,13 +405,17 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     # create the target runs
     try:
         effective_spec = _apply_cli_overrides(spec, args)
-        time_grid = TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.time_grid.t0)
+        grid = (
+            TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.grid.t0)
+            if isinstance(spec.grid, TimeGrid)
+            else spec.grid
+        )
         runs = [
             RunConfig(
                 split=split,
                 n_samples=n_samples,
                 n_replicas=effective_spec.n_replicas,
-                time_grid=time_grid,
+                grid=grid,
                 seed=args.seed,
                 save_dir=args.save_dir,
                 dry_run=args.dry_run,

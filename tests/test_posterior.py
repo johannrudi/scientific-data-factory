@@ -24,8 +24,8 @@ from scientific_data_factory.posterior import (
 from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 
-SPEC = dataclasses.replace(FHN_SPEC, time_grid=TimeGrid(Nt=200, dt=0.2))
-LORENZ = dataclasses.replace(LORENZ_SPEC, time_grid=TimeGrid(Nt=40, dt=0.025))
+SPEC = dataclasses.replace(FHN_SPEC, grid=TimeGrid(Nt=200, dt=0.2))
+LORENZ = dataclasses.replace(LORENZ_SPEC, grid=TimeGrid(Nt=40, dt=0.025))
 THETA_TRUE = np.array([0.5, 0.3])
 LORENZ_THETA = np.array([10.0, 28.0, 8.0 / 3.0])
 OPERATOR = ObservationOperator(("x",), stride=5)
@@ -162,7 +162,7 @@ def test_observation_records_settings() -> None:
     assert (obs.seed, obs.rtol, obs.atol) == (3, 1e-7, 1e-9)
     assert obs.data.dtype == np.float64 and obs.sigma.dtype == np.float64
     assert obs.data.shape == (2, 50) and obs.sigma.shape == (2,)
-    np.testing.assert_array_equal(obs.timesteps, SPEC.time_grid.timesteps()[::4])
+    np.testing.assert_array_equal(obs.timesteps, SPEC.grid.points("timesteps")[::4])
     again = manufacture_observation(
         SPEC,
         obs.operator,
@@ -213,9 +213,7 @@ def test_unknown_state_name_raises() -> None:
 def test_stride_leaving_one_point_raises() -> None:
     """Check that a stride leaving one time point raises before any solve."""
     # the failing model raises SimulationError if it is ever solved
-    spec = dataclasses.replace(
-        SPEC, model=FailingModel(), time_grid=TimeGrid(Nt=10, dt=0.2)
-    )
+    spec = dataclasses.replace(SPEC, model=FailingModel(), grid=TimeGrid(Nt=10, dt=0.2))
     operator = ObservationOperator(("x",), stride=10)
     with pytest.raises(ValueError, match=r"Nt=10.*stride=10"):
         manufacture_observation(spec, operator, NOISE, THETA_TRUE, seed=0)

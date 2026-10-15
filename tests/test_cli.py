@@ -13,7 +13,7 @@ import pytest
 from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import ProvenanceError
 from scientific_data_factory.spec import FactorySpec
@@ -73,7 +73,7 @@ def test_help_shows_spec_defaults(
     """Check that --help shows the defaults of the spec."""
     monkeypatch.setenv("COLUMNS", "200")
     spec = dataclasses.replace(
-        toy_spec, seed=7, n_replicas=2, time_grid=TimeGrid(Nt=33, dt=0.25)
+        toy_spec, seed=7, n_replicas=2, grid=TimeGrid(Nt=33, dt=0.25)
     )
     with pytest.raises(SystemExit) as exc:
         cli.run(spec, ["--help"])
@@ -187,6 +187,27 @@ def test_user_errors_exit_2(
         cli.main(argv)
     assert exc.value.code == 2
     assert message in capsys.readouterr().err
+
+
+def test_rectilinear_grid_has_no_time_options(
+    det_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that a rectilinear grid has no --Nt and --dt, and the dry run prints it."""
+    grid = RectilinearGrid((Axis("q", (0.0, 1.0, 3.0)), Axis("x", (0.0, 2.0))))
+    spec = dataclasses.replace(det_spec, grid=grid)
+    save = ["--save-dir", str(tmp_path)]
+    for flag in ("--Nt", "--dt"):
+        with pytest.raises(SystemExit) as exc:
+            cli.run(spec, ["states", "--split", "test", flag, "5", *save])
+        assert exc.value.code == 2
+        assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
+    assert cli.run(spec, ["all", "--dry-run", *save]) == 0
+    out = capsys.readouterr().out
+    assert "grid: q: 3 points in [0, 3], x: 2 points in [0, 2]" in out
+    tag = "_".join(grid.tag())
+    assert f"det_q_{tag}.npy" in out
+    assert f"det_x_{tag}.npy" in out
+    assert f"det_record_{tag}.json" in out
 
 
 def test_n_processes_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

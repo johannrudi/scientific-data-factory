@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from helpers import time_grid
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.sidecar import read_sidecar
@@ -31,7 +32,8 @@ STOCHASTIC_ROWS = (0, 1, 5, 7)
 DETERMINISTIC = ("fhn", "lorenz63")
 STOCHASTIC = [n for n, s in FACTORIES.items() if type(s.model).stochastic]
 
-# freeze values generated with SciPy 1.18.1 and NumPy 2.5.3; regenerate them with
+# freeze values generated with SciPy 1.18.1 and NumPy 2.5.3 and reproduced exactly
+# with SciPy 1.17.1 and NumPy 2.4.6; regenerate them with
 # ``uv run python tests/test_states_baseline.py`` on the serial code only;
 # each entry maps (row, time index) to the values of the state variables
 Frozen = dict[tuple[int, int], list[float]]
@@ -109,7 +111,7 @@ def run_states(
         split="check",
         n_samples=N_SAMPLES,
         n_replicas=n_replicas,
-        time_grid=TimeGrid(Nt=NT, dt=spec.time_grid.dt),
+        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
         block_rows=BLOCK_ROWS,

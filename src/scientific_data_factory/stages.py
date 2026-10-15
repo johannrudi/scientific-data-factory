@@ -61,7 +61,7 @@ class RunConfig:
         n_samples: Number of distinct parameter samples.
         n_replicas: Replicas per sample; the files have
             ``n_samples * n_replicas`` rows.
-        time_grid: Time grid of the simulation.
+        grid: Grid of the states.
         seed: Base seed.
         save_dir: Root directory of the generated files.
         dtype: Dtype of the saved ``params``, ``states``, and ``stats``.
@@ -78,7 +78,7 @@ class RunConfig:
     split: str
     n_samples: int
     n_replicas: int
-    time_grid: TimeGrid
+    grid: Grid
     seed: int
     save_dir: Path
     dtype: DTypeLike = np.float32
@@ -160,7 +160,7 @@ def states_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the model tag and the time grid.
+        The path; the name carries the model tag and the grid tag.
     """
     return _path(
         spec,
@@ -170,24 +170,30 @@ def states_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.time_grid.tag(),
+        grid_tag=runconfig.grid.tag(),
     )
 
 
-def timesteps_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Return the path of the ``timesteps`` file.
+def axis_paths(spec: FactorySpec, runconfig: RunConfig) -> dict[str, Path]:
+    """Return the path of the coordinate file of every grid axis.
+
+    The files are shared by all splits.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
 
     Returns:
-        The path; the name carries only the time grid.
+        Path per axis name, in axis order; each name carries only the grid tag,
+        e.g. ``fhn_timesteps_Nt2000_dt0.2.npy``.
     """
-    name = axis_file_name(
-        spec.name, "timesteps", runconfig.time_grid.tag(), ext=runconfig.store.ext
-    )
-    return factory_dir(runconfig.save_dir, spec) / name
+    grid = runconfig.grid
+    directory = factory_dir(runconfig.save_dir, spec)
+    return {
+        axis: directory
+        / axis_file_name(spec.name, axis, grid.tag(), ext=runconfig.store.ext)
+        for axis in grid.axis_names
+    }
 
 
 def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
@@ -198,7 +204,7 @@ def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the model tag and the time grid.
+        The path; the name carries the model tag and the grid tag.
     """
     return _path(
         spec,
@@ -208,7 +214,7 @@ def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.time_grid.tag(),
+        grid_tag=runconfig.grid.tag(),
     )
 
 
@@ -235,9 +241,7 @@ def _print_config(
         "n_samples": runconfig.n_samples,
         "n_replicas": runconfig.n_replicas,
         "rows": runconfig.n_rows,
-        "Nt": runconfig.time_grid.Nt,
-        "dt": f"{runconfig.time_grid.dt:g}",
-        "t0": f"{runconfig.time_grid.t0:g}",
+        "grid": runconfig.grid.describe(),
         "seed": runconfig.seed,
         "dtype": np.dtype(runconfig.dtype).name,
         "save_dir": runconfig.save_dir,
@@ -302,9 +306,13 @@ def _create_command(spec: FactorySpec, runconfig: RunConfig, stage: str) -> str:
     if runconfig.seed != spec.seed:
         command += f" --seed {runconfig.seed}"
     command += f" --save-dir {shlex.quote(str(runconfig.save_dir))}"
-    grid = runconfig.time_grid
-    if stage in ("states", "stats") and (
-        grid.Nt != spec.time_grid.Nt or grid.dt != spec.time_grid.dt
+    # only a time grid can be overridden from the command line
+    grid = runconfig.grid
+    if (
+        stage in ("states", "stats")
+        and isinstance(grid, TimeGrid)
+        and isinstance(spec.grid, TimeGrid)
+        and (grid.Nt != spec.grid.Nt or grid.dt != spec.grid.dt)
     ):
         command += f" --Nt {grid.Nt} --dt {grid.dt:g}"
     for opt in type(spec.model).cli_options:
@@ -424,18 +432,6 @@ def _expected(
     return {"spec_sha256": spec_hash, **{f"config.{k}": config[k] for k in keys}}
 
 
-def _time_grid_dict(grid: TimeGrid) -> dict[str, Any]:
-    """Return the time grid as a JSON-serializable dict.
-
-    Args:
-        grid: Time grid.
-
-    Returns:
-        Dict with ``Nt``, ``dt``, and ``t0``.
-    """
-    return {"Nt": int(grid.Nt), "dt": float(grid.dt), "t0": float(grid.t0)}
-
-
 def _sidecar_split_config(runconfig: RunConfig) -> dict[str, Any]:
     """Return the sidecar config shared by every per-split file.
 
@@ -463,11 +459,11 @@ def _sidecar_simulation_config(
         runconfig: Run config.
 
     Returns:
-        The split config plus ``time_grid`` and ``model_options``.
+        The split config plus ``grid`` (``Grid.to_dict()``) and ``model_options``.
     """
     return {
         **_sidecar_split_config(runconfig),
-        "time_grid": _time_grid_dict(runconfig.time_grid),
+        "grid": runconfig.grid.to_dict(),
         "model_options": model_options(spec.model),
     }
 
@@ -571,7 +567,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         writer.info,
         store_format=runconfig.store.format,
         stage="params",
-        columns=variable_layout.names,
+        columns=variable_layout.variables,
         summary=acc.result(),
         inputs=sources,
         config=sidecar_config,
@@ -630,8 +626,8 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     in_path = params_path(spec, runconfig)
     out_path = states_path(spec, runconfig)
-    ts_path = timesteps_path(spec, runconfig)
-    _print_config(spec, runconfig, "states", [in_path], [out_path, ts_path])
+    axis_out = axis_paths(spec, runconfig)
+    _print_config(spec, runconfig, "states", [in_path], [out_path, *axis_out.values()])
     if runconfig.dry_run:
         return out_path
     prov = Provenance.start(spec, runconfig.spec_hashes)
@@ -654,20 +650,18 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
             f"({runconfig.n_rows}, {n_values})"
         )
     params_full = embed(spec.model, spec.prior.variables, params)
-    timesteps = runconfig.time_grid.timesteps()
+    grid = runconfig.grid
     n_rows = runconfig.n_rows
-    state_shape = (len(spec.model.state_names), runconfig.time_grid.Nt)
+    n_state_vars = len(spec.model.state_names)
+    # the model returns (n_state_vars, *grid.shape), the file holds flat points
+    model_shape = (n_state_vars, *grid.shape)
+    state_shape = (n_state_vars, grid.n_points)
     block = np.empty(
         (min(runconfig.block_rows, n_rows), *state_shape), dtype=runconfig.dtype
     )
     failed: list[int] = []
-    acc = SummaryAccumulator(
-        VariableLayout(
-            tuple(
-                Variable(n, runconfig.time_grid.shape) for n in spec.model.state_names
-            )
-        )
-    )
+    columns = tuple(Variable(n, grid.shape) for n in spec.model.state_names)
+    acc = SummaryAccumulator(VariableLayout(columns))
 
     rngs = (
         rng_for(
@@ -679,7 +673,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         for i_glo in range(n_rows)
     )
     tasks = zip(params_full, rngs)
-    simulate = partial(_try_simulate, spec.model, runconfig.time_grid)
+    simulate = partial(_try_simulate, spec.model, grid)
 
     with (
         writing(
@@ -704,14 +698,15 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
                     bar.set_postfix(failed=len(failed), refresh=False)
                     bar.update(1)
                     continue
-                if state.shape != state_shape:
+                # check before the reshape, so it cannot hide a wrong shape
+                if state.shape != model_shape:
                     raise ValueError(
                         f"factory {spec.name!r}: simulate returned shape "
-                        f"{state.shape} for row {i_glo}, expected {state_shape}"
+                        f"{state.shape} for row {i_glo}, expected {model_shape}"
                     )
                 # check after the cast, so overflow to inf also counts
                 with np.errstate(over="ignore", invalid="ignore"):
-                    block[i_loc] = state
+                    block[i_loc] = state.reshape(state_shape)
                 if not np.isfinite(block[i_loc]).all():
                     failed.append(i_glo)
                 bar.set_postfix(failed=len(failed), refresh=False)
@@ -728,7 +723,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         writer.info,
         store_format=runconfig.store.format,
         stage="states",
-        columns=spec.model.state_names,
+        columns=columns,
         summary=acc.result(),
         inputs=[params_input],
         config=sidecar_config,
@@ -740,21 +735,25 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         duration_s=duration_s,
     )
 
-    with writing(runconfig.store, ts_path, timesteps.shape, np.float64) as ts_writer:
-        ts_writer.write(slice(0, timesteps.shape[0]), timesteps)
-    # the timesteps file is shared by all splits; its sidecar has no split data
-    prov.sidecar(
-        ts_writer.info,
-        store_format=runconfig.store.format,
-        stage="states",
-        columns=["t"],
-        summary=None,
-        inputs=(),
-        config={"time_grid": sidecar_config["time_grid"]},
-        seed=None,
-        shared=True,
-        duration_s=duration_s,
-    )
+    # the axis files are shared by all splits; their sidecars have no split data
+    for axis, axis_path in axis_out.items():
+        points = grid.points(axis)
+        with writing(
+            runconfig.store, axis_path, points.shape, np.float64
+        ) as axis_writer:
+            axis_writer.write(slice(0, points.shape[0]), points)
+        prov.sidecar(
+            axis_writer.info,
+            store_format=runconfig.store.format,
+            stage="states",
+            columns=(),
+            summary=None,
+            inputs=(),
+            config={"grid": sidecar_config["grid"]},
+            seed=None,
+            shared=True,
+            duration_s=duration_s,
+        )
     return out_path
 
 
@@ -772,12 +771,12 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         statistics.
 
     Raises:
-        FileNotFoundError: If the ``states`` or ``timesteps`` file is missing.
+        FileNotFoundError: If the ``states`` file or an axis file is missing.
         ProvenanceError: If an input sidecar is missing, an input changed after
             it was written, or a recorded field differs from this run: the
-            ``states`` spec hash, seed, ``n_replicas``, time grid, and model
-            options for ``states``; only the time grid for ``timesteps``.
-        ValueError: If the timesteps or a statistics vector have the wrong shape.
+            ``states`` spec hash, seed, ``n_replicas``, grid, and model
+            options for ``states``; only the grid for an axis file.
+        ValueError: If an axis file or a statistics vector has the wrong shape.
     """
     stage_desc = f"{spec.name} {runconfig.split} stats"
 
@@ -786,10 +785,11 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         return None
 
     statistics = spec.statistics
+    grid = runconfig.grid
     states_in = states_path(spec, runconfig)
-    ts_in = timesteps_path(spec, runconfig)
+    axis_in = axis_paths(spec, runconfig)
     out_path = stats_path(spec, runconfig)
-    _print_config(spec, runconfig, "stats", [states_in, ts_in], [out_path])
+    _print_config(spec, runconfig, "stats", [states_in, *axis_in.values()], [out_path])
     if runconfig.dry_run:
         return out_path
     prov = Provenance.start(spec, runconfig.spec_hashes)
@@ -806,34 +806,38 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         _expected(
             prov.spec_hashes["states"],
             sidecar_config,
-            ("seed", "n_replicas", "time_grid", "model_options"),
+            ("seed", "n_replicas", "grid", "model_options"),
         ),
         prov,
     )
     states_input = _input_entry(states_in, states_sidecar)
-    timesteps = _open_input(spec, runconfig, ts_in, "states")
-    ts_sidecar = _checked_input(
-        spec,
-        runconfig,
-        ts_in,
-        "states",
-        {"config.time_grid": sidecar_config["time_grid"]},
-        prov,
-    )
-    ts_input = _input_entry(ts_in, ts_sidecar)
-    if timesteps.shape != (runconfig.time_grid.Nt,):
-        raise ValueError(
-            f"timesteps file {ts_in} has shape {timesteps.shape}, expected "
-            f"({runconfig.time_grid.Nt},)"
+    # check each axis file by its sidecar and shape; the sha256 ties its values
+    # to the recorded grid
+    axis_inputs: list[dict[str, str]] = []
+    for (axis, axis_path), size in zip(axis_in.items(), grid.shape, strict=True):
+        points = _open_input(spec, runconfig, axis_path, "states")
+        axis_sidecar = _checked_input(
+            spec,
+            runconfig,
+            axis_path,
+            "states",
+            {"config.grid": sidecar_config["grid"]},
+            prov,
         )
+        axis_inputs.append(_input_entry(axis_path, axis_sidecar))
+        if points.shape != (size,):
+            raise ValueError(
+                f"axis file {axis_path} of axis {axis!r} has shape {points.shape}, "
+                f"expected ({size},)"
+            )
+    model_shape = (len(spec.model.state_names), *grid.shape)
     n_rows = runconfig.n_rows
     stats_shape = (len(statistics.names),)
     block = np.empty(
         (min(runconfig.block_rows, n_rows), *stats_shape), dtype=runconfig.dtype
     )
-    acc = SummaryAccumulator(
-        VariableLayout(tuple(Variable(n) for n in statistics.names))
-    )
+    columns = tuple(Variable(n) for n in statistics.names)
+    acc = SummaryAccumulator(VariableLayout(columns))
 
     with (
         writing(
@@ -849,7 +853,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
             stop = min(start + runconfig.block_rows, n_rows)
             for i in range(start, stop):
                 stats = np.asarray(
-                    statistics.compute(states[i], runconfig.time_grid),
+                    statistics.compute(states[i].reshape(model_shape), grid),
                     dtype=np.float64,
                 )
                 if stats.shape != stats_shape:
@@ -864,9 +868,9 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         writer.info,
         store_format=runconfig.store.format,
         stage="stats",
-        columns=statistics.names,
+        columns=columns,
         summary=acc.result(),
-        inputs=[states_input, ts_input],
+        inputs=[states_input, *axis_inputs],
         config=sidecar_config,
         seed=None,
     )

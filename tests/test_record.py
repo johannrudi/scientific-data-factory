@@ -55,7 +55,9 @@ def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> N
     directory = tmp_path / "det"
     assert not list(directory.glob("*stats*"))
     record = json.loads((directory / "det_record_Nt20_dt0.5.json").read_text())
-    assert list(record["artifacts"]) == ["test", "train", "timesteps"]
+    assert list(record["artifacts"]) == ["test", "train", "grid"]
+    assert list(record["artifacts"]["grid"]) == ["timesteps"]
+    assert record["config"]["grid"] == {"type": "time", "Nt": 20, "dt": 0.5, "t0": 0.0}
     for split in ("test", "train"):
         assert list(record["artifacts"][split]) == ["params", "states"]
     assert "stats" not in record["scales"]

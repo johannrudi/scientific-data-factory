@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 import scipy
 
+from helpers import time_grid
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.grid import TimeGrid
@@ -232,7 +233,7 @@ def run_stages(spec: FactorySpec, save_dir: Path) -> StagePaths:
         split=SPLIT,
         n_samples=N_SAMPLES,
         n_replicas=N_REPLICAS[spec.name],
-        time_grid=TimeGrid(Nt=NT, dt=spec.time_grid.dt),
+        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
     )
@@ -265,7 +266,7 @@ def load_timesteps(paths: StagePaths, name: str) -> np.ndarray:
     Returns:
         The time points.
     """
-    dt = FACTORIES[name].time_grid.dt
+    dt = time_grid(FACTORIES[name]).dt
     return np.load(paths.params.parent / f"{name}_timesteps_Nt{NT}_dt{dt:g}.npy")
 
 

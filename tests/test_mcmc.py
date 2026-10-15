@@ -10,7 +10,7 @@ from typing import Any, NamedTuple
 import numpy as np
 import pytest
 
-from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
+from helpers import TINY_MCMC_CONFIG, fail_if_called, time_grid, write_mcmc_config
 from scientific_data_factory import mcmc
 from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC
@@ -118,7 +118,7 @@ def test_load_config_orders_theta_true_by_prior_names(tmp_path: Path) -> None:
         noise=AR1Noise(0.05, 0.7),
         theta_true=(0.7, 0.8),
         observation_seed=0,
-        time_grid=TimeGrid(Nt=200, dt=0.2, t0=FHN_SPEC.time_grid.t0),
+        time_grid=TimeGrid(Nt=200, dt=0.2, t0=time_grid(FHN_SPEC).t0),
         sampler=EmceeConfig(n_walkers=4, move="de"),
         n_steps=20,
         sampler_seed=1,
@@ -263,7 +263,8 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         assert array.shape == shape
         assert array.dtype == dtype
         sidecar = read_sidecar(paths[datatype])
-        assert sidecar["columns"] == columns
+        shape = [NT_OBS] if datatype == "observation" else []
+        assert sidecar["columns"] == [{"name": c, "shape": shape} for c in columns]
         assert sidecar["activity"]["stage"] == "mcmc"
         assert sidecar["activity"]["inputs"] == []
         assert sidecar["activity"]["seed"] == {
@@ -279,10 +280,7 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         if datatype == "timesteps":
             assert sidecar["summary"] is None
         else:
-            shape = [NT_OBS] if datatype == "observation" else []
-            assert sidecar["summary"]["columns"] == [
-                {"name": c, "shape": shape} for c in columns
-            ]
+            assert len(sidecar["summary"]["count_nan"]) == len(columns)
     observation = read_sidecar(paths["observation"])
     assert "reproducible" in observation["config"]
     assert observation["config"]["observation"]["theta_true"] == {
@@ -371,8 +369,8 @@ def test_invalid_sidecar_content_writes_nothing(
 def test_time_grid_override_keeps_spec_hash(tmp_path: Path) -> None:
     """Check that the config's time grid is applied without changing the spec hash."""
     run = prepared(write_mcmc_config(tmp_path))
-    assert run.spec.time_grid == TimeGrid(Nt=200, dt=0.2)
-    assert run.spec.time_grid != FHN_SPEC.time_grid
+    assert run.spec.grid == TimeGrid(Nt=200, dt=0.2)
+    assert run.spec.grid != FHN_SPEC.grid
     for stage in ("params", "states", "stats", "finalize"):
         assert stage_spec_sha256(run.spec, stage) == stage_spec_sha256(FHN_SPEC, stage)
 

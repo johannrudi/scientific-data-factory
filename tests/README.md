@@ -228,7 +228,7 @@ Code under test: `record.py` (`generate_record`), including how it checks a sele
 
 | Test | Checks that |
 |---|---|
-| `test_finalize_without_statistics` | A factory without statistics has no stats in its record, and its selector gets `stats=None`. |
+| `test_finalize_without_statistics` | A factory without statistics has no stats in its record, and its selector gets `stats=None`; the record lists the axis files under `artifacts["grid"]` and the grid under `config.grid`. |
 | `test_out_of_range_samples_raise` | A selector returning a sample outside the slice raises. |
 | `test_bare_array_is_wrapped` | A bare array becomes an index set without info, with absolute samples and rows. |
 | `test_replicas_give_sample_level_slices` | Selectors see one row per sample with `R=3`, and the record lists the rows of all replicas. |
@@ -265,14 +265,14 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 |---|---|
 | `test_round_trip` | A written sidecar reads back with its fields in order. |
 | `test_corrupt_sidecar_raises` | A sidecar that is not a JSON object raises naming its path. |
-| `test_nan_statistics_are_counted` | `count_nan` is right for stats with known NaN rows and 0 for the states. |
+| `test_nan_statistics_are_counted` | `count_nan` is right for stats with known NaN rows and 0 for the states; the column entries are top-level only. |
 | `test_states_rejects_other_seed_and_edited_params` | `states` refuses params of another seed or an edited file. |
 | `test_states_rejects_other_n_replicas` | `states` refuses a params file recorded with other replicas. |
 | `test_missing_sidecar_names_command` | A missing sidecar names the command with the model option. |
 | `test_other_git_commit_warns` | A params sidecar of another commit warns, not fails. |
 | `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the params sidecar, and later stages run without it. |
-| `test_timesteps_sidecar_has_only_time_grid` | The timesteps sidecar holds only the time grid. |
-| `test_split_order_does_not_matter` | Rewriting timesteps from another split keeps stats valid. |
+| `test_axis_sidecar_has_only_grid` | The axis file sidecar holds only the grid and no columns; the states sidecar has the column entry `{"name": "v0", "shape": [20]}`. |
+| `test_split_order_does_not_matter` | Rewriting the axis file from another split keeps stats valid. |
 | `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
 | `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
 
@@ -300,6 +300,8 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
 | `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
+| `test_states_and_stats_on_rectilinear_grid` | On a two-axis `RectilinearGrid`, the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `compute` gets `(n_state_vars, *grid.shape)`, and stats record the states and axis files as inputs. |
+| `test_states_reject_flat_model_output` | A model output of the right size but flat shape raises before the reshape. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
 | `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
 | `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
@@ -322,6 +324,7 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 | `test_scaling_none_and_unknown` | `none` gives identity scales and an unknown method raises. |
 | `test_get_prior_stddev_raises` | A prior without a stddev raises naming its class. |
 | `test_get_prior_stddev` | `get_prior_stddev` returns the stddev of priors that have one. |
+| `test_get_prior_stddev_repeats_per_element` | An array variable's stddev is repeated over its elements, for a Gaussian and a loaded prior. |
 | `test_nearest_in_stddev_units` | Distances in prior stddevs pick another row than raw distances. |
 | `test_duplicate_target_raises` | Two targets selecting the same sample raise `DuplicateSelectionError`. |
 | `test_bad_shapes_raise` | Empty params and mismatching shapes raise. |
@@ -335,6 +338,7 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 | `test_shell_points_zero_rotation_keeps_directions` | `shell_rotation=0` gives the same directions in every shell. |
 | `test_shell_points_invalid_inputs` | Infeasible means, stds, quantiles, or `n_shell` raise `ValueError`. |
 | `test_shell_points_accept_truncated_gaussian_prior` | A truncated Gaussian prior gives the same points as a Gaussian. |
+| `test_shell_points_repeat_array_variable` | An array variable gives one dimension per element, the same points as scalars with repeated moments. |
 | `test_shell_points_reject_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
 
 ### `test_summary.py`
@@ -343,8 +347,8 @@ Code under test: `summary.py` (`SummaryAccumulator`), fed with blocks of flat ve
 
 | Test | Checks that |
 |---|---|
-| `test_blocks_equal_numpy_with_nan` | Block-wise results for scalar variables equal numpy on the full array with NaN. |
-| `test_state_pooling_over_samples_and_time` | States with one `Variable(name, (Nt,))` each are pooled over samples and timesteps, and `result` returns each variable's `to_dict()`. |
+| `test_blocks_equal_numpy_with_nan` | Block-wise results for scalar variables equal numpy on the full array with NaN, and `result` has no `columns` key. |
+| `test_state_pooling_over_samples_and_time` | States with one `Variable(name, (Nt,))` each are pooled over samples and timesteps. |
 | `test_variable_pools_its_elements` | Each variable, scalar or array, for `(rows, n_values)` and `(steps, chains, n_values)` blocks, has the summary of all its elements over the leading axes, with NaN and inf. |
 | `test_column_without_finite_values_gives_none` | A variable of only NaN gives `None` and counts every value. |
 | `test_block_without_trailing_n_values_raises` | A block whose trailing axes do not hold exactly `n_values` entries raises. |
@@ -432,6 +436,7 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_replicas_in_names_and_rejected_for_deterministic` | `toy` gets `_R2` names, and the error names the deterministic model. |
 | `test_listings_exit_zero` | The bare command lists factories and a factory lists stages. |
 | `test_user_errors_exit_2` | User errors exit with status 2 and a message, including `--n-processes 0` and `--n-processes 2` with `params`, `stats`, or `finalize`. |
+| `test_rectilinear_grid_has_no_time_options` | A spec on a `RectilinearGrid` rejects `--Nt` and `--dt`, and its dry run prints the grid and the axis and record names with the grid tag. |
 | `test_n_processes_flag` | `--n-processes 2` writes the same states bytes as the default run, and a dry run prints `n_processes: 2`. |
 | `test_unknown_factory` | An unknown factory returns status 2 and names the known ones. |
 | `test_dirty_all` | `all` on a dirty tree runs only with the flag or the variable set to 1. |

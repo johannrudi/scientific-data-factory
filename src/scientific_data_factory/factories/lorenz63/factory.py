@@ -23,7 +23,7 @@ SPEC = FactorySpec(
         ),
     ),
     model=Lorenz63(),
-    time_grid=TimeGrid(Nt=4000, dt=0.025),
+    grid=TimeGrid(Nt=4000, dt=0.025),
     accept=Lorenz63.parameters_valid,
     index_selector=select_indices,
 )

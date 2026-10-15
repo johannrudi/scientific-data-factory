@@ -6,8 +6,10 @@ from typing import Any, NoReturn
 
 import numpy as np
 
+from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
+from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.subsets import DatasetSlice
 
 
@@ -179,8 +181,8 @@ def dataset_slice(
 
     Returns:
         Slice with one replica, states of shape
-        ``(n, 1, n_state_vars, n_timesteps)``, timesteps ``0, 1, ...``, and no
-        statistics.
+        ``(n, 1, n_state_vars, n_timesteps)``, the time grid ``0, 1, ...``, and
+        no statistics.
     """
     params = np.asarray(params, dtype=np.float64)
     n = len(params)
@@ -190,6 +192,23 @@ def dataset_slice(
         params=params,
         states=np.zeros((n, 1, n_state_vars, n_timesteps)),
         stats=None,
-        timesteps=np.arange(float(n_timesteps)),
+        grid=TimeGrid(Nt=n_timesteps, dt=1.0),
         prior=prior,
     )
+
+
+def time_grid(spec: FactorySpec) -> TimeGrid:
+    """Return the grid of a spec as a time grid.
+
+    Args:
+        spec: Factory spec on a time grid.
+
+    Returns:
+        ``spec.grid``.
+
+    Raises:
+        TypeError: If the spec has another grid.
+    """
+    if not isinstance(spec.grid, TimeGrid):
+        raise TypeError(f"factory {spec.name!r} has no time grid: {spec.grid}")
+    return spec.grid

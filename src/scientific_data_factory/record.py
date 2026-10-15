@@ -33,11 +33,10 @@ from scientific_data_factory.stages import (
     _print_block,
     _sidecar_simulation_config,
     _sidecar_split_config,
-    _time_grid_dict,
+    axis_paths,
     params_path,
     states_path,
     stats_path,
-    timesteps_path,
 )
 from scientific_data_factory.subsets import (
     DatasetSlice,
@@ -52,7 +51,7 @@ RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
 
 _PARAMS_KEYS = ("seed", "n_replicas", "n_samples")
-_SIMULATION_KEYS = (*_PARAMS_KEYS, "time_grid", "model_options")
+_SIMULATION_KEYS = (*_PARAMS_KEYS, "grid", "model_options")
 
 
 def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
@@ -60,17 +59,18 @@ def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     Args:
         spec: Factory spec.
-        runconfig: Run config; gives ``save_dir``, ``n_replicas``, and the time grid.
+        runconfig: Run config; gives ``save_dir``, ``n_replicas``, and the grid.
 
     Returns:
-        ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...]_Nt{Nt}_dt{dt}.json``.
+        ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...][_{grid tag
+        token}...].json``, e.g. ``..._Nt2000_dt0.2.json`` for a time grid.
     """
     name = file_name(
         spec.name,
         "record",
         tag=model_tag(spec.model),
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.time_grid.tag(),
+        grid_tag=runconfig.grid.tag(),
         ext="json",
     )
     return factory_dir(runconfig.save_dir, spec) / name
@@ -90,7 +90,7 @@ def _runs_by_split(
 
     Raises:
         ValueError: If the runs do not cover exactly ``spec.splits`` or differ
-            in ``n_replicas``, ``time_grid``, ``seed``, ``save_dir``, ``store``,
+            in ``n_replicas``, ``grid``, ``seed``, ``save_dir``, ``store``,
             or ``spec_hashes``.
     """
     given = [runconfig.split for runconfig in runs]
@@ -101,7 +101,7 @@ def _runs_by_split(
         )
     first = runs[0]
     for runconfig in runs[1:]:
-        for key in ("n_replicas", "time_grid", "seed", "save_dir", "spec_hashes"):
+        for key in ("n_replicas", "grid", "seed", "save_dir", "spec_hashes"):
             if getattr(runconfig, key) != getattr(first, key):
                 raise ValueError(
                     f"factory {spec.name!r}: runs differ in {key}: "
@@ -128,8 +128,9 @@ def _input_files(
 
     Returns:
         ``(split, datatype, runconfig, path)`` per array: ``params``, ``states``, and
-        ``stats`` (with statistics) per split, then the shared ``timesteps``
-        with the split ``""`` and the run config of the first split.
+        ``stats`` (with statistics) per split, then the shared axis files with
+        the split ``""``, the axis name as datatype, and the run config of the
+        first split.
     """
     files: list[tuple[str, str, RunConfig, Path]] = []
     for split, runconfig in runs.items():
@@ -138,7 +139,8 @@ def _input_files(
         if spec.statistics is not None:
             files.append((split, "stats", runconfig, stats_path(spec, runconfig)))
     first = next(iter(runs.values()))
-    files.append(("", "timesteps", first, timesteps_path(spec, first)))
+    for axis, path in axis_paths(spec, first).items():
+        files.append(("", axis, first, path))
     return files
 
 
@@ -164,9 +166,7 @@ def _print_finalize_config(
         "stage": "finalize",
         "splits": ", ".join(f"{s}={r.n_samples}" for s, r in runs.items()),
         "n_replicas": first.n_replicas,
-        "Nt": first.time_grid.Nt,
-        "dt": f"{first.time_grid.dt:g}",
-        "t0": f"{first.time_grid.t0:g}",
+        "grid": first.grid.describe(),
         "seed": first.seed,
         "save_dir": first.save_dir,
     }
@@ -232,10 +232,10 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     """Check every split's files and write the record of the factory.
 
     Reads the sidecars of ``params``, ``states``, ``stats`` (with statistics)
-    per split and the shared ``timesteps``, builds the subsets, computes the
+    per split and of the shared axis files, builds the subsets, computes the
     scales over the training subset, calls the index selector per subset, and
-    writes ``{name}_record[_R{R}][_{tag token}...]_Nt{Nt}_dt{dt}.json``. A
-    loaded parameter file is not opened; its sidecar entry is copied.
+    writes the record at ``record_path``. A loaded parameter file is not
+    opened; its sidecar entry is copied.
 
     Args:
         spec: Factory spec with the command line overrides applied.
@@ -254,7 +254,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     by_split = _runs_by_split(spec, runs)
     first = next(iter(by_split.values()))
     R = first.n_replicas
-    grid = first.time_grid
+    grid = first.grid
     dry_run = any(runconfig.dry_run for runconfig in runs)
     files = _input_files(spec, by_split)
     out_path = record_path(spec, first)
@@ -272,10 +272,11 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     loaded_files: dict[str, dict[str, Any]] = {}
     hashes = prov.spec_hashes
     for split, datatype, runconfig, path in files:
-        # the shared timesteps file is checked for its time grid only
-        stage = "states" if datatype == "timesteps" else datatype
-        if datatype == "timesteps":
-            expected = {"config.time_grid": _time_grid_dict(grid)}
+        # a shared axis file (split "") is checked for its grid only
+        is_axis = split == ""
+        stage = "states" if is_axis else datatype
+        if is_axis:
+            expected = {"config.grid": grid.to_dict()}
         elif datatype == "params":
             expected = _expected(
                 hashes["params"], _sidecar_split_config(runconfig), _PARAMS_KEYS
@@ -293,8 +294,8 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             )
         sidecar = _checked_input(spec, runconfig, path, stage, expected, prov)
         entry = _input_entry(path, sidecar)
-        if datatype == "timesteps":
-            artifacts["timesteps"] = entry
+        if is_axis:
+            artifacts.setdefault("grid", {})[datatype] = entry
             continue
         artifacts.setdefault(split, {})[datatype] = entry
         loaded = sidecar.get("config", {}).get("loaded_param_file")
@@ -312,7 +313,6 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
 
     # open every array as a memory map and scale over the training subset only
     train = subsets["train"]
-    grid = next(iter(by_split.values())).time_grid
     scaled: list[
         tuple[str, Callable[[FactorySpec, RunConfig], Path], VariableLayout]
     ] = [
@@ -350,8 +350,6 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             variable_layout,
             spec.scaling.get(datatype, "standardize"),
         )
-    timesteps = first.store.open(timesteps_path(spec, first), mmap=True)
-
     # select the index sets of every subset on sample-level views
     n_vars = len(spec.model.state_names)
     n_stats = len(spec.statistics.names) if spec.statistics is not None else 0
@@ -368,13 +366,15 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             subset=name,
             n_replicas=R,
             params=arrays["params"][subset.split][r0:r1:R],
-            states=arrays["states"][subset.split][r0:r1].reshape(n, R, n_vars, grid.Nt),
+            states=arrays["states"][subset.split][r0:r1].reshape(
+                n, R, n_vars, *grid.shape
+            ),
             stats=(
                 None
                 if stats is None
                 else stats[subset.split][r0:r1].reshape(n, R, n_stats)
             ),
-            timesteps=timesteps,
+            grid=grid,
             prior=spec.prior,
         )
         result = selector(data, rng_for(first.seed, name, FINALIZE_STAGE))
@@ -404,7 +404,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         "config": {
             "seed": first.seed,
             "n_replicas": R,
-            "time_grid": _time_grid_dict(grid),
+            "grid": grid.to_dict(),
             "model_options": model_options(spec.model),
             "splits": {
                 split: runconfig.n_samples for split, runconfig in by_split.items()

@@ -39,7 +39,7 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, n_processes: int) -> RunC
         split="check",
         n_samples=N_SAMPLES,
         n_replicas=1,
-        time_grid=spec.time_grid,
+        grid=spec.grid,
         seed=0,
         save_dir=save_dir,
         n_processes=n_processes,

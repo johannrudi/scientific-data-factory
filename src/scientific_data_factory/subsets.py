@@ -7,6 +7,7 @@ from typing import Any, Protocol
 import numpy as np
 from scipy.stats import chi2, norm
 
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.prior import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variable import VariableLayout
@@ -42,12 +43,12 @@ class DatasetSlice:
     Attributes:
         subset: Subset name.
         n_replicas: Replicas per sample, ``R``.
-        params: Parameters of shape ``(n, n_params)``, one row per sample.
-        states: States of shape ``(n, R, n_state_vars, Nt)``, a memory-mapped
-            view.
+        params: Parameters of shape ``(n, n_values)``, one row per sample.
+        states: States of shape ``(n, R, n_state_vars, *grid.shape)``, a
+            memory-mapped view.
         stats: Statistics of shape ``(n, R, n_stats)``, or ``None`` without
             statistics.
-        timesteps: Time points of shape ``(Nt,)``.
+        grid: Grid of the states.
         prior: Prior of the factory.
     """
 
@@ -56,7 +57,7 @@ class DatasetSlice:
     params: np.ndarray
     states: np.ndarray
     stats: np.ndarray | None
-    timesteps: np.ndarray
+    grid: Grid
     prior: Prior
 
 
@@ -193,14 +194,29 @@ def compute_scale(
     }
 
 
-def get_prior_stddev(prior: Prior) -> np.ndarray:
-    """Return the per-parameter scale of a prior for nearest-parameter distances.
+def per_element(prior: Prior, values: Sequence[float]) -> np.ndarray:
+    """Repeat one value per prior variable over the variable's elements.
 
     Args:
-        prior: Prior with a ``stddev`` attribute.
+        prior: Prior whose variables give the number of elements.
+        values: One value per variable.
 
     Returns:
-        Float64 array of shape ``(n_params,)``.
+        Float64 array of shape ``(n_values,)``, aligned with the flat layout.
+    """
+    sizes = VariableLayout(prior.variables).sizes
+    return np.repeat(np.asarray(values, dtype=np.float64), sizes)
+
+
+def get_prior_stddev(prior: Prior) -> np.ndarray:
+    """Return the per-element scale of a prior for nearest-parameter distances.
+
+    Args:
+        prior: Prior with a ``stddev`` attribute, one value per variable.
+
+    Returns:
+        Float64 array of shape ``(n_values,)``, each variable's ``stddev``
+        repeated over its elements.
 
     Raises:
         ValueError: If the prior has no ``stddev`` or it is ``None``; the
@@ -209,7 +225,7 @@ def get_prior_stddev(prior: Prior) -> np.ndarray:
     stddev = getattr(prior, "stddev", None)
     if stddev is None:
         raise ValueError(f"prior {type(prior).__name__} has no stddev")
-    return np.asarray(stddev, dtype=np.float64)
+    return per_element(prior, stddev)
 
 
 def nearest_param_indices(
@@ -388,7 +404,8 @@ def representative_gaussian_quantile_shell_points(
 
     Use the mean and generate points on shells of the Gaussian, one shell per
     quantile. The mean and standard deviations come from the prior of ``data``,
-    and the dimension ``d`` is the number of parameters. Shell ``k`` has
+    each variable's value repeated over its elements, and the dimension ``d``
+    is ``n_values``. Shell ``k`` has
     directions rotated by ``offset + k * shell_rotation`` in each disjoint
     coordinate pair, so shells do not line up.
 
@@ -419,8 +436,8 @@ def representative_gaussian_quantile_shell_points(
             f"{type(prior).__name__}"
         )
 
-    mean = np.asarray(prior.mean, dtype=np.float64)
-    std = np.asarray(prior.stddev, dtype=np.float64)
+    mean = per_element(prior, prior.mean)
+    std = per_element(prior, prior.stddev)
     quantiles = np.asarray(quantiles, dtype=np.float64)
 
     # check invariants guaranteed by the Gaussian priors

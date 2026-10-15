@@ -18,7 +18,7 @@ SPEC = FactorySpec(
         stddev=(0.05, 0.01),
     ),
     model=AR1(),
-    time_grid=TimeGrid(Nt=2000, dt=0.2),
+    grid=TimeGrid(Nt=2000, dt=0.2),
     accept=AR1.parameters_valid,
     n_replicas=1,
     index_selector=select_indices,

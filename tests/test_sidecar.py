@@ -24,13 +24,13 @@ from scientific_data_factory.sidecar import (
 from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
+    axis_paths,
     generate_params,
     generate_states,
     generate_stats,
     params_path,
     states_path,
     stats_path,
-    timesteps_path,
 )
 from scientific_data_factory.variable import Variable
 
@@ -41,7 +41,7 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConf
         split="test",
         n_samples=spec.splits["test"],
         n_replicas=spec.n_replicas,
-        time_grid=spec.time_grid,
+        grid=spec.grid,
         seed=spec.seed,
         save_dir=save_dir,
     )
@@ -109,7 +109,7 @@ def line_spec(path: Path, n: int) -> FactorySpec:
         name="line",
         prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
         model=LineModel(),
-        time_grid=TimeGrid(Nt=10, dt=0.5),
+        grid=TimeGrid(Nt=10, dt=0.5),
         statistics=MarkedNanStats(),
         splits={"test": n, "train": n},
     )
@@ -129,8 +129,8 @@ def test_round_trip(tmp_path: Path) -> None:
         "format": "npy",
         "shape": [2, 1],
         "dtype": "float32",
-        "columns": ["a"],
-        "summary": {"columns": ["a"], "mean": [1.0]},
+        "columns": [{"name": "a", "shape": []}],
+        "summary": {"mean": [1.0]},
         "activity": {
             "stage": "params",
             "started": "2026-10-06T00:00:00Z",
@@ -145,8 +145,8 @@ def test_round_trip(tmp_path: Path) -> None:
     written = write_sidecar(
         w.info,
         stage="params",
-        columns=("a",),
-        summary={"columns": ["a"], "mean": [1.0]},
+        columns=(Variable("a"),),
+        summary={"mean": [1.0]},
         inputs=[{"file": "f", "sha256": "s"}],
         store_format="npy",
         config={"split": "test", "seed": 0},
@@ -186,11 +186,13 @@ def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     states = generate_states(spec, runconfig)
     stats = generate_stats(spec, runconfig)
     assert stats is not None
-    summary = read_sidecar(stats)["summary"]
-    assert summary["columns"] == [
+    data = read_sidecar(stats)
+    assert data["columns"] == [
         {"name": "a", "shape": []},
         {"name": "twice", "shape": []},
     ]
+    summary = data["summary"]
+    assert "columns" not in summary
     assert summary["count_nan"] == [2, 2]
     # the finite rows have a in {0, 2, 4}
     assert summary["mean"] == pytest.approx([2.0, 4.0])
@@ -282,20 +284,21 @@ def test_loaded_params_recorded_and_not_rechecked(tmp_path: Path) -> None:
         cli.main(["toyloaded", "states", *save])
 
 
-def test_timesteps_sidecar_has_only_time_grid(
-    toy_spec: FactorySpec, tmp_path: Path
-) -> None:
-    """Check that the timesteps sidecar holds only the time grid (#52)."""
+def test_axis_sidecar_has_only_grid(toy_spec: FactorySpec, tmp_path: Path) -> None:
+    """Check that the axis file sidecar holds only the grid (#52)."""
     runconfig = build_runconfig(toy_spec, tmp_path)
     generate_params(toy_spec, runconfig)
     generate_states(toy_spec, runconfig)
-    data = read_sidecar(timesteps_path(toy_spec, runconfig))
-    assert data["config"] == {"time_grid": {"Nt": 20, "dt": 0.5, "t0": 0.0}}
+    paths = axis_paths(toy_spec, runconfig)
+    assert list(paths) == ["timesteps"]
+    data = read_sidecar(paths["timesteps"])
+    assert data["config"] == {"grid": {"type": "time", "Nt": 20, "dt": 0.5, "t0": 0.0}}
     assert "seed" not in data["activity"]
     assert "inputs" not in data["activity"]
     assert data["summary"] is None
-    assert data["columns"] == ["t"]
+    assert data["columns"] == []
     states = read_sidecar(states_path(toy_spec, runconfig))
+    assert states["columns"] == [{"name": "v0", "shape": [20]}]
     assert states["activity"]["inputs"] == [
         {
             "file": params_path(toy_spec, runconfig).name,
@@ -306,7 +309,7 @@ def test_timesteps_sidecar_has_only_time_grid(
 
 
 def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> None:
-    """Check that rewriting timesteps from another split keeps stats valid (#52)."""
+    """Check that rewriting the axis file from another split keeps stats valid (#52)."""
     test = build_runconfig(toy_spec, tmp_path)
     train = build_runconfig(toy_spec, tmp_path, split="train", n_samples=6)
     for runconfig in (test, train):
@@ -314,7 +317,7 @@ def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> N
     generate_states(toy_spec, test)
     generate_states(toy_spec, train)
     generate_stats(toy_spec, train)
-    ts = timesteps_path(toy_spec, train)
+    ts = axis_paths(toy_spec, train)["timesteps"]
     before = sha256_file(ts)
     generate_states(toy_spec, test)
     assert generate_stats(toy_spec, train) == stats_path(toy_spec, train)
@@ -338,7 +341,7 @@ def test_provenance_sidecar_uses_hash_stage(
     prov = Provenance.start(toy_spec, {"params": "hp", "states": "hs"})
     common: dict[str, Any] = dict(
         store_format="npy",
-        columns=("a",),
+        columns=(Variable("a"),),
         summary=None,
         inputs=[],
         config={},

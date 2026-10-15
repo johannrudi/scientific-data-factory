@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from helpers import time_grid
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.sidecar import read_sidecar
@@ -47,7 +48,7 @@ def build_runconfig(
         split="check",
         n_samples=N_ROWS // n_replicas,
         n_replicas=n_replicas,
-        time_grid=TimeGrid(Nt=NT, dt=spec.time_grid.dt),
+        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
         block_rows=BLOCK_ROWS,

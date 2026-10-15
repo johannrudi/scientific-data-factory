@@ -87,7 +87,7 @@ GRID = TimeGrid(Nt=10, dt=0.1)
 def make_spec(**kwargs: Any) -> FactorySpec:
     """Build a valid dummy spec with overridden fields."""
     base: dict[str, Any] = dict(
-        name="dummy", prior=PRIOR, model=DummyModel(), time_grid=GRID
+        name="dummy", prior=PRIOR, model=DummyModel(), grid=GRID
     )
     return FactorySpec(**{**base, **kwargs})
 
