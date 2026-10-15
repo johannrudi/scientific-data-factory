@@ -46,7 +46,7 @@ from scientific_data_factory.subsets import (
     compute_scale,
     make_subsets,
 )
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
@@ -319,7 +319,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         (
             "params",
             params_path,
-            VariableLayout(tuple(Variable(n) for n in spec.prior.names)),
+            VariableLayout(spec.prior.variables),
         ),
         (
             "states",

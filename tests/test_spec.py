@@ -9,19 +9,25 @@ import numpy as np
 import pytest
 
 from scientific_data_factory.factories import FACTORIES, fhn
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.spec import FactorySpec, embed, model_tag
+from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
 class DummyModel:
-    """Non-stochastic model with two options."""
+    """Non-stochastic model with two options and three scalar parameters."""
 
     nvars: int = 1
     step: float = 0.5
     cli_options: ClassVar[tuple[str, ...]] = ("nvars", "step")
     stochastic: ClassVar[bool] = False
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameters ``a``, ``b``, ``c``."""
+        return (Variable("a"), Variable("b"), Variable("c"))
 
     @property
     def nominal(self) -> dict[str, float]:
@@ -34,10 +40,10 @@ class DummyModel:
         return ("x",)
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Return a zero trajectory."""
-        return np.zeros((1, len(timesteps)))
+        return np.zeros((1, *grid.shape))
 
 
 @dataclass(frozen=True)
@@ -47,7 +53,34 @@ class StochasticDummy(DummyModel):
     stochastic: ClassVar[bool] = True
 
 
-PRIOR = GaussianPrior(names=("a", "c"), mean=(0.0, 0.0), stddev=(1.0, 1.0))
+@dataclass(frozen=True)
+class ArrayDummy(DummyModel):
+    """Dummy model with a scalar ``a`` and an array parameter ``w`` of shape (2, 3)."""
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return ``a`` and ``w``."""
+        return (Variable("a"), Variable("w", (2, 3)))
+
+    @property
+    def nominal(self) -> dict[str, float]:
+        """Return the fill values."""
+        return {"a": 1.0, "w": -1.0}
+
+
+@dataclass(frozen=True)
+class MisorderedDummy(DummyModel):
+    """Dummy model whose ``nominal`` keys differ in order from its parameters."""
+
+    @property
+    def nominal(self) -> dict[str, float]:
+        """Return the nominal parameters in the wrong order."""
+        return {"b": 2.0, "a": 1.0, "c": 3.0}
+
+
+PRIOR = GaussianPrior(
+    variables=(Variable("a"), Variable("c")), mean=(0.0, 0.0), stddev=(1.0, 1.0)
+)
 GRID = TimeGrid(Nt=10, dt=0.1)
 
 
@@ -61,20 +94,37 @@ def make_spec(**kwargs: Any) -> FactorySpec:
 
 def test_embed_single_and_batch() -> None:
     """Check that embed fills sampled entries into the nominal vector."""
-    nominal = {"a": 1.0, "b": 2.0, "c": 3.0}
+    sampled = (Variable("c"), Variable("a"))
     np.testing.assert_array_equal(
-        embed(nominal, ("c", "a"), np.array([30.0, 10.0])), [10, 2, 30]
+        embed(DummyModel(), sampled, np.array([30.0, 10.0])), [10, 2, 30]
     )
-    batch = embed(nominal, ("c", "a"), np.array([[30.0, 10.0], [31.0, 11.0]]))
+    batch = embed(DummyModel(), sampled, np.array([[30.0, 10.0], [31.0, 11.0]]))
     assert batch.shape == (2, 3)
     assert batch.dtype == np.float64
     np.testing.assert_array_equal(batch, [[10, 2, 30], [11, 2, 31]])
 
 
-def test_embed_unknown_name() -> None:
-    """Check that embed rejects an unknown parameter name."""
-    with pytest.raises(ValueError, match="zz"):
-        embed({"a": 1.0}, ("zz",), np.array([1.0]))
+def test_embed_array_parameter() -> None:
+    """Check that embed fills an array parameter and keeps the fill value elsewhere."""
+    w = np.arange(6.0)
+    full = embed(ArrayDummy(), (Variable("w", (2, 3)),), w[None])
+    np.testing.assert_array_equal(full, [[1.0, *w]])
+    filled = embed(ArrayDummy(), (Variable("a"),), np.array([5.0]))
+    np.testing.assert_array_equal(filled, [5.0] + [-1.0] * 6)
+
+
+@pytest.mark.parametrize(
+    ("sampled", "values", "match"),
+    [
+        ((Variable("zz"),), [1.0], "zz"),
+        ((Variable("a", (2,)),), [1.0, 2.0], "same shape"),
+        ((Variable("a"),), [1.0, 2.0], "last axis of 1"),
+    ],
+)
+def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) -> None:
+    """Check that embed rejects an unknown name, a wrong shape, and a wrong length."""
+    with pytest.raises(ValueError, match=match):
+        embed(DummyModel(), sampled, np.array(values))
 
 
 def test_model_tag() -> None:
@@ -88,13 +138,26 @@ def test_model_tag() -> None:
     [
         (dict(name="Bad_Name"), "factory name"),
         (
-            dict(prior=GaussianPrior(names=("zz",), mean=(0.0,), stddev=(1.0,))),
-            "zz",
+            dict(
+                prior=GaussianPrior(
+                    variables=(Variable("zz"),), mean=(0.0,), stddev=(1.0,)
+                )
+            ),
+            "prior variable 'zz' is no model parameter",
         ),
         (
             dict(
+                prior=GaussianPrior(
+                    variables=(Variable("a", (2,)),), mean=(0.0,), stddev=(1.0,)
+                )
+            ),
+            r"prior variable 'a' has shape \(2,\)",
+        ),
+        (dict(model=MisorderedDummy()), "nominal keys"),
+        (
+            dict(
                 accept=lambda p: np.ones(len(p), dtype=bool),
-                prior=LoadedParams(("a",), {}),
+                prior=LoadedParams((Variable("a"),), {}),
             ),
             "accept",
         ),
@@ -121,8 +184,12 @@ def test_spec_rejects(kwargs: dict, match: str) -> None:
     "kwargs",
     [
         dict(model=StochasticDummy(), n_replicas=3),
-        dict(prior=LoadedParams(("a",), {"train": Path("x.npy")})),
+        dict(prior=LoadedParams((Variable("a"),), {"train": Path("x.npy")})),
         dict(splits={"train": np.int64(5)}),
+        dict(
+            model=ArrayDummy(),
+            prior=GaussianPrior((Variable("w", (2, 3)),), (0.0,), (1.0,)),
+        ),
     ],
 )
 def test_spec_accepts(kwargs: dict) -> None:

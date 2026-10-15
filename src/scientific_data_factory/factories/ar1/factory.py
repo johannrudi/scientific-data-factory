@@ -8,11 +8,12 @@ from scientific_data_factory.factories.ar1.selectors import select_indices
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import GaussianPrior
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.variable import Variable
 
 SPEC = FactorySpec(
     name="ar1",
     prior=GaussianPrior(
-        names=("rho", "sigma"),
+        variables=(Variable("rho"), Variable("sigma")),
         mean=(0.7, 0.07),
         stddev=(0.05, 0.01),
     ),

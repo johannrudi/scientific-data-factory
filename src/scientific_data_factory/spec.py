@@ -2,29 +2,39 @@
 
 import json
 import numbers
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
+from scientific_data_factory.variable import Variable, VariableLayout
 
 SCALED_DATATYPES = ("params", "states", "stats")
 
 
 class Model(Protocol):
-    """Forward model mapping a full parameter vector to a trajectory."""
+    """Forward model mapping a full parameter vector to states on a grid.
+
+    Models address grid axes by name (``grid.points("timesteps")``), never by
+    grid class.
+    """
 
     cli_options: ClassVar[tuple[str, ...]]
     stochastic: ClassVar[bool]
 
     @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Model parameters, in the order of the full flat parameter vector."""
+        ...
+
+    @property
     def nominal(self) -> Mapping[str, float]:
-        """Full parameter vector in model order."""
+        """Fill value per parameter, keys in the order of ``parameters``."""
         ...
 
     @property
@@ -33,35 +43,35 @@ class Model(Protocol):
         ...
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
-        """Map one full parameter vector to a trajectory.
+        """Map one full parameter vector to the states on a grid.
 
         Args:
-            param: Full parameter vector in model order.
-            timesteps: Time points, shape ``(Nt,)``.
+            param: Full flat parameter vector in the layout of ``parameters``.
+            grid: Grid of the states.
             rng: Random number generator for stochastic models.
 
         Returns:
-            Trajectory of shape ``(n_state_vars, Nt)``.
+            States of shape ``(n_state_vars, *grid.shape)``.
         """
         ...
 
 
 class Statistics(Protocol):
-    """Summary statistics of a trajectory."""
+    """Summary statistics of the states of one row."""
 
     @property
     def names(self) -> tuple[str, ...]:
         """Names of the statistics."""
         ...
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
-        """Map one trajectory to a statistics vector.
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+        """Map the states of one row to a statistics vector.
 
         Args:
-            state: Trajectory of shape ``(n_state_vars, Nt)``.
-            timesteps: Time points, shape ``(Nt,)``.
+            state: States of shape ``(n_state_vars, *grid.shape)``.
+            grid: Grid of the states.
 
         Returns:
             Statistics of shape ``(n_stats,)``.
@@ -120,12 +130,7 @@ class FactorySpec:
             ValueError: If a field is inconsistent; the message names the factory.
         """
         check_identifier(self.name, "factory name")
-        unknown = [n for n in self.prior.names if n not in self.model.nominal]
-        if unknown:
-            raise ValueError(
-                f"factory {self.name!r}: prior names {unknown} are not model parameters "
-                f"{list(self.model.nominal)}"
-            )
+        self._check_variables()
         if self.accept is not None and isinstance(self.prior, LoadedParams):
             raise ValueError(
                 f"factory {self.name!r}: accept cannot be used with loaded parameters"
@@ -173,6 +178,43 @@ class FactorySpec:
                     f"not one of {SCALING_METHODS}"
                 )
 
+    def _check_variables(self) -> None:
+        """Check the prior variables against the model parameters.
+
+        Raises:
+            ValueError: If the prior variables or the model parameters are no
+                valid layout, the ``nominal`` keys differ from the parameter
+                names or their order, or a prior variable is no model parameter
+                of the same shape.
+        """
+        layouts: list[VariableLayout] = []
+        for what, variables in (
+            ("prior variables", self.prior.variables),
+            ("model parameters", self.model.parameters),
+        ):
+            try:
+                layouts.append(VariableLayout(variables))
+            except ValueError as err:
+                raise ValueError(f"factory {self.name!r}: {what}: {err}") from err
+        parameters = {v.name: v for v in layouts[1].variables}
+        if list(self.model.nominal) != list(parameters):
+            raise ValueError(
+                f"factory {self.name!r}: nominal keys {list(self.model.nominal)} "
+                f"differ from the model parameters {list(parameters)}"
+            )
+        for v in layouts[0].variables:
+            if v.name not in parameters:
+                raise ValueError(
+                    f"factory {self.name!r}: prior variable {v.name!r} is no model "
+                    f"parameter; known: {list(parameters)}"
+                )
+            if v.shape != parameters[v.name].shape:
+                raise ValueError(
+                    f"factory {self.name!r}: prior variable {v.name!r} has shape "
+                    f"{v.shape}, the model parameter has shape "
+                    f"{parameters[v.name].shape}"
+                )
+
 
 def model_options(model: Model) -> dict[str, Any]:
     """Return the model options as JSON values.
@@ -212,30 +254,46 @@ def model_tag(model: Model) -> tuple[str, ...]:
 
 
 def embed(
-    nominal: Mapping[str, float],
-    names: Sequence[str],
+    model: Model,
+    sampled: tuple[Variable, ...],
     param: np.ndarray,
 ) -> np.ndarray:
-    """Embed sampled parameters into the nominal parameter vector.
+    """Embed sampled variables into the full parameter vector of a model.
+
+    Every element gets the fill value ``model.nominal`` of its parameter; then
+    the slices of the sampled variables are overwritten.
 
     Args:
-        nominal: Full nominal parameters in model order.
-        names: Names of the sampled parameters, matching the last axis of ``param``.
-        param: Sampled values of shape ``(..., len(names))``.
+        model: Model whose ``parameters`` and ``nominal`` define the full vector.
+        sampled: Sampled variables, in the flat layout of the last axis of ``param``.
+        param: Sampled values of shape ``(..., VariableLayout(sampled).n_values)``.
 
     Returns:
-        Float64 array of shape ``(..., len(nominal))``.
+        Float64 array of shape ``(..., VariableLayout(model.parameters).n_values)``.
 
     Raises:
-        ValueError: If a name is not a key of ``nominal``.
+        ValueError: If a sampled variable is no model parameter of the same
+            shape, or the last axis of ``param`` has the wrong length.
     """
-    keys = list(nominal)
-    unknown = [n for n in names if n not in nominal]
-    if unknown:
-        raise ValueError(f"unknown parameter names {unknown}; known: {keys}")
-    idx = np.asarray([keys.index(n) for n in names], dtype=np.intp)
+    full_layout = VariableLayout(model.parameters)
+    sampled_layout = VariableLayout(sampled)
+    shapes = {v.name: v.shape for v in full_layout.variables}
+    wrong = [v for v in sampled_layout.variables if shapes.get(v.name) != v.shape]
+    if wrong:
+        raise ValueError(
+            f"sampled variables {wrong} are no model parameters of the same shape; "
+            f"known: {list(full_layout.variables)}"
+        )
     param = np.asarray(param, dtype=np.float64)
-    full = np.empty((*param.shape[:-1], len(keys)), dtype=np.float64)
-    full[...] = np.asarray([nominal[k] for k in keys], dtype=np.float64)
-    full[..., idx] = param
+    if param.ndim < 1 or param.shape[-1] != sampled_layout.n_values:
+        raise ValueError(
+            f"param needs a last axis of {sampled_layout.n_values} values, "
+            f"got shape {param.shape}"
+        )
+    full_slices = full_layout.slices
+    full = np.empty((*param.shape[:-1], full_layout.n_values), dtype=np.float64)
+    for name, part in full_slices.items():
+        full[..., part] = model.nominal[name]
+    for name, part in sampled_layout.slices.items():
+        full[..., full_slices[name]] = param[..., part]
     return full

@@ -11,11 +11,12 @@ from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import LoadedParams, TruncatedGaussianPrior
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.variable import Variable
 
 SPEC = FactorySpec(
     name="fhn",
     prior=TruncatedGaussianPrior(
-        names=("alpha", "beta"),
+        variables=(Variable("alpha"), Variable("beta")),
         mean=(0.4, 0.4),
         stddev=(0.3, 0.4),
         bounds=(
@@ -33,7 +34,7 @@ SG_SPEC = dataclasses.replace(
     SPEC,
     name="fhnsg",
     prior=LoadedParams(
-        names=("alpha", "beta"),
+        variables=(Variable("alpha"), Variable("beta")),
         param_files={
             "test": Path("params/sg_2d_l20_n210.npy"),  # TODO: placeholder path
             "train": Path("params/sg_2d_l200_n20100.npy"),  # TODO: placeholder path

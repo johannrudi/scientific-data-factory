@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 
 def reference(data: np.ndarray, axis: tuple[int, ...]) -> dict[str, Any]:

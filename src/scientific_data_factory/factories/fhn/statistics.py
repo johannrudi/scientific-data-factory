@@ -4,6 +4,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from scientific_data_factory.grid import Grid
+
 
 def compute_spike_indicator(
     state0: np.ndarray,
@@ -99,17 +101,21 @@ class SpikeStatistics:
         """Names of the statistics, ``("spike_rate", "spike_duration")``."""
         return ("spike_rate", "spike_duration")
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Compute the spike statistics of one trajectory.
 
         Args:
             state: Trajectory of shape ``(2, Nt)``; only ``state[0]`` is used.
-            timesteps: Time points in milliseconds, shape ``(Nt,)``.
+            grid: Grid with the axis ``timesteps`` of time points in
+                milliseconds, shape ``(Nt,)``.
 
         Returns:
             Float64 array ``(spike_rate, spike_duration)`` of shape ``(2,)``.
+
+        Raises:
+            KeyError: If the grid has no axis ``timesteps``.
         """
         rate, duration = compute_spike_rate_and_duration(
-            state[0], timesteps, self.threshold, self.delta_threshold
+            state[0], grid.points("timesteps"), self.threshold, self.delta_threshold
         )
         return np.array([rate, duration], dtype=np.float64)

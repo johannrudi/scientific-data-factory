@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import stage_spec_hashes
@@ -32,6 +32,7 @@ from scientific_data_factory.stages import (
     stats_path,
     timesteps_path,
 )
+from scientific_data_factory.variable import Variable
 
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
@@ -65,6 +66,11 @@ class LineModel:
     stochastic: ClassVar[bool] = False
 
     @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameters ``a`` and ``b``."""
+        return (Variable("a"), Variable("b"))
+
+    @property
     def nominal(self) -> dict[str, float]:
         """Return the nominal parameters."""
         return {"a": 0.0, "b": 1.0}
@@ -75,10 +81,10 @@ class LineModel:
         return ("x",)
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Return the line."""
-        return (param[0] + param[1] * timesteps)[np.newaxis, :]
+        return (param[0] + param[1] * grid.points("timesteps"))[np.newaxis, :]
 
 
 @dataclass(frozen=True)
@@ -87,7 +93,7 @@ class MarkedNanStats:
 
     names: tuple[str, ...] = ("a", "twice")
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the statistics of one trajectory."""
         a = float(state[0, 0])
         if a in (1.0, 3.0):
@@ -101,7 +107,7 @@ def line_spec(path: Path, n: int) -> FactorySpec:
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(
         name="line",
-        prior=LoadedParams(("a", "b"), {"test": path}),
+        prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
         model=LineModel(),
         time_grid=TimeGrid(Nt=10, dt=0.5),
         statistics=MarkedNanStats(),

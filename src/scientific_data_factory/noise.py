@@ -6,6 +6,7 @@ from typing import Protocol
 import numpy as np
 
 from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.grid import Axis, RectilinearGrid
 
 
 class Noise(Protocol):
@@ -202,8 +203,9 @@ class AR1Noise(_RelativeNoise):
                 f"AR(1) noise needs at least 2 time points, got {len(timesteps)}"
             )
         dt = float(timesteps[1] - timesteps[0])
+        grid = RectilinearGrid((Axis("timesteps", tuple(timesteps.tolist())),))
         series = AR1(n_vars=clean.shape[0]).simulate(
-            np.array([self.rho, dt]), timesteps, rng
+            np.array([self.rho, dt]), grid, rng
         )
         return clean + np.asarray(sigma)[:, None] * series
 

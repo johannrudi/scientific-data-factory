@@ -17,7 +17,7 @@ import numpy as np
 from numpy.typing import DTypeLike
 from tqdm import tqdm
 
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import (
     ArrayInfo,
     ArrayStore,
@@ -47,7 +47,7 @@ from scientific_data_factory.spec import (
     model_tag,
 )
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 _RULE_WIDTH = 60
 
@@ -544,7 +544,8 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
                 runconfig.n_samples,
             )
 
-    expected = (runconfig.n_samples, len(spec.prior.names))
+    variable_layout = VariableLayout(prior.variables)
+    expected = (runconfig.n_samples, variable_layout.n_values)
     if param.shape != expected:
         raise ValueError(
             f"factory {spec.name!r}: prior returned shape {param.shape}, "
@@ -561,7 +562,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         sidecar_config["loaded_param_file"] = entry
         sources.append(entry)
 
-    acc = SummaryAccumulator(VariableLayout(tuple(Variable(n) for n in prior.names)))
+    acc = SummaryAccumulator(variable_layout)
     with writing(
         runconfig.store, out_path, out.shape, runconfig.dtype, summary=acc
     ) as writer:
@@ -570,7 +571,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         writer.info,
         store_format=runconfig.store.format,
         stage="params",
-        columns=prior.names,
+        columns=variable_layout.names,
         summary=acc.result(),
         inputs=sources,
         config=sidecar_config,
@@ -580,13 +581,13 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
 
 def _try_simulate(
-    model: Model, timesteps: np.ndarray, task: tuple[np.ndarray, np.random.Generator]
+    model: Model, grid: Grid, task: tuple[np.ndarray, np.random.Generator]
 ) -> np.ndarray | None:
     """Simulate one trajectory, in a worker or in the calling process.
 
     Args:
         model: Forward model.
-        timesteps: Time points, shape ``(Nt,)``.
+        grid: Grid of the states.
         task: Full parameter row and the random generator of the row.
 
     Returns:
@@ -594,7 +595,7 @@ def _try_simulate(
     """
     params, rng = task
     try:
-        return np.asarray(model.simulate(params, timesteps, rng))
+        return np.asarray(model.simulate(params, grid, rng))
     except SimulationError:
         return None
 
@@ -646,13 +647,13 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         prov,
     )
     params_input = _input_entry(in_path, params_sidecar)
-    n_params = len(spec.prior.names)
-    if params.ndim != 2 or params.shape[1] != n_params:
+    n_values = VariableLayout(spec.prior.variables).n_values
+    if params.ndim != 2 or params.shape[1] != n_values:
         raise ValueError(
             f"params file {in_path} has shape {params.shape}, expected "
-            f"({runconfig.n_rows}, {n_params})"
+            f"({runconfig.n_rows}, {n_values})"
         )
-    params_full = embed(spec.model.nominal, spec.prior.names, params)
+    params_full = embed(spec.model, spec.prior.variables, params)
     timesteps = runconfig.time_grid.timesteps()
     n_rows = runconfig.n_rows
     state_shape = (len(spec.model.state_names), runconfig.time_grid.Nt)
@@ -678,7 +679,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         for i_glo in range(n_rows)
     )
     tasks = zip(params_full, rngs)
-    simulate = partial(_try_simulate, spec.model, timesteps)
+    simulate = partial(_try_simulate, spec.model, runconfig.time_grid)
 
     with (
         writing(
@@ -848,7 +849,8 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
             stop = min(start + runconfig.block_rows, n_rows)
             for i in range(start, stop):
                 stats = np.asarray(
-                    statistics.compute(states[i], timesteps), dtype=np.float64
+                    statistics.compute(states[i], runconfig.time_grid),
+                    dtype=np.float64,
                 )
                 if stats.shape != stats_shape:
                     raise ValueError(

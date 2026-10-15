@@ -6,7 +6,9 @@ from typing import ClassVar
 
 import numpy as np
 
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.ode import solve_ode
+from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,11 @@ class FitzhughNagumo:
             raise ValueError(
                 f"rtol and atol must be positive, got {self.rtol} and {self.atol}"
             )
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Scalar parameters ``alpha``, ``beta``, ``gamma``, in the order of ``nominal``."""
+        return tuple(Variable(n) for n in self.nominal)
 
     @property
     def state_names(self) -> tuple[str, ...]:
@@ -104,26 +111,27 @@ class FitzhughNagumo:
         return np.array([x_dt, y_dt])
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Solve the ODE for one full parameter vector.
 
         Args:
             param: Full parameter vector ``[alpha, beta, gamma]``.
-            timesteps: Time points, shape ``(Nt,)``.
+            grid: Grid with the axis ``timesteps``, shape ``(Nt,)``.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
             Trajectory of shape ``(2, Nt)``.
 
         Raises:
+            KeyError: If the grid has no axis ``timesteps``.
             SimulationError: If the solver fails.
         """
         del rng  # unused
         return solve_ode(
             rhs=lambda t, y: self.rhs(t, y, param),
             y0=np.array(self.initial_condition, dtype=np.float64),
-            timesteps_eval=timesteps,
+            timesteps_eval=grid.points("timesteps"),
             method="BDF",
             rtol=self.rtol,
             atol=self.atol,

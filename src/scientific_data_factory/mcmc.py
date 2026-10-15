@@ -69,7 +69,7 @@ from scientific_data_factory.sidecar import Provenance, sidecar_path
 from scientific_data_factory.spec import FactorySpec, model_options
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 NOISE_NAMES = ("gaussian", "ar1")
 RHAT_WARN = 1.1
@@ -324,7 +324,7 @@ def _read_observation(
 
     # read theta_true in the order of the prior names
     theta = reader.table(table["theta_true"], "observation.theta_true")
-    names = spec.prior.names
+    names = VariableLayout(spec.prior.variables).names
     missing = [n for n in names if n not in theta]
     extra = [n for n in theta if n not in names]
     if missing or extra:
@@ -522,7 +522,7 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
             "sampler", f"n_processes must be at least 1, got {n_processes}"
         )
     try:
-        sampler.validate(len(spec.prior.names), n_steps)
+        sampler.validate(VariableLayout(spec.prior.variables).n_values, n_steps)
     except ValueError as exc:
         raise reader.error("sampler", str(exc)) from exc
 
@@ -636,10 +636,11 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
     config = run.config
     grid = spec.time_grid
     operator = config.observation_operator
+    names = VariableLayout(spec.prior.variables).names
     lines = {
         "factory": spec.name,
         "theta_true": ", ".join(
-            f"{n}={v}" for n, v in zip(spec.prior.names, config.theta_true, strict=True)
+            f"{n}={v}" for n, v in zip(names, config.theta_true, strict=True)
         ),
         "observation": (
             f"state_names={list(operator.state_names)}, stride={operator.stride}"
@@ -733,7 +734,11 @@ def _sidecar_config(
             "sigma": obs.sigma.tolist(),
             "theta_true": {
                 n: float(v)
-                for n, v in zip(spec.prior.names, obs.theta_true, strict=True)
+                for n, v in zip(
+                    VariableLayout(spec.prior.variables).names,
+                    obs.theta_true,
+                    strict=True,
+                )
             },
             "rtol": float(obs.rtol),
             "atol": float(obs.atol),
@@ -928,7 +933,7 @@ def execute_mcmc(
 
     store = NpyStore()
     obs = run.observation
-    names = spec.prior.names
+    names = VariableLayout(spec.prior.variables).names
     blocks = {
         "timesteps": _Block(obs.timesteps, np.float64, None),
         "observation": _Block(
@@ -950,7 +955,7 @@ def execute_mcmc(
         "chain": _Block(
             chain,
             np.float32,
-            VariableLayout(tuple(Variable(n) for n in names)),
+            VariableLayout(spec.prior.variables),
             summary_extra={
                 "diagnostics": diagnostics,
                 "acceptance": acceptance,

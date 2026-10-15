@@ -17,7 +17,7 @@ import pytest
 from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
     RUN_DEFAULT_FIELDS,
@@ -31,6 +31,7 @@ from scientific_data_factory.provenance import (
 from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
 from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.subsets import DatasetSlice, IndexSet
+from scientific_data_factory.variable import Variable
 
 
 def module_level_accept(param: np.ndarray) -> np.ndarray:
@@ -83,7 +84,7 @@ class ExtraStats:
     tags: Any = None
     names: tuple[str, ...] = ("s",)
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return one zero."""
         return np.zeros(1)
 
@@ -151,7 +152,9 @@ def test_numpy_values_and_mapping_keys() -> None:
 def test_equal_fields_different_class_differ() -> None:
     """Check that two classes with equal fields give different hashes."""
     spec = FACTORIES["fhn"]
-    gaussian = GaussianPrior(("alpha", "beta"), (0.4, 0.4), (0.3, 0.4))
+    gaussian = GaussianPrior(
+        (Variable("alpha"), Variable("beta")), (0.4, 0.4), (0.3, 0.4)
+    )
     other = dataclasses.replace(spec, prior=gaussian)
 
     @dataclasses.dataclass(frozen=True)
@@ -159,7 +162,7 @@ def test_equal_fields_different_class_differ() -> None:
         """Gaussian prior with a different class."""
 
     twin = dataclasses.replace(
-        spec, prior=Twin(("alpha", "beta"), (0.4, 0.4), (0.3, 0.4))
+        spec, prior=Twin(gaussian.variables, (0.4, 0.4), (0.3, 0.4))
     )
     assert stage_spec_hashes(twin) != stage_spec_hashes(other)
     for stage in STAGE_SPEC_FIELDS:
@@ -314,7 +317,7 @@ class OtherToyStats:
 
     names: tuple[str, ...] = ("mean", "std")
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""
         return np.array([state.mean(), state.std()])
 

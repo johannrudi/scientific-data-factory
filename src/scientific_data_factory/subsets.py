@@ -9,7 +9,7 @@ from scipy.stats import chi2, norm
 
 from scientific_data_factory.prior import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variables import VariableLayout
+from scientific_data_factory.variable import VariableLayout
 
 SCALING_METHODS = ("standardize", "none")
 

@@ -9,7 +9,7 @@ from numpy.typing import DTypeLike
 
 from scientific_data_factory.io import ArrayInfo, NpyStore, sha256_file, writing
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 DATA = np.arange(7 * 3 * 4, dtype=np.float32).reshape(7, 3, 4)
 

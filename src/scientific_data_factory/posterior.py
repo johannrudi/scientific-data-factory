@@ -11,12 +11,13 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import rejection_sample
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 from scientific_data_factory.spec import FactorySpec, Model, embed
+from scientific_data_factory.variable import Variable, VariableLayout
 
 # --------------------------------------
 # Prior
@@ -27,15 +28,15 @@ class DensityPrior(Protocol):
     """Prior with a log density, as needed by the log posterior."""
 
     @property
-    def names(self) -> tuple[str, ...]:
-        """Names of the sampled parameters, in column order."""
+    def variables(self) -> tuple[Variable, ...]:
+        """Sampled variables, in the order of the flat layout."""
         ...
 
     def log_density(self, theta: np.ndarray) -> float:
         """Return the log density up to a constant.
 
         Args:
-            theta: Parameter vector of shape ``(n_params,)``.
+            theta: Flat parameter vector of shape ``(n_values,)``.
 
         Returns:
             The log density, ``-inf`` outside the support of the prior.
@@ -101,6 +102,18 @@ def _log_prior(spec: FactorySpec, theta: np.ndarray) -> float:
     ):
         return -np.inf
     return float(prior.log_density(theta))
+
+
+def _observed_grid(timesteps: np.ndarray) -> RectilinearGrid:
+    """Return the one-axis grid of the observed time points.
+
+    Args:
+        timesteps: Observed time points, shape ``(n_obs,)``.
+
+    Returns:
+        The grid with the single axis ``timesteps``, points copied bit for bit.
+    """
+    return RectilinearGrid((Axis("timesteps", tuple(timesteps.tolist())),))
 
 
 # --------------------------------------
@@ -246,8 +259,8 @@ def manufacture_observation(
         Model, dataclasses.replace(cast(Any, spec.model), rtol=rtol, atol=atol)
     )
     state = model.simulate(
-        embed(spec.model.nominal, prior.names, theta_true),
-        timesteps,
+        embed(spec.model, prior.variables, theta_true),
+        _observed_grid(timesteps),
         np.random.default_rng(0),
     )
     clean = np.asarray(observation_operator.apply(model, state), dtype=np.float64)
@@ -322,17 +335,18 @@ class LogPosterior:
                 f"observation sigma has shape {obs.sigma.shape}, expected "
                 f"{(n_obs_vars,)}"
             )
-        expected_theta = (len(prior.names),)
+        variable_layout = VariableLayout(prior.variables)
+        expected_theta = (variable_layout.n_values,)
         if obs.theta_true.shape != expected_theta:
             raise ValueError(
                 f"observation theta_true has shape {obs.theta_true.shape}, expected "
-                f"{expected_theta} from the prior names {prior.names}"
+                f"{expected_theta} from the prior variables {variable_layout.names}"
             )
 
     @property
     def names(self) -> tuple[str, ...]:
-        """Names of the sampled parameters, ``spec.prior.names``."""
-        return self.spec.prior.names
+        """Names of the sampled variables of ``spec.prior``."""
+        return VariableLayout(self.spec.prior.variables).names
 
     def log_prior(self, theta: np.ndarray) -> float:
         """Return the log prior density, ``-inf`` outside the support.
@@ -358,9 +372,11 @@ class LogPosterior:
         """
         spec = self.spec
         obs = self.observation
-        param = embed(spec.model.nominal, spec.prior.names, theta)
+        param = embed(spec.model, spec.prior.variables, theta)
         try:
-            state = spec.model.simulate(param, obs.timesteps, np.random.default_rng(0))
+            state = spec.model.simulate(
+                param, _observed_grid(obs.timesteps), np.random.default_rng(0)
+            )
         except SimulationError:
             return -np.inf
         predicted = self.observation_operator.apply(spec.model, state)

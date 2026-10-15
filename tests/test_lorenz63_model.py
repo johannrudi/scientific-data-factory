@@ -42,7 +42,7 @@ def nominal_trajectory(model: Lorenz63) -> np.ndarray:
         Trajectory of shape ``(3, GRID.Nt)``.
     """
     param = np.array(list(model.nominal.values()), dtype=np.float64)
-    return model.simulate(param, GRID.timesteps(), np.random.default_rng(0))
+    return model.simulate(param, GRID, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:

@@ -8,9 +8,10 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import factories
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -25,14 +26,20 @@ class ToyModel:
     stochastic: ClassVar[bool] = True
 
     @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return one scalar parameter per ``nominal`` key."""
+        return tuple(Variable(n) for n in self.nominal)
+
+    @property
     def state_names(self) -> tuple[str, ...]:
         """Return one name per state variable."""
         return tuple(f"v{i}" for i in range(self.n_vars))
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Return ``a + b * t`` plus standard normal noise per state variable."""
+        timesteps = grid.points("timesteps")
         return (
             param[0]
             + param[1] * timesteps
@@ -48,9 +55,10 @@ class DeterministicToyModel(ToyModel):
     stochastic: ClassVar[bool] = False
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Return ``a + b * t`` per state variable."""
+        timesteps = grid.points("timesteps")
         line = param[0] + param[1] * timesteps
         return np.broadcast_to(line, (self.n_vars, len(timesteps))).copy()
 
@@ -61,7 +69,7 @@ class ToyStats:
 
     names: tuple[str, ...] = ("mean", "std")
 
-    def compute(self, state: np.ndarray, timesteps: np.ndarray) -> np.ndarray:
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""
         return np.array([state.mean(), state.std()])
 
@@ -75,7 +83,7 @@ def allow_dirty_tree(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATA_FACTORY_ALLOW_DIRTY", "1")
 
 
-TOY_PRIOR = GaussianPrior(("a", "b"), (1.0, 2.0), (0.1, 0.1))
+TOY_PRIOR = GaussianPrior((Variable("a"), Variable("b")), (1.0, 2.0), (0.1, 0.1))
 TOY_GRID = TimeGrid(Nt=20, dt=0.5)
 
 
@@ -109,7 +117,9 @@ def loaded_spec() -> FactorySpec:
     """Return the toy factory with loaded parameters."""
     return FactorySpec(
         name="toyloaded",
-        prior=LoadedParams(("a", "b"), {"test": Path("missing.npy")}),
+        prior=LoadedParams(
+            (Variable("a"), Variable("b")), {"test": Path("missing.npy")}
+        ),
         model=ToyModel(),
         time_grid=TOY_GRID,
         statistics=ToyStats(),

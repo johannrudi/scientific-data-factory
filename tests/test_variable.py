@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
-from scientific_data_factory.variables import Variable, VariableLayout
+from scientific_data_factory.variable import Variable, VariableLayout
 
 VARIABLES = (Variable("a"), Variable("w", (2, 3)), Variable("b"))
 VARIABLE_LAYOUT = VariableLayout(VARIABLES)

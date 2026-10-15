@@ -167,23 +167,36 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 
 ### `test_prior.py`
 
-Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `LoadedParams`, `rejection_sample`).
+Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `GaussianFieldPrior`, `LoadedParams`, `rejection_sample`), with scalar and array variables.
 
 | Test | Checks that |
 |---|---|
 | `test_gaussian_sample_shape_and_determinism` | Gaussian samples have the right shape and dtype and are reproducible. |
+| `test_gaussian_scalar_draws_are_unchanged` | Scalar variables draw `rng.normal(mean, stddev, (n, d))`, as before array variables. |
+| `test_gaussian_array_draws_repeat_mean_and_stddev` | An array variable draws every element from its variable's mean and stddev. |
+| `test_gaussian_array_mean_and_std_per_variable` | The sample mean and std of every element match its variable. |
+| `test_gaussian_array_log_density_matches_scipy` | Log density differences equal those of the sum of `scipy.stats.norm.logpdf`. |
 | `test_truncated_respects_bounds_in_every_dimension` | Truncation applies to all three dimensions. |
+| `test_truncated_array_bounds_apply_per_element` | The bounds of an array variable apply to each of its elements, in sampling and in the log density. |
 | `test_truncated_low_acceptance_raises` | Bounds rejecting almost all draws raise instead of looping. |
-| `test_prior_validation` | Inconsistent prior arguments raise. |
+| `test_prior_validation` | Inconsistent prior arguments raise, including no variables, duplicate names, and per-element means. |
 | `test_rejection_sample_redraws_until_full` | `rejection_sample` redraws until `n_samples` rows are kept. |
 | `test_rejection_sample_rejects_empty_request` | `rejection_sample` raises for `n_samples` below 1. |
-| `test_objective_and_gradient_formulas` | Objective, gradient, and their per-parameter variants match the formulas. |
+| `test_objective_and_gradient_formulas` | Objective and gradient match the formulas. |
+| `test_objective_rejects_wrong_shape` | Objective, gradient, and the truncated log density reject a wrong `theta` shape. |
+| `test_log_density_is_negative_objective` | The Gaussian and truncated log density inside the box equal minus the objective. |
+| `test_truncated_log_density_is_minus_inf_outside_box` | The truncated log density is `-inf` outside the box and finite on the boundary. |
+| `test_field_variable_and_coordinates_in_c_order` | The field variable has the grid's shape and the coordinates run in C order. |
+| `test_field_covariance_is_matern` | The covariance equals the closed-form Matérn kernel for `nu` 1/2, 3/2, and 5/2. |
+| `test_field_sample_shape_and_covariance` | Field samples have the right shape, mean, and empirical covariance. |
+| `test_field_log_density_matches_dense_solve` | The log density equals `-0.5 r C^{-1} r` from a dense solve; a wrong shape raises. |
+| `test_field_on_time_grid` | A one-axis time grid carries a field of shape `(Nt,)`. |
+| `test_field_rejects` | Invalid `nu`, `stddev`, `length_scale`, `jitter`, and name raise. |
 | `test_loaded_params_keeps_file_order` | `LoadedParams` returns the rows in file order as float64. |
+| `test_loaded_params_array_variable_uses_n_values` | The file of an array variable has `n_values` columns. |
 | `test_loaded_params_errors` | A missing split, a missing file, and a wrong shape raise. |
 | `test_loaded_params_error_names_resolved_path` | A relative path is reported as its resolved absolute path. |
 | `test_loaded_params_rejects_bad_stddev` | A `stddev` of wrong length or with a value `<= 0` raises. |
-| `test_log_density_is_negative_objective` | The Gaussian and truncated log density inside the box equal minus the objective. |
-| `test_truncated_log_density_is_minus_inf_outside_box` | The truncated log density is `-inf` outside the box and finite on the boundary. |
 
 ### `test_provenance.py`
 
@@ -270,10 +283,11 @@ Code under test: `spec.py` (`FactorySpec`, `embed`, `model_tag`) and the registr
 | Test | Checks that |
 |---|---|
 | `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
-| `test_embed_unknown_name` | `embed` rejects an unknown parameter name. |
+| `test_embed_array_parameter` | `embed` fills an array parameter and keeps the fill value of the others. |
+| `test_embed_rejects` | `embed` rejects an unknown name, a wrong shape, and a wrong length. |
 | `test_model_tag` | `model_tag` formats one token per option. |
-| `test_spec_rejects` | An inconsistent spec raises. |
-| `test_spec_accepts` | Valid variants build a spec. |
+| `test_spec_rejects` | An inconsistent spec raises, including an unknown prior variable, a shape mismatch, and misordered `nominal` keys. |
+| `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
 | `test_replicas_rejected_for_non_stochastic_model` | `n_replicas > 1` with the non-stochastic FHN model raises. |
 | `test_registry_keys_equal_spec_names` | Every registry key is the name of its spec. |
 
@@ -335,9 +349,9 @@ Code under test: `summary.py` (`SummaryAccumulator`), fed with blocks of flat ve
 | `test_column_without_finite_values_gives_none` | A variable of only NaN gives `None` and counts every value. |
 | `test_block_without_trailing_n_values_raises` | A block whose trailing axes do not hold exactly `n_values` entries raises. |
 
-### `test_variables.py`
+### `test_variable.py`
 
-Code under test: `variables.py` (`Variable`, `VariableLayout`), on the layout of the variables `a` (scalar), `w` (shape `(2, 3)`), and `b` (scalar).
+Code under test: `variable.py` (`Variable`, `VariableLayout`), on the layout of the variables `a` (scalar), `w` (shape `(2, 3)`), and `b` (scalar).
 
 | Test | Checks that |
 |---|---|

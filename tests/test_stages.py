@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.ode import SimulationError, solve_ode
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
@@ -20,6 +20,7 @@ from scientific_data_factory.stages import (
     generate_stats,
     params_path,
 )
+from scientific_data_factory.variable import Variable
 
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
@@ -43,6 +44,11 @@ class MarkedNanModel:
     stochastic: ClassVar[bool] = False
 
     @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameters ``a`` and ``b``."""
+        return (Variable("a"), Variable("b"))
+
+    @property
     def nominal(self) -> dict[str, float]:
         """Return the nominal parameters."""
         return {"a": 0.0, "b": 0.0}
@@ -53,12 +59,12 @@ class MarkedNanModel:
         return ("x",)
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Return NaN for the marked rows and zeros otherwise."""
         del rng  # unused
         fill = np.nan if param[0] in (1.0, 3.0) else 0.0
-        return np.full((1, len(timesteps)), fill)
+        return np.full((1, *grid.shape), fill)
 
 
 @dataclass(frozen=True)
@@ -67,6 +73,11 @@ class NanRhsOdeModel:
 
     cli_options: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameters ``a`` and ``b``."""
+        return (Variable("a"), Variable("b"))
 
     @property
     def nominal(self) -> dict[str, float]:
@@ -86,12 +97,15 @@ class NanRhsOdeModel:
         return -param[1] * y
 
     def simulate(
-        self, param: np.ndarray, timesteps: np.ndarray, rng: np.random.Generator
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
         """Solve the ODE from ``y(0) = 1`` with BDF."""
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, param), [1.0], timesteps, method="BDF"
+            lambda t, y: self.rhs(t, y, param),
+            [1.0],
+            grid.points("timesteps"),
+            method="BDF",
         )
 
 
@@ -106,7 +120,7 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(
         name="marked",
-        prior=LoadedParams(("a", "b"), {"test": path}),
+        prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
         model=model,
         time_grid=TimeGrid(Nt=10, dt=0.5),
         splits={"test": n, "train": n},

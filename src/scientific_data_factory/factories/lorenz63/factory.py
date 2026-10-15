@@ -8,11 +8,12 @@ from scientific_data_factory.factories.lorenz63.selectors import select_indices
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.variable import Variable
 
 SPEC = FactorySpec(
     name="lorenz63",
     prior=TruncatedGaussianPrior(
-        names=("sigma", "rho", "beta"),
+        variables=(Variable("sigma"), Variable("rho"), Variable("beta")),
         mean=(10.0, 28.0, 8.0 / 3.0),
         stddev=(3.0, 8.4, 0.8),
         bounds=(

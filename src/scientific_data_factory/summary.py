@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 
-from scientific_data_factory.variables import VariableLayout
+from scientific_data_factory.variable import VariableLayout
 
 
 class SummaryAccumulator:
