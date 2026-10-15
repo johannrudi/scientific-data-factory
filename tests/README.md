@@ -418,6 +418,22 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 | `test_deterministic_summary_matches_frozen` | The sidecar summary means of `fhn` and `lorenz63` equal the frozen means. |
 | `test_stochastic_states_match_frozen` | The states of every stochastic factory equal the frozen values of rows 0, 1, 5, and 7, which pins the generator key, and a factory without a frozen entry fails. |
 
+### `test_outputs_baseline.py`
+
+Code under test: `generate_params`, `generate_states`, and `generate_stats` in `stages.py` for `ar1` (2 replicas), `fhn`, and `lorenz63` (split `test`, 4 samples, seed 0, 100 time points), and `load_mcmc_config`, `prepare_mcmc`, and `mcmc_paths` in `mcmc.py` for an `fhn` config with `x` at stride 3 of `Nt = 200, dt = 0.2`. The frozen values were generated before plan 2026.005 (grids and shaped variables) and guard that the time series factories keep their file names and values; `uv run python tests/test_outputs_baseline.py` prints them for pasting. Stride 3 makes the observed time points carry last-bit rounding, so a recomputed grid would fail the test.
+
+| Test | Checks that |
+|---|---|
+| `test_file_names_match_frozen` | The stages write exactly the frozen file names, sidecars included, per factory. |
+| `test_stats_only_for_fhn` | Only `fhn` writes a `stats` file. |
+| `test_params_match_frozen` | Rows 0 and 3 of the float32 `params` file equal the frozen values exactly. |
+| `test_timesteps_match_frozen` | The float64 `timesteps` file equals the frozen values exactly at four indices. |
+| `test_stats_match_frozen` | Rows 0 and 3 of the `fhn` `stats` file equal the frozen values. |
+| `test_mcmc_file_names_match_frozen` | `mcmc_paths` gives the frozen file names in order. |
+| `test_observed_timesteps_match_frozen` | The 67 observed time points equal the frozen values bit for bit. |
+| `test_observation_matches_frozen` | Five values of the observation equal the frozen values. |
+| `test_log_posterior_matches_frozen` | The log posterior at `theta_true` and at one other point equals the frozen values. |
+
 ### `test_states_parallel.py`
 
 Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, for `fhn`, `lorenz63`, and every stochastic registry factory (38 rows, `block_rows=6`, 50 time points, so the last block is short), and the pickling of every registered model.
