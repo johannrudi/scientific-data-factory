@@ -69,6 +69,7 @@ from scientific_data_factory.sidecar import Provenance, sidecar_path
 from scientific_data_factory.spec import FactorySpec, model_options
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
+from scientific_data_factory.variables import Variable, VariableLayout
 
 NOISE_NAMES = ("gaussian", "ar1")
 RHAT_WARN = 1.1
@@ -609,7 +610,8 @@ def mcmc_paths(spec: FactorySpec, run_name: str, save_dir: Path) -> dict[str, Pa
         save_dir: Root output directory.
 
     Returns:
-        The path per ``MCMC_DATATYPES`` entry, in that order, under
+        The path of the ``timesteps`` file, then of each ``MCMC_DATATYPES``
+        entry, in that order, under
         ``factory_dir(save_dir, spec)``.
 
     Raises:
@@ -618,7 +620,7 @@ def mcmc_paths(spec: FactorySpec, run_name: str, save_dir: Path) -> dict[str, Pa
     directory = factory_dir(save_dir, spec)
     return {
         datatype: directory / mcmc_file_name(spec.name, run_name, datatype)
-        for datatype in MCMC_DATATYPES
+        for datatype in ("timesteps", *MCMC_DATATYPES)
     }
 
 
@@ -752,16 +754,16 @@ class _Block(NamedTuple):
     Attributes:
         data: Rows-first array written in one block.
         dtype: Dtype of the file.
-        columns: Column names, the axis that is not pooled.
-        axis_pool: Axes pooled into each column; ``None`` for no summary.
+        variable_layout: Layout of the flat vectors in ``data``, one column
+            and one summary entry per variable; ``None`` for no columns and no
+            summary.
         summary_extra: Entries added to the summary.
         config_extra: Entries added to the sidecar's config.
     """
 
     data: np.ndarray
     dtype: type[np.floating]
-    columns: list[str]
-    axis_pool: tuple[int, ...] | None
+    variable_layout: VariableLayout | None
     summary_extra: Mapping[str, Any] = MappingProxyType({})
     config_extra: Mapping[str, Any] = MappingProxyType({})
 
@@ -839,7 +841,7 @@ def execute_mcmc(
 
     All sidecar content except the summaries fed by the writers is computed
     and checked as strict JSON before the first file is written. The arrays
-    are written in the order of ``MCMC_DATATYPES``, each followed by its
+    are written in the order of ``mcmc_paths``, each followed by its
     sidecar, so the chain's sidecar, written last, marks a complete run.
 
     Args:
@@ -928,22 +930,27 @@ def execute_mcmc(
     obs = run.observation
     names = spec.prior.names
     blocks = {
-        "timesteps": _Block(obs.timesteps, np.float64, [], None),
+        "timesteps": _Block(obs.timesteps, np.float64, None),
         "observation": _Block(
             obs.data[None],
             np.float64,
-            list(config.observation_operator.state_names),
-            (0, 2),
+            VariableLayout(
+                tuple(
+                    Variable(n, obs.timesteps.shape)
+                    for n in config.observation_operator.state_names
+                )
+            ),
             config_extra={"reproducible": _REPRODUCIBLE},
         ),
         "logpost": _Block(
-            log_post, np.float32, [f"chain{i}" for i in range(n_chains)], (0,)
+            log_post,
+            np.float32,
+            VariableLayout(tuple(Variable(f"chain{i}") for i in range(n_chains))),
         ),
         "chain": _Block(
             chain,
             np.float32,
-            list(names),
-            (0, 1),
+            VariableLayout(tuple(Variable(n) for n in names)),
             summary_extra={
                 "diagnostics": diagnostics,
                 "acceptance": acceptance,
@@ -951,22 +958,19 @@ def execute_mcmc(
             },
         ),
     }
-    for datatype in MCMC_DATATYPES:
+    for datatype in paths:
         b = blocks[datatype]
-        acc = (
-            None
-            if b.axis_pool is None
-            else SummaryAccumulator(len(b.columns), b.axis_pool)
-        )
+        variable_layout = b.variable_layout
+        acc = None if variable_layout is None else SummaryAccumulator(variable_layout)
         with writing(store, paths[datatype], b.data.shape, b.dtype, summary=acc) as w:
             w.write(slice(0, b.data.shape[0]), b.data)
-        summary = None if acc is None else {**acc.result(b.columns), **b.summary_extra}
+        summary = None if acc is None else {**acc.result(), **b.summary_extra}
         prov.sidecar(
             w.info,
             store_format=store.format,
             stage="mcmc",
             hash_stage="states",
-            columns=b.columns,
+            columns=[] if variable_layout is None else list(variable_layout.names),
             summary=summary,
             inputs=[],
             config={**sidecar_config, **b.config_extra},

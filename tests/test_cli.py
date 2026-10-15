@@ -425,7 +425,7 @@ def test_mcmc_command_end_to_end(mcmc_registry: Any, tmp_path: Path) -> None:
     names = {p.name for p in (save_dir / "fhn").iterdir()}
     assert names == {
         f"fhn_mcmc_e2e_{datatype}.{ext}"
-        for datatype in MCMC_DATATYPES
+        for datatype in ("timesteps", *MCMC_DATATYPES)
         for ext in ("npy", "json")
     }
 
@@ -526,7 +526,7 @@ def test_mcmc_dry_run_validates_and_writes_nothing(
     save_dir = tmp_path / "out"
     assert cli.main(mcmc_argv("fhn", config, save_dir, "--dry-run")) == 0
     out = capsys.readouterr().out
-    for datatype in MCMC_DATATYPES:
+    for datatype in ("timesteps", *MCMC_DATATYPES):
         assert f"fhn_mcmc_tiny_{datatype}.npy" in out
     assert "dry run: nothing written" in out
     assert not save_dir.exists()

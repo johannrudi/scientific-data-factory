@@ -1,26 +1,18 @@
-"""Tests of the shaped variables and their flat layout."""
+"""Tests of the shaped variables and their layout in a flat vector."""
 
 import numpy as np
 import pytest
 
 from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
-from scientific_data_factory.variables import (
-    Variable,
-    check_variables,
-    column_entries,
-    flatten,
-    n_values,
-    scalars,
-    slices,
-    state_column_entries,
-    unflatten,
-)
+from scientific_data_factory.variables import Variable, VariableLayout
 
 VARIABLES = (Variable("a"), Variable("w", (2, 3)), Variable("b"))
+VARIABLE_LAYOUT = VariableLayout(VARIABLES)
 
 
 def test_variable_size_and_shape() -> None:
-    """Check sizes and that the shape is stored as a tuple of ints."""
+    """Check sizes, the scalar default, and that the shape is a tuple of ints."""
+    assert Variable("a").shape == ()
     assert Variable("a").size == 1
     assert Variable("w", (2, 3)).size == 6
     assert Variable("e", (0, 4)).size == 0
@@ -39,30 +31,47 @@ def test_variable_rejects(name: str, shape: tuple, error: type[Exception]) -> No
         Variable(name, shape)
 
 
-def test_scalars() -> None:
-    """Check that scalars builds shape-() variables in order."""
-    assert scalars("x", "y") == (Variable("x", ()), Variable("y", ()))
+def test_variable_to_dict() -> None:
+    """Check the JSON form of variables and of state variables on a grid."""
+    assert [v.to_dict() for v in VARIABLES] == [
+        {"name": "a", "shape": []},
+        {"name": "w", "shape": [2, 3]},
+        {"name": "b", "shape": []},
+    ]
+    grid = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
+    assert Variable("u", grid.shape).to_dict() == {"name": "u", "shape": [2, 3]}
+    time_grid = TimeGrid(Nt=5, dt=0.1)
+    assert Variable("x", time_grid.shape).to_dict() == {"name": "x", "shape": [5]}
 
 
-def test_check_variables() -> None:
+def test_variable_layout_rejects() -> None:
     """Check that duplicate names and an empty sequence raise."""
-    check_variables(VARIABLES, "prior")
     with pytest.raises(ValueError, match="duplicate"):
-        check_variables((Variable("a"), Variable("a", (2,))), "prior")
+        VariableLayout((Variable("a"), Variable("a", (2,))))
     with pytest.raises(ValueError, match="at least one"):
-        check_variables((), "prior")
+        VariableLayout(())
 
 
-def test_n_values_and_slices() -> None:
-    """Check the flat length and each variable's slice."""
-    assert n_values(VARIABLES) == 8
-    assert slices(VARIABLES) == {"a": slice(0, 1), "w": slice(1, 7), "b": slice(7, 8)}
+def test_variable_layout_names_sizes_and_slices() -> None:
+    """Check the names, sizes, flat length, and each variable's slice."""
+    as_list = list(VARIABLES)
+    variable_layout = VariableLayout(as_list)  # pyright: ignore[reportArgumentType]
+    assert variable_layout == VARIABLE_LAYOUT
+    assert variable_layout.variables == VARIABLES
+    assert VARIABLE_LAYOUT.names == ("a", "w", "b")
+    assert VARIABLE_LAYOUT.sizes == (1, 6, 1)
+    assert VARIABLE_LAYOUT.n_values == 8
+    assert VARIABLE_LAYOUT.slices == {
+        "a": slice(0, 1),
+        "w": slice(1, 7),
+        "b": slice(7, 8),
+    }
 
 
 def test_unflatten_single_row() -> None:
     """Check that unflatten splits one row into views of each shape."""
     flat = np.arange(8.0)
-    values = unflatten(VARIABLES, flat)
+    values = VARIABLE_LAYOUT.unflatten(flat)
     assert list(values) == ["a", "w", "b"]
     assert values["a"].shape == ()
     np.testing.assert_array_equal(values["w"], [[1, 2, 3], [4, 5, 6]])
@@ -73,27 +82,28 @@ def test_unflatten_single_row() -> None:
 def test_flatten_unflatten_round_trip_with_batch() -> None:
     """Check the round trip on leading batch axes, exactly."""
     flat = np.random.default_rng(0).normal(size=(3, 4, 8))
-    values = unflatten(VARIABLES, flat)
+    values = VARIABLE_LAYOUT.unflatten(flat)
     assert values["a"].shape == (3, 4)
     assert values["w"].shape == (3, 4, 2, 3)
     np.testing.assert_array_equal(values["w"][1, 2], flat[1, 2, 1:7].reshape(2, 3))
-    restored = flatten(VARIABLES, values)
+    restored = VARIABLE_LAYOUT.flatten(values)
     assert restored.shape == flat.shape
     np.testing.assert_array_equal(restored, flat)
 
 
 def test_flatten_from_nested_lists() -> None:
     """Check that flatten takes nested lists and floats."""
-    flat = flatten(VARIABLES, {"b": 7.0, "a": 0.0, "w": [[1, 2, 3], [4, 5, 6]]})
+    flat = VARIABLE_LAYOUT.flatten({"b": 7.0, "a": 0.0, "w": [[1, 2, 3], [4, 5, 6]]})
     np.testing.assert_array_equal(flat, np.arange(8.0))
 
 
 def test_unflatten_rejects_wrong_length() -> None:
     """Check that unflatten rejects a last axis of the wrong length."""
     with pytest.raises(ValueError, match="8 values"):
-        unflatten(VARIABLES, np.zeros(7))
+        VARIABLE_LAYOUT.unflatten(np.zeros(7))
     with pytest.raises(ValueError, match="8 values"):
-        unflatten(VARIABLES, np.float64(0.0))  # pyright: ignore[reportArgumentType]
+        scalar = np.float64(0.0)
+        VARIABLE_LAYOUT.unflatten(scalar)  # pyright: ignore[reportArgumentType]
 
 
 @pytest.mark.parametrize(
@@ -109,21 +119,4 @@ def test_unflatten_rejects_wrong_length() -> None:
 def test_flatten_rejects(values: dict, match: str) -> None:
     """Check that flatten rejects wrong keys, shapes, and leading axes."""
     with pytest.raises(ValueError, match=match):
-        flatten(VARIABLES, values)
-
-
-def test_column_entries() -> None:
-    """Check the sidecar column entries of variables and of states."""
-    assert column_entries(VARIABLES) == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-        {"name": "b", "shape": []},
-    ]
-    grid = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
-    assert state_column_entries(("u", "v"), grid) == [
-        {"name": "u", "shape": [2, 3]},
-        {"name": "v", "shape": [2, 3]},
-    ]
-    assert state_column_entries(("x",), TimeGrid(Nt=5, dt=0.1)) == [
-        {"name": "x", "shape": [5]}
-    ]
+        VARIABLE_LAYOUT.flatten(values)

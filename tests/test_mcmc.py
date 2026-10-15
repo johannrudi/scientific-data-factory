@@ -246,7 +246,7 @@ def test_prepare_raises_usage_errors(
 def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
     """Check the shapes, dtypes, columns, and provenance of the four files."""
     paths = tiny_run.paths
-    assert list(paths) == list(MCMC_DATATYPES)
+    assert list(paths) == ["timesteps", *MCMC_DATATYPES]
     expected = {
         "timesteps": ((NT_OBS,), np.float64, []),
         "observation": ((1, 1, NT_OBS), np.float64, ["x"]),
@@ -279,7 +279,10 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         if datatype == "timesteps":
             assert sidecar["summary"] is None
         else:
-            assert sidecar["summary"]["columns"] == columns
+            shape = [NT_OBS] if datatype == "observation" else []
+            assert sidecar["summary"]["columns"] == [
+                {"name": c, "shape": shape} for c in columns
+            ]
     observation = read_sidecar(paths["observation"])
     assert "reproducible" in observation["config"]
     assert observation["config"]["observation"]["theta_true"] == {
@@ -306,7 +309,7 @@ def test_run_is_reproducible(tiny_run: TinyRun) -> None:
         config_path=tiny_run.config_path,
         progress=False,
     )
-    for datatype in MCMC_DATATYPES:
+    for datatype in paths:
         assert sha256_file(paths[datatype]) == sha256_file(tiny_run.paths[datatype])
 
 

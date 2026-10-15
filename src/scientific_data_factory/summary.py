@@ -1,13 +1,21 @@
 """Dataset summary computed block by block while an array is written."""
 
-from collections.abc import Sequence
+import math
 from typing import Any
 
 import numpy as np
 
+from scientific_data_factory.variables import VariableLayout
+
 
 class SummaryAccumulator:
-    """Accumulate mean, std, min, max, count_nan per column, block by block.
+    """Accumulate mean, std, min, max, count_nan per variable, block by block.
+
+    A block is a stack of flat vectors in the variable layout: its trailing axes hold
+    ``n_values`` entries, e.g. ``(rows, n_values)`` for ``params``,
+    ``(rows, n_state_vars, n_points)`` for ``states`` with one
+    ``Variable(name, grid.shape)`` per state, or ``(steps, chains, n_values)``
+    for a chain. Each variable is pooled over its elements and the leading axes.
 
     Each block is cast to float64 and merged into the running state with
     Chan's formula, so no second pass over the data is needed. ``count_nan``
@@ -16,128 +24,94 @@ class SummaryAccumulator:
     the population standard deviation (``ddof=0``), as ``numpy.std``.
 
     Attributes:
-        n_columns: Number of columns, the length of the block axis that is not pooled.
-        axis_pool: Block axes pooled into each column, e.g. ``(0,)`` for
-            ``(rows, n_columns)`` blocks and ``(0, 2)`` for
-            ``(rows, n_state_vars, Nt)`` blocks.
+        variable_layout: The variables, one summary entry each.
     """
 
-    def __init__(self, n_columns: int, axis_pool: tuple[int, ...]) -> None:
+    def __init__(self, variable_layout: VariableLayout) -> None:
         """Create an empty accumulator.
 
         Args:
-            n_columns: Number of columns.
-            axis_pool: Block axes pooled into each column.
-
-        Raises:
-            ValueError: If ``n_columns < 1``, ``axis_pool`` is empty or has
-                duplicates, or it does not leave exactly one column axis.
+            variable_layout: The variables, one summary entry each.
         """
-        if n_columns < 1:
-            raise ValueError(f"n_columns must be at least 1, got {n_columns}")
-        if not axis_pool:
-            raise ValueError("axis_pool must not be empty")
-        if len(set(axis_pool)) != len(axis_pool):
-            raise ValueError(f"axis_pool has duplicates: {axis_pool}")
-        ndim = len(axis_pool) + 1
-        rest = sorted(set(range(ndim)) - set(axis_pool))
-        if len(rest) != 1:
-            raise ValueError(
-                f"axis_pool {axis_pool} does not leave one column axis of {ndim}"
-            )
-        self.n_columns = n_columns
-        self.axis_pool = axis_pool
-        self._ndim = ndim
-        self._column_axis = rest[0]
-        self._count = np.zeros(n_columns, dtype=np.float64)
-        self._mean = np.zeros(n_columns, dtype=np.float64)
-        self._m2 = np.zeros(n_columns, dtype=np.float64)
-        self._min = np.full(n_columns, np.inf, dtype=np.float64)
-        self._max = np.full(n_columns, -np.inf, dtype=np.float64)
-        self._count_nan = np.zeros(n_columns, dtype=np.int64)
+        n = len(variable_layout.variables)
+        self.variable_layout = variable_layout
+        self._count = np.zeros(n, dtype=np.float64)
+        self._mean = np.zeros(n, dtype=np.float64)
+        self._m2 = np.zeros(n, dtype=np.float64)
+        self._min = np.full(n, np.inf, dtype=np.float64)
+        self._max = np.full(n, -np.inf, dtype=np.float64)
+        self._count_nan = np.zeros(n, dtype=np.int64)
 
     def update(self, block: np.ndarray) -> None:
         """Merge a block into the running summary.
 
         Args:
-            block: Data with ``len(axis_pool) + 1`` axes; the axis not in
-                ``axis_pool`` has length ``n_columns``. A block without rows
-                changes nothing.
+            block: Flat vectors of the variable layout, shape ``(rows, ..., *trailing)``
+                where the trailing axes hold ``n_values`` entries. A block
+                without rows changes nothing.
 
         Raises:
-            ValueError: If the block has the wrong number of axes or the column
-                axis has the wrong length.
+            ValueError: If no trailing axes after the first hold exactly
+                ``n_values`` entries.
         """
-        if block.ndim != self._ndim:
-            raise ValueError(f"block has {block.ndim} axes, expected {self._ndim}")
-        axis = self._column_axis
-        if block.shape[axis] != self.n_columns:
+        n_values = self.variable_layout.n_values
+        trailing = [math.prod(block.shape[k:]) for k in range(1, block.ndim)]
+        if n_values not in trailing:
             raise ValueError(
-                f"block has {block.shape[axis]} columns on axis {axis}, "
-                f"expected {self.n_columns}"
+                f"block of shape {block.shape} has no trailing axes of "
+                f"{n_values} values"
             )
-        # flatten the pooled axes into rows of columns
-        x = np.moveaxis(np.asarray(block, dtype=np.float64), axis, -1)
-        x = x.reshape(-1, self.n_columns)
+        x = np.asarray(block, dtype=np.float64).reshape(-1, n_values)
         if x.shape[0] == 0:
             return
-        finite = np.isfinite(x)
-        self._count_nan += np.count_nonzero(~finite, axis=0)
-        n_b = np.count_nonzero(finite, axis=0).astype(np.float64)
-        has = n_b > 0
-        total = np.sum(x, axis=0, where=finite)
-        mean_b = np.divide(total, n_b, out=np.zeros_like(n_b), where=has)
-        m2_b = np.sum((x - mean_b) ** 2, axis=0, where=finite)
-        self._min = np.minimum(
-            self._min, np.min(x, axis=0, where=finite, initial=np.inf)
-        )
-        self._max = np.maximum(
-            self._max, np.max(x, axis=0, where=finite, initial=-np.inf)
-        )
-        # merge with chan's formula
-        n_a = self._count
-        n = n_a + n_b
-        nonzero = n > 0
-        delta = mean_b - self._mean
-        self._mean = self._mean + np.divide(
-            delta * n_b, n, out=np.zeros_like(n), where=nonzero
-        )
-        self._m2 = (
-            self._m2
-            + m2_b
-            + np.divide(delta**2 * n_a * n_b, n, out=np.zeros_like(n), where=nonzero)
-        )
-        self._count = n
+        # pool each variable over its elements
+        for k, s in enumerate(self.variable_layout.slices.values()):
+            self._merge(k, x[:, s].reshape(-1))
 
-    def result(self, columns: Sequence[str]) -> dict[str, Any]:
-        """Return the summary without changing the state.
+    def _merge(self, k: int, x: np.ndarray) -> None:
+        """Merge values into the running state of one variable.
 
         Args:
-            columns: Column names, one per column.
+            k: Index of the variable.
+            x: Values, shape ``(n,)``.
+        """
+        finite = np.isfinite(x)
+        self._count_nan[k] += np.count_nonzero(~finite)
+        n_b = float(np.count_nonzero(finite))
+        if n_b == 0:
+            return
+        mean_b = np.sum(x, where=finite) / n_b
+        m2_b = np.sum((x - mean_b) ** 2, where=finite)
+        self._min[k] = min(self._min[k], np.min(x, where=finite, initial=np.inf))
+        self._max[k] = max(self._max[k], np.max(x, where=finite, initial=-np.inf))
+        # merge with chan's formula
+        n_a = self._count[k]
+        n = n_a + n_b
+        delta = mean_b - self._mean[k]
+        self._mean[k] += delta * n_b / n
+        self._m2[k] += m2_b + delta**2 * n_a * n_b / n
+        self._count[k] = n
+
+    def result(self) -> dict[str, Any]:
+        """Return the summary without changing the state.
 
         Returns:
-            Dict with keys ``columns``, ``mean``, ``std``, ``min``, ``max``
-            (lists of ``float``, ``None`` for a column without finite values)
-            and ``count_nan`` (list of ``int``).
-
-        Raises:
-            ValueError: If ``len(columns) != n_columns``.
+            Dict with keys ``columns`` (``Variable.to_dict()`` per variable),
+            ``mean``, ``std``, ``min``, ``max`` (lists of ``float``, ``None``
+            for a variable without finite values) and ``count_nan`` (list of
+            ``int``).
         """
-        if len(columns) != self.n_columns:
-            raise ValueError(
-                f"got {len(columns)} column names, expected {self.n_columns}"
-            )
         has = self._count > 0
         std = np.sqrt(
             np.divide(self._m2, self._count, out=np.zeros_like(self._m2), where=has)
         )
 
         def values(array: np.ndarray) -> list[float | None]:
-            """Return Python floats, ``None`` for columns without finite values."""
+            """Return Python floats, ``None`` for variables without finite values."""
             return [float(v) if h else None for v, h in zip(array, has, strict=True)]
 
         return {
-            "columns": list(columns),
+            "columns": [v.to_dict() for v in self.variable_layout.variables],
             "mean": values(self._mean),
             "std": values(std),
             "min": values(self._min),

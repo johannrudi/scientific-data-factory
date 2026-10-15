@@ -181,7 +181,10 @@ def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     stats = generate_stats(spec, runconfig)
     assert stats is not None
     summary = read_sidecar(stats)["summary"]
-    assert summary["columns"] == ["a", "twice"]
+    assert summary["columns"] == [
+        {"name": "a", "shape": []},
+        {"name": "twice", "shape": []},
+    ]
     assert summary["count_nan"] == [2, 2]
     # the finite rows have a in {0, 2, 4}
     assert summary["mean"] == pytest.approx([2.0, 4.0])

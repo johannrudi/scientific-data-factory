@@ -26,7 +26,7 @@ from scientific_data_factory.io import (
     sha256_file,
     writing,
 )
-from scientific_data_factory.naming import check_identifier, file_name
+from scientific_data_factory.naming import axis_file_name, check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.pool import process_pool
 from scientific_data_factory.prior import LoadedParams, rejection_sample
@@ -47,6 +47,7 @@ from scientific_data_factory.spec import (
     model_tag,
 )
 from scientific_data_factory.summary import SummaryAccumulator
+from scientific_data_factory.variables import Variable, VariableLayout
 
 _RULE_WIDTH = 60
 
@@ -169,7 +170,7 @@ def states_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        time_grid=runconfig.time_grid,
+        grid_tag=runconfig.time_grid.tag(),
     )
 
 
@@ -183,7 +184,10 @@ def timesteps_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
     Returns:
         The path; the name carries only the time grid.
     """
-    return _path(spec, runconfig, "timesteps", time_grid=runconfig.time_grid)
+    name = axis_file_name(
+        spec.name, "timesteps", runconfig.time_grid.tag(), ext=runconfig.store.ext
+    )
+    return factory_dir(runconfig.save_dir, spec) / name
 
 
 def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
@@ -204,7 +208,7 @@ def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        time_grid=runconfig.time_grid,
+        grid_tag=runconfig.time_grid.tag(),
     )
 
 
@@ -557,7 +561,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         sidecar_config["loaded_param_file"] = entry
         sources.append(entry)
 
-    acc = SummaryAccumulator(len(prior.names), (0,))
+    acc = SummaryAccumulator(VariableLayout(tuple(Variable(n) for n in prior.names)))
     with writing(
         runconfig.store, out_path, out.shape, runconfig.dtype, summary=acc
     ) as writer:
@@ -567,7 +571,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         store_format=runconfig.store.format,
         stage="params",
         columns=prior.names,
-        summary=acc.result(prior.names),
+        summary=acc.result(),
         inputs=sources,
         config=sidecar_config,
         seed=_seed_info(runconfig, PARAMS_STAGE, "per-split: [base, split_key, stage]"),
@@ -656,7 +660,13 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         (min(runconfig.block_rows, n_rows), *state_shape), dtype=runconfig.dtype
     )
     failed: list[int] = []
-    acc = SummaryAccumulator(len(spec.model.state_names), (0, 2))
+    acc = SummaryAccumulator(
+        VariableLayout(
+            tuple(
+                Variable(n, runconfig.time_grid.shape) for n in spec.model.state_names
+            )
+        )
+    )
 
     rngs = (
         rng_for(
@@ -718,7 +728,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         store_format=runconfig.store.format,
         stage="states",
         columns=spec.model.state_names,
-        summary=acc.result(spec.model.state_names),
+        summary=acc.result(),
         inputs=[params_input],
         config=sidecar_config,
         seed=_seed_info(
@@ -820,7 +830,9 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
     block = np.empty(
         (min(runconfig.block_rows, n_rows), *stats_shape), dtype=runconfig.dtype
     )
-    acc = SummaryAccumulator(len(statistics.names), (0,))
+    acc = SummaryAccumulator(
+        VariableLayout(tuple(Variable(n) for n in statistics.names))
+    )
 
     with (
         writing(
@@ -851,7 +863,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         store_format=runconfig.store.format,
         stage="stats",
         columns=statistics.names,
-        summary=acc.result(statistics.names),
+        summary=acc.result(),
         inputs=[states_input, ts_input],
         config=sidecar_config,
         seed=None,

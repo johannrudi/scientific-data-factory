@@ -9,6 +9,7 @@ from scipy.stats import chi2, norm
 
 from scientific_data_factory.prior import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
+from scientific_data_factory.variables import VariableLayout
 
 SCALING_METHODS = ("standardize", "none")
 
@@ -135,31 +136,32 @@ def make_subsets(
 def compute_scale(
     array: np.ndarray,
     rows: tuple[int, int],
-    axis_pool: tuple[int, ...],
-    columns: Sequence[str],
+    variable_layout: VariableLayout,
     method: str,
     block_rows: int = 256,
 ) -> dict[str, Any]:
-    """Compute per-column scales ``x_scaled = (x + add) * mult`` over rows.
+    """Compute per-variable scales ``x_scaled = (x + add) * mult`` over rows.
 
     Args:
-        array: Array to scale, e.g. a memory map.
+        array: Array to scale, e.g. a memory map; its rows are flat vectors of
+            the variable layout, as in ``SummaryAccumulator``.
         rows: Rows ``[start, stop)`` the scales are computed over.
-        axis_pool: Axes pooled into each column, as in ``SummaryAccumulator``.
-        columns: Column names.
+        variable_layout: The variables, one scale each, pooled over their
+            elements.
         method: ``"standardize"`` (``add = -mean``, ``mult = 1 / std``) or
             ``"none"`` (``add = 0``, ``mult = 1``, the array is not read).
         block_rows: Number of rows read per block.
 
     Returns:
-        Dict with ``method``, ``columns``, ``add``, ``mult``, and ``constant``
-        (lists of Python floats and bools); a column with ``std == 0`` or
-        without finite values gets ``mult = 1`` and ``constant = True``.
+        Dict with ``method``, ``columns`` (the variable names), ``add``,
+        ``mult``, and ``constant`` (lists of Python floats and bools); a
+        variable with ``std == 0`` or without finite values gets ``mult = 1``
+        and ``constant = True``.
 
     Raises:
         ValueError: If the method is unknown or ``block_rows < 1``.
     """
-    n = len(columns)
+    n = len(variable_layout.variables)
     if method == "none":
         add: list[float] = [0.0] * n
         mult: list[float] = [1.0] * n
@@ -169,12 +171,12 @@ def compute_scale(
     else:
         if block_rows < 1:
             raise ValueError(f"block_rows must be at least 1, got {block_rows}")
-        acc = SummaryAccumulator(n, axis_pool)
+        acc = SummaryAccumulator(variable_layout)
         start, stop = rows
         for begin in range(start, stop, block_rows):
             acc.update(np.asarray(array[begin : min(begin + block_rows, stop)]))
-        summary = acc.result(columns)
-        # a column without finite values has mean and std None
+        summary = acc.result()
+        # a variable without finite values has mean and std None
         stats = list(zip(summary["mean"], summary["std"], strict=True))
         constant = [mean is None or std == 0 for mean, std in stats]
         add = [0.0 if mean is None else -mean for mean, _ in stats]
@@ -184,7 +186,7 @@ def compute_scale(
         ]
     return {
         "method": method,
-        "columns": list(columns),
+        "columns": list(variable_layout.names),
         "add": add,
         "mult": mult,
         "constant": constant,

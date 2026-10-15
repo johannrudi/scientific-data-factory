@@ -99,15 +99,18 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 
 ### `test_naming.py`
 
-Code under test: `naming.py` (`file_name`, the record name, `mcmc_file_name`).
+Code under test: `naming.py` (`file_name`, the record name, `axis_file_name`, `check_axis_name`, `mcmc_file_name`).
 
 | Test | Checks that |
 |---|---|
-| `test_file_name` | `file_name` builds the documented names. |
-| `test_file_name_rejects` | `file_name` rejects invalid tokens, counts, and `dt` collisions. |
+| `test_file_name` | `file_name` builds the documented names, with time grid and rectilinear grid tokens. |
+| `test_file_name_rejects` | `file_name` rejects invalid datatypes (including `timesteps`), model and grid tokens, and counts. |
 | `test_record_name` | The record name has the replicas, a model tag, and the time grid. |
-| `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype and an extension. |
-| `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, datatype, or extension. |
+| `test_axis_file_name` | `axis_file_name` builds the coordinate file names of a time grid and a rectilinear grid. |
+| `test_axis_file_name_rejects` | `axis_file_name` rejects a bad name, an axis name that is no token, starts with a digit, or is reserved, a bad grid token, and a bad extension. |
+| `test_reserved_axis_names_cover_every_datatype` | The reserved axis names are the datatypes, `mcmc`, and the MCMC datatypes. |
+| `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype, an axis name, and an extension. |
+| `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, datatype, axis name, or extension. |
 
 ### `test_noise.py`
 
@@ -301,7 +304,7 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 | `test_empty_validation_and_missing_train` | The validation subset can be empty, and a missing train split raises. |
 | `test_standardize_over_training_rows` | `standardize` uses the given rows, read in blocks. |
 | `test_constant_and_nan_columns` | A constant and an all-NaN column get `mult = 1` and `constant = True`. |
-| `test_pooled_axes_of_states` | States pool rows and time into one column per variable. |
+| `test_pooled_axes_of_states` | States with one `Variable(name, (Nt,))` each pool rows and time into one scale per variable. |
 | `test_scaling_none_and_unknown` | `none` gives identity scales and an unknown method raises. |
 | `test_get_prior_stddev_raises` | A prior without a stddev raises naming its class. |
 | `test_get_prior_stddev` | `get_prior_stddev` returns the stddev of priors that have one. |
@@ -322,32 +325,32 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 
 ### `test_summary.py`
 
-Code under test: `summary.py` (`SummaryAccumulator`).
+Code under test: `summary.py` (`SummaryAccumulator`), fed with blocks of flat vectors of a `VariableLayout`.
 
 | Test | Checks that |
 |---|---|
-| `test_blocks_equal_numpy_with_nan` | Block-wise results equal numpy on the full array with NaN. |
-| `test_state_pooling_over_samples_and_time` | States are pooled over samples and timesteps per variable. |
-| `test_column_without_finite_values_gives_none` | A column of only NaN gives `None` and counts every value. |
-| `test_invalid_arguments_raise` | The constructor, `update`, and `result` validate their arguments. |
+| `test_blocks_equal_numpy_with_nan` | Block-wise results for scalar variables equal numpy on the full array with NaN. |
+| `test_state_pooling_over_samples_and_time` | States with one `Variable(name, (Nt,))` each are pooled over samples and timesteps, and `result` returns each variable's `to_dict()`. |
+| `test_variable_pools_its_elements` | Each variable, scalar or array, for `(rows, n_values)` and `(steps, chains, n_values)` blocks, has the summary of all its elements over the leading axes, with NaN and inf. |
+| `test_column_without_finite_values_gives_none` | A variable of only NaN gives `None` and counts every value. |
+| `test_block_without_trailing_n_values_raises` | A block whose trailing axes do not hold exactly `n_values` entries raises. |
 
 ### `test_variables.py`
 
-Code under test: `variables.py` (`Variable`, `scalars`, `check_variables`, `n_values`, `slices`, `unflatten`, `flatten`, `column_entries`, `state_column_entries`), on the variables `a` (scalar), `w` (shape `(2, 3)`), and `b` (scalar).
+Code under test: `variables.py` (`Variable`, `VariableLayout`), on the layout of the variables `a` (scalar), `w` (shape `(2, 3)`), and `b` (scalar).
 
 | Test | Checks that |
 |---|---|
-| `test_variable_size_and_shape` | The size is the product of the shape, and the shape is stored as a tuple of ints. |
+| `test_variable_size_and_shape` | The default shape is `()` (a scalar), the size is the product of the shape, and the shape is stored as a tuple of ints. |
 | `test_variable_rejects` | An empty name or a negative dimension raises `ValueError`, a non-integer dimension `TypeError`. |
-| `test_scalars` | `scalars` builds shape-`()` variables in order. |
-| `test_check_variables` | Duplicate names and an empty sequence raise. |
-| `test_n_values_and_slices` | `n_values` and the slices into the flat layout are right. |
+| `test_variable_to_dict` | `to_dict` gives the JSON form of variables and of state variables with the shape of a rectilinear and a time grid. |
+| `test_variable_layout_rejects` | A variable layout with duplicate names or without variables raises. |
+| `test_variable_layout_names_sizes_and_slices` | A list of variables is stored as a tuple, and `names`, `sizes`, `n_values`, and `slices` are right. |
 | `test_unflatten_single_row` | `unflatten` splits one row into views of each variable's shape. |
 | `test_flatten_unflatten_round_trip_with_batch` | `flatten` inverts `unflatten` exactly on leading batch axes. |
 | `test_flatten_from_nested_lists` | `flatten` takes floats and nested lists in any key order. |
 | `test_unflatten_rejects_wrong_length` | `unflatten` rejects a last axis of the wrong length and a 0-d array. |
 | `test_flatten_rejects` | `flatten` rejects missing or extra keys, a wrong shape, and differing leading axes. |
-| `test_column_entries` | The column entries of variables and of states on a rectilinear and a time grid. |
 
 ## Factories
 

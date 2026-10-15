@@ -46,6 +46,7 @@ from scientific_data_factory.subsets import (
     compute_scale,
     make_subsets,
 )
+from scientific_data_factory.variables import Variable, VariableLayout
 
 RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
@@ -69,7 +70,7 @@ def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         "record",
         tag=model_tag(spec.model),
         n_replicas=runconfig.n_replicas,
-        time_grid=runconfig.time_grid,
+        grid_tag=runconfig.time_grid.tag(),
         ext="json",
     )
     return factory_dir(runconfig.save_dir, spec) / name
@@ -311,22 +312,34 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
 
     # open every array as a memory map and scale over the training subset only
     train = subsets["train"]
+    grid = next(iter(by_split.values())).time_grid
     scaled: list[
-        tuple[
-            str,
-            Callable[[FactorySpec, RunConfig], Path],
-            tuple[int, ...],
-            Sequence[str],
-        ]
+        tuple[str, Callable[[FactorySpec, RunConfig], Path], VariableLayout]
     ] = [
-        ("params", params_path, (0,), spec.prior.names),
-        ("states", states_path, (0, 2), spec.model.state_names),
+        (
+            "params",
+            params_path,
+            VariableLayout(tuple(Variable(n) for n in spec.prior.names)),
+        ),
+        (
+            "states",
+            states_path,
+            VariableLayout(
+                tuple(Variable(n, grid.shape) for n in spec.model.state_names)
+            ),
+        ),
     ]
     if spec.statistics is not None:
-        scaled.append(("stats", stats_path, (0,), spec.statistics.names))
+        scaled.append(
+            (
+                "stats",
+                stats_path,
+                VariableLayout(tuple(Variable(n) for n in spec.statistics.names)),
+            )
+        )
     arrays: dict[str, dict[str, np.ndarray]] = {}
     scales: dict[str, Any] = {"reference_subset": "train"}
-    for datatype, path_of, axes, names in scaled:
+    for datatype, path_of, variable_layout in scaled:
         arrays[datatype] = {
             s: r.store.open(path_of(spec, r), n_rows=r.n_rows, mmap=True)
             for s, r in by_split.items()
@@ -334,8 +347,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         scales[datatype] = compute_scale(
             arrays[datatype][train.split],
             train.rows,
-            axes,
-            names,
+            variable_layout,
             spec.scaling.get(datatype, "standardize"),
         )
     timesteps = first.store.open(timesteps_path(spec, first), mmap=True)

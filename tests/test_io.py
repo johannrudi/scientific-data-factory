@@ -9,6 +9,7 @@ from numpy.typing import DTypeLike
 
 from scientific_data_factory.io import ArrayInfo, NpyStore, sha256_file, writing
 from scientific_data_factory.summary import SummaryAccumulator
+from scientific_data_factory.variables import Variable, VariableLayout
 
 DATA = np.arange(7 * 3 * 4, dtype=np.float32).reshape(7, 3, 4)
 
@@ -141,28 +142,28 @@ def test_open_checks_rows_and_existence(tmp_path: Path) -> None:
 
 def test_summary_sees_every_block(tmp_path: Path) -> None:
     """Check that the accumulator passed as summary sees every written block."""
-    fed = SummaryAccumulator(3, (0, 2))
+    variable_layout = VariableLayout(tuple(Variable(n, (4,)) for n in ("x", "y", "z")))
+    fed = SummaryAccumulator(variable_layout)
     path = tmp_path / "a.npy"
     with writing(NpyStore(), path, DATA.shape, np.float32, summary=fed) as w:
         w.write(slice(0, 3), DATA[0:3])
         w.write(slice(3, 6), DATA[3:6])
         w.write(slice(6, 7), DATA[6:7])
-    whole = SummaryAccumulator(3, (0, 2))
+    whole = SummaryAccumulator(variable_layout)
     whole.update(DATA)
-    columns = ["x", "y", "z"]
-    assert fed.result(columns) == whole.result(columns)
+    assert fed.result() == whole.result()
 
 
 def test_summary_sees_stored_values(tmp_path: Path) -> None:
     """Check that the summary describes the values after the cast to the file dtype."""
-    fed = SummaryAccumulator(2, (0,))
+    fed = SummaryAccumulator(VariableLayout((Variable("a"), Variable("b"))))
     block = np.array([[1.0, 1e300], [3.0, 2.0]], dtype=np.float64)
     with np.errstate(over="ignore"):
         with writing(
             NpyStore(), tmp_path / "a.npy", (2, 2), np.float32, summary=fed
         ) as w:
             w.write(slice(0, 2), block)
-    result = fed.result(["a", "b"])
+    result = fed.result()
     assert result["count_nan"] == [0, 1]
     assert result["max"] == [3.0, 2.0]
 

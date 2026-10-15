@@ -16,18 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from scientific_data_factory.naming import check_identifier
-
-RESERVED_AXIS_NAMES = (
-    "params",
-    "states",
-    "stats",
-    "record",
-    "mcmc",
-    "observation",
-    "logpost",
-    "chain",
-)
+from scientific_data_factory.naming import check_axis_name
 
 
 @dataclass(frozen=True)
@@ -47,19 +36,11 @@ class Axis:
         """Validate the name and the points, and store the points as floats.
 
         Raises:
-            ValueError: If the name is not a valid name token, does not start
-                with a letter, or is reserved, or the points are not 1-D, empty,
+            ValueError: If the name is not a valid axis name
+                (``naming.check_axis_name``), or the points are not 1-D, empty,
                 not finite, or not strictly increasing.
         """
-        check_identifier(self.name, "axis name")
-        if not self.name[0].isalpha():
-            raise ValueError(
-                f"invalid axis name {self.name!r}: must start with a letter"
-            )
-        if self.name in RESERVED_AXIS_NAMES:
-            raise ValueError(
-                f"invalid axis name {self.name!r}: reserved names are {RESERVED_AXIS_NAMES}"
-            )
+        check_axis_name(self.name)
         values = np.asarray(self.points, dtype=np.float64)
         if values.ndim != 1 or values.size < 1:
             raise ValueError(
