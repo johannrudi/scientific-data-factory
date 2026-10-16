@@ -187,7 +187,12 @@ REDDEMCEE_SWEEP = [
             "sampler.n_steps",
             "expected an integer, got the boolean true",
         ),
-        ([("n_walkers = 4", "n_walkers = 3")], "sampler", "2 * n_params = 4"),
+        (
+            [("n_walkers = 4", "n_walkers = 3")],
+            "sampler",
+            "2 * 2 = 4, for emcee; got 3 (the prior's flat layout has 2 values: "
+            "alpha, beta)",
+        ),
         (REDDEMCEE_SWEEP, "sampler", "not a multiple of steps_per_sweep 3"),
     ],
     ids=[
@@ -222,6 +227,8 @@ def test_load_config_rejects_bad_keys(
     message = str(excinfo.value)
     assert message.startswith(f"{path}: {key}: ")
     assert fragment in message
+    # only an error caused by the number of values names the prior's layout
+    assert ("flat layout" in message) == ("n_walkers" in message)
 
 
 @pytest.mark.parametrize(

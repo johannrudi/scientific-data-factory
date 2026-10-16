@@ -685,6 +685,34 @@ def _read_sampler(
     return sampler, n_steps, seed, n_processes
 
 
+def _validates(sampler: SamplerConfig, n_params: int, n_steps: int) -> bool:
+    """Return whether ``sampler.validate(n_params, n_steps)`` passes."""
+    try:
+        sampler.validate(n_params, n_steps)
+    except ValueError:
+        return False
+    return True
+
+
+def _describe_layout(variable_layout: VariableLayout) -> str:
+    """Return the prior's flat length and its variables, for an error message.
+
+    Args:
+        variable_layout: Layout of the prior's variables.
+
+    Returns:
+        For example ``the prior's flat layout has 7 values: a, w of shape (2, 3)``.
+    """
+    parts = [
+        f"{v.name} of shape {v.shape}" if v.shape else v.name
+        for v in variable_layout.variables
+    ]
+    return (
+        f"the prior's flat layout has {variable_layout.n_values} values: "
+        + ", ".join(parts)
+    )
+
+
 def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     """Read and check an MCMC config file.
 
@@ -737,10 +765,15 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
         raise reader.error(
             "sampler", f"n_processes must be at least 1, got {n_processes}"
         )
+    variable_layout = VariableLayout(spec.prior.variables)
     try:
-        sampler.validate(VariableLayout(spec.prior.variables).n_values, n_steps)
+        sampler.validate(variable_layout.n_values, n_steps)
     except ValueError as exc:
-        raise reader.error("sampler", str(exc)) from exc
+        message = str(exc)
+        if _validates(sampler, 0, n_steps):
+            # name the variables only when the count of values caused the error
+            message += f" ({_describe_layout(variable_layout)})"
+        raise reader.error("sampler", message) from exc
 
     return McmcConfig(
         observation_operator=operator,

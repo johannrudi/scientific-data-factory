@@ -332,7 +332,9 @@ def test_invalid_configs_raise() -> None:
         ReddemceeConfig(steps_per_sweep=0)
     with pytest.raises(ValueError, match="n_chains must be at least 1, got 0"):
         PintsConfig(n_chains=0)
-    with pytest.raises(ValueError, match="2 \\* n_params = 4 for emcee, got 3"):
+    with pytest.raises(
+        ValueError, match="sampled values, 2 \\* 2 = 4, for emcee; got 3"
+    ):
         run_sampler(TARGET, EmceeConfig(n_walkers=3), 10, seed=0, progress=False)
     with pytest.raises(ValueError, match="not a multiple of steps_per_sweep 3"):
         run_sampler(

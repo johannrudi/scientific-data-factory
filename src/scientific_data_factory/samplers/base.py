@@ -148,7 +148,8 @@ class EmceeConfig(SamplerConfig):
     """Settings of emcee's ensemble sampler.
 
     Attributes:
-        n_walkers: Number of walkers, at least 2 and at least ``2 * n_params``.
+        n_walkers: Number of walkers, at least 2 and at least twice the number
+            of sampled values.
         move: Proposal move, one of ``EMCEE_MOVES``.
     """
 
@@ -181,8 +182,8 @@ class EmceeConfig(SamplerConfig):
         """
         if self.n_walkers < 2 * n_params:
             raise ValueError(
-                f"n_walkers must be at least 2 * n_params = {2 * n_params} for "
-                f"emcee, got {self.n_walkers}"
+                "n_walkers must be at least twice the number of sampled values, "
+                f"2 * {n_params} = {2 * n_params}, for emcee; got {self.n_walkers}"
             )
 
 
