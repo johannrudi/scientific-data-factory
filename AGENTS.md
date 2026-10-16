@@ -45,12 +45,12 @@ Benchmarks (`benchmarks/bench_states.py`) are not part of `pytest`. Run them onl
 - Type annotations on all parameters and return values you write or edit.
 - Comments are short and start with a lowercase verb (`# solve the ode`).
 - Use `pathlib.Path` with relative paths or CLI arguments; no absolute paths.
-- Import from submodules (`scientific_data_factory.spec`), never from the package root.
+- Import from submodules (`scientific_data_factory.factory`), never from the package root.
 
 ### Architecture
 
 - A new factory is one spec file, one model file (plus a statistics file if needed), and one registry line in `factories/__init__.py`. No per-factory argparse, file names, sample loops, seeding, or save code.
-- Models, statistics, and selectors are frozen dataclasses or module-level functions (static methods are fine). No lambdas, nested functions, or functions defined in `factory.py`.
+- Models, statistics, priors, grids, noise models, and sampler configs subclass their interface (`Model`, `Statistics`, ...) and are frozen dataclasses; selectors are module-level functions (static methods are fine). No lambdas, nested functions, or functions defined in `factory.py`.
 - Models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class. `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape.
 - Specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`).
 - Run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results. Only the main process writes files.

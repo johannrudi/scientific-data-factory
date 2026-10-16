@@ -3,6 +3,7 @@
 from scientific_data_factory.cli import run
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.ode import solve_ode
 from scientific_data_factory.prior import (
     GaussianFieldPrior,
@@ -16,6 +17,7 @@ from scientific_data_factory.stages import (
     generate_states,
     generate_stats,
 )
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable, VariableLayout
 
 __all__ = [
@@ -25,8 +27,10 @@ __all__ = [
     "GaussianPrior",
     "Grid",
     "LoadedParams",
+    "Model",
     "RectilinearGrid",
     "RunConfig",
+    "Statistics",
     "TimeGrid",
     "TruncatedGaussianPrior",
     "Variable",

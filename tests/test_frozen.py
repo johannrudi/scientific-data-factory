@@ -1,4 +1,4 @@
-"""Tests of the base of the configuration interfaces."""
+"""Tests of the base of the configuration interfaces and of its implementations."""
 
 import copy
 import dataclasses
@@ -9,7 +9,14 @@ from typing import ClassVar
 
 import pytest
 
+from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.frozen import Frozen
+from scientific_data_factory.grid import Grid
+from scientific_data_factory.model import Model
+from scientific_data_factory.noise import AR1Noise, GaussianNoise, Noise
+from scientific_data_factory.prior import Prior
+from scientific_data_factory.samplers.base import SAMPLER_CONFIGS, SamplerConfig
+from scientific_data_factory.statistics import Statistics
 
 
 class Shape(Frozen):
@@ -150,3 +157,22 @@ def test_copies_and_replace_keep_type_and_equality(shape: Shape) -> None:
     assert replaced == shape
     with pytest.raises(dataclasses.FrozenInstanceError):
         setattr(shape, "name", "other")
+
+
+@pytest.mark.parametrize("name", sorted(FACTORIES))
+def test_registered_components_subclass_their_interface(name: str) -> None:
+    """Check the model, grid, prior, and statistics of every registered factory."""
+    spec = FACTORIES[name]
+    assert isinstance(spec.model, Model)
+    assert isinstance(spec.grid, Grid)
+    assert isinstance(spec.prior, Prior)
+    assert spec.statistics is None or isinstance(spec.statistics, Statistics)
+
+
+def test_noise_and_sampler_configs_subclass_their_interface() -> None:
+    """Check the noise models and the sampler configs."""
+    for noise in (GaussianNoise(), AR1Noise()):
+        assert isinstance(noise, Noise)
+    assert len(SAMPLER_CONFIGS) == 3
+    for config_class in SAMPLER_CONFIGS.values():
+        assert isinstance(config_class(), SamplerConfig)
