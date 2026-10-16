@@ -142,31 +142,6 @@ state_by_sample = state.reshape(-1, R, *state.shape[1:])   # (n_samples, R, n_va
 
 `finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--n-samples`, `--n-replicas`, `--Nt`/`--dt`, model options, `--seed`, `--save-dir`). Each stage hashes only the spec fields its output depends on (see `provenance.STAGE_SPEC_FIELDS`), so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. The record name has no split sizes, so a check run into the default directory would overwrite the real record: run checks with `--save-dir`.
 
-## Migrating from the old scripts
-
-```diff
--cd FitzhughNagumo && uv run python generate_1_parameters.py --n_samples 10 --fileSubStr=check
--uv run python generate_2_states.py --n_samples 10 --fileSubStr=check
--uv run python generate_3_state_statistics.py --n_samples 10 --fileSubStr=check
-+uv run data-factory fhn all --split check --n-samples 10
--cd AR1 && uv run ./generate_all.sh
-+uv run data-factory ar1 all --n-vars 2                # legacy shape; the new default is 1 variable
-+uv run data-factory ar1 states --split train --n-vars 3   # writes ar1_train_N20000_states_nvars3_Nt2000_dt0.2.npy
--cd AR1 && uv run python generate_1_parameters.py --n_samples 2000 --n_repeat 10 --fileSubStr=Ntrain
-+uv run data-factory ar1 all --split train --n-samples 2000 --n-replicas 10   # writes ar1_train_N2000_R10_*.npy, 20000 rows
-```
-
-```diff
--files = Path("FitzhughNagumo/generated_data")
--param = np.load(files / "fhn_Ntrain20000_param.npy")
--state = np.load(files / "fhn_Ntrain20000_state_Nt2000_dt0.2.npy")
--stats = np.load(files / "fhn_Ntrain20000_state_stats.npy")
-+files = Path("generated_data/fhn")
-+param = np.load(files / "fhn_train_N20000_params.npy")
-+state = np.load(files / "fhn_train_N20000_states_Nt2000_dt0.2.npy")
-+stats = np.load(files / "fhn_train_N20000_stats_Nt2000_dt0.2.npy")
-```
-
 ## Development
 
 See `AGENTS.md` for the checks to run after changing code. Run the tests with:
