@@ -164,11 +164,45 @@ class ToyModel:
         return (float(values["a"]) * q + weight * x**2)[np.newaxis]
 
 
+@dataclass(frozen=True)
+class ToyStatistics:
+    """Mean of ``u`` and its slope along ``q`` at the first ``x``.
+
+    The slope ``(u[-1, 0] - u[0, 0]) / (q[-1] - q[0])`` equals ``a`` of
+    ``ToyModel``, and indexing by ``q`` and ``x`` fails on flattened states.
+    Module-level and frozen, so it pickles into process pools.
+    """
+
+    names: tuple[str, ...] = ("mean_u", "slope_q")
+
+    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+        """Return the mean of ``u`` and its slope along ``q`` at the first ``x``.
+
+        Args:
+            state: States of shape ``(1, len(q), len(x))``.
+            grid: Grid with the axes ``q`` and ``x``.
+
+        Returns:
+            The statistics, shape ``(2,)``.
+
+        Raises:
+            ValueError: If ``state`` does not have the shape ``(1, *grid.shape)``.
+        """
+        if state.shape != (1, *grid.shape):
+            raise ValueError(
+                f"state has shape {state.shape}, expected {(1, *grid.shape)}"
+            )
+        q = grid.points("q")
+        u = state[0]
+        return np.array([u.mean(), (u[-1, 0] - u[0, 0]) / (q[-1] - q[0])])
+
+
 TOY_SPEC = FactorySpec(
     name="toy",
     prior=GaussianPrior(TOY_PARAMETERS, mean=(1.0, 0.0), stddev=(0.2, 1.0)),
     model=ToyModel(),
     grid=TOY_GRID,
+    statistics=ToyStatistics(),
     splits={"test": 4, "train": 6},
 )
 

@@ -8,7 +8,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel` and `TOY_SPEC` are a deterministic model without solver tolerances and its factory on `TOY_GRID`, a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py` and `test_mcmc.py`. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory on `TOY_GRID`, a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -519,6 +519,20 @@ Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`st
 | Test | Checks that |
 |---|---|
 | `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and record, the scales match the train rows, a validation subset too small for the representative set warns and gets none, and a changed states file makes `finalize` raise. |
+
+### `test_grid_end_to_end.py`
+
+Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `record.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `theta_true.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
+
+| Test | Checks that |
+|---|---|
+| `test_file_names` | The factory directory holds exactly the frozen names: `params`, `states`, and `stats` of both splits with the grid tag `q4_x5_gb198cc02`, the shared axis files, the record, and the MCMC axis files and arrays. |
+| `test_params_columns_and_summary` | `params` is `(rows, 7)` with the column entries `a` `[]` and `w` `[2, 3]` and one summary entry per variable; the mean of `w` pools its six elements. |
+| `test_states_are_the_model_output` | `states` is `(rows, 1, 20)` with the column entry `u` `[4, 5]`, and each row reshaped to `(1, 4, 5)` equals the model output exactly. |
+| `test_stats_see_the_grid` | `stats` is `(rows, 2)` with scalar column entries, and the slope along `q` equals `a`, so the statistics got shaped states and the grid. |
+| `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid in its config. |
+| `test_record_scales_per_variable` | The record scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its config, and one artifact per axis. |
+| `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `theta_true.w` as file and sha256. |
 
 ## Test documentation
 
