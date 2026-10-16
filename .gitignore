@@ -7,6 +7,9 @@
 # Agent logs of the impl-feature skill
 /logs/impl/
 
+# Temporary files
+/tmp/
+
 #
 # OS and Editors
 #
