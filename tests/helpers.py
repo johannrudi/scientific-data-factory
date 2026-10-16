@@ -2,15 +2,16 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, ClassVar, NoReturn
 
 import numpy as np
 
-from scientific_data_factory.grid import TimeGrid
-from scientific_data_factory.prior import Prior
+from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.prior import GaussianPrior, Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.subsets import DatasetSlice
+from scientific_data_factory.variable import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
@@ -32,9 +33,9 @@ class GaussianTarget:
     width: float = 10.0
 
     @property
-    def names(self) -> tuple[str, ...]:
-        """Names of the two parameters, ``("a", "b")``."""
-        return ("a", "b")
+    def n_params(self) -> int:
+        """Number of parameters, 2."""
+        return 2
 
     @property
     def cov(self) -> np.ndarray:
@@ -107,6 +108,69 @@ class GaussianTarget:
         half = 3.0 * np.asarray(self.sd)
         return rng.uniform(mean - half, mean + half, size=(n, 2)).astype(np.float64)
 
+
+# toy grid with two irregular axes of 4 and 5 points
+TOY_GRID = RectilinearGrid(
+    (Axis("q", (0.0, 0.5, 2.0, 3.0)), Axis("x", (-1.0, 0.1, 0.25, 0.7, 4.0)))
+)
+TOY_PARAMETERS = (Variable("a"), Variable("w", (2, 3)))
+
+
+@dataclass(frozen=True)
+class ToyModel:
+    """Deterministic model ``u = a * q + sum(w * c) * x**2`` on the axes q and x.
+
+    ``c`` holds the weights ``1, 2, ..., 6`` in the shape of ``w``, so every
+    element of ``w`` changes the output. The model has no solver tolerances.
+    Module-level and frozen, so it pickles into process pools.
+    """
+
+    cli_options: ClassVar[tuple[str, ...]] = ()
+    stochastic: ClassVar[bool] = False
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar ``a`` and the array ``w`` of shape ``(2, 3)``."""
+        return TOY_PARAMETERS
+
+    @property
+    def nominal(self) -> dict[str, float]:
+        """Return the fill value per parameter."""
+        return {"a": 1.0, "w": 0.0}
+
+    @property
+    def state_names(self) -> tuple[str, ...]:
+        """Return the state names."""
+        return ("u",)
+
+    def simulate(
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Return the field of shape ``(1, len(q), len(x))``.
+
+        Args:
+            param: Full parameter vector in the flat layout of ``parameters``.
+            grid: Grid with the axes ``q`` and ``x``.
+            rng: Random number generator (unused).
+
+        Returns:
+            The field ``u``, shape ``(1, *grid.shape)``.
+        """
+        del rng  # unused
+        values = VariableLayout(self.parameters).unflatten(np.asarray(param))
+        weight = float(np.sum(values["w"] * np.arange(1.0, 7.0).reshape(2, 3)))
+        q = grid.points("q")[:, np.newaxis]
+        x = grid.points("x")[np.newaxis, :]
+        return (float(values["a"]) * q + weight * x**2)[np.newaxis]
+
+
+TOY_SPEC = FactorySpec(
+    name="toy",
+    prior=GaussianPrior(TOY_PARAMETERS, mean=(1.0, 0.0), stddev=(0.2, 1.0)),
+    model=ToyModel(),
+    grid=TOY_GRID,
+    splits={"test": 4, "train": 6},
+)
 
 # tiny fhn MCMC run: 10 observed points, 4 emcee walkers, 20 steps
 TINY_MCMC_CONFIG = """\

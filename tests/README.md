@@ -8,7 +8,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel` and `TOY_SPEC` are a deterministic model without solver tolerances and its factory on `TOY_GRID`, a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py` and `test_mcmc.py`. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -81,14 +81,14 @@ Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), wi
 
 ### `test_mcmc.py`
 
-Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `print_mcmc_config`, `execute_mcmc`), on `fhn` with the tiny config of `helpers.py`; tests that do not need a real run replace `run_sampler`.
+Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `print_mcmc_config`, `execute_mcmc`), on `fhn` with the tiny config of `helpers.py`, and on the toy spec of `helpers.py` with a scalar `a`, an array `w` of shape `(2, 3)`, and two axes; tests that do not need a real run replace `run_sampler`.
 
 | Test | Checks that |
 |---|---|
 | `test_load_config_orders_theta_true_by_prior_names` | `theta_true` follows the prior names, not the order in the file, and the other fields are read. |
-| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other theta names, a wrong type, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
+| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other theta names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `theta_true`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
 | `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `theta_true` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
-| `test_run_writes_four_arrays_with_sidecars` | The four files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
+| `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
 | `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
 | `test_observation_file_reloads_bit_for_bit` | The stored observation and time points equal the prepared observation exactly. |
 | `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
@@ -96,6 +96,11 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_invalid_sidecar_content_writes_nothing` | A NaN in the sampler's info raises `ValueError` before any file is written. |
 | `test_time_grid_override_keeps_spec_hash` | The config's time grid is applied and leaves every stage hash unchanged. |
 | `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
+| `test_stride_table_equals_integer` | `stride = { timesteps = 10 }` gives the same config as `stride = 10`. |
+| `test_load_toy_config_theta_true_inline_and_file` | An inline nested array and a `.npy` file give the same flat `theta_true`; the file is recorded with its resolved path and sha256, and the stride table becomes `(("x", 2),)`. |
+| `test_load_toy_config_rejects` | A short row, an integer in an array, an array for a scalar, a missing file, a file of the wrong shape, an extra key next to `file`, an integer stride on two axes, and a `[simulation]` table on a rectilinear grid raise `ValueError` naming the file and the dotted key. |
+| `test_toy_run_writes_axis_files_and_array_theta` | A toy run with emcee writes the `q` and `x` files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` of shape `[4, 3]`, a chain with last axis 7 and per-element diagnostics, the strides, `null` tolerances, and `theta_true.w` as file and sha256, and prints one diagnostics line per variable. |
+| `test_print_toy_config_shows_array_shape` | The printout shows a scalar by value, an array variable by shape, the strides, and the observed grid. |
 
 ### `test_naming.py`
 
@@ -122,6 +127,8 @@ Code under test: `noise.py` (`GaussianNoise`, `AR1Noise`).
 | `test_gaussian_log_likelihood_matches_scipy` | Gaussian log-likelihood differences equal the `scipy.stats.norm` ones. |
 | `test_sigma_is_level_times_std` | `sigma` is the noise level times the std over time, as float64, and a constant variable raises. |
 | `test_sample_is_seeded` | The same rng gives the same noisy sample and another seed differs. |
+| `test_ar1_sample_on_any_single_axis` | AR(1) noise on a one-axis grid named `x` equals that on a time grid with the same points. |
+| `test_ar1_sample_rejects_grid` | AR(1) noise rejects a grid with two axes or with one point. |
 | `test_ar1_sample_has_target_std_and_correlation` | A long AR(1) series has its std within 5 % of `sigma` and its lag-1 correlation within 0.05 of `rho`. |
 | `test_invalid_settings_raise` | A non-positive noise level or `abs(rho) >= 1` raises `ValueError`. |
 
@@ -147,7 +154,7 @@ Code under test: `pool.py` (`process_pool`); the pool tests spawn two worker pro
 
 ### `test_posterior.py`
 
-Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `TimeGrid(Nt=200, dt=0.2)` and a short `lorenz63` spec.
+Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `TimeGrid(Nt=200, dt=0.2)`, a short `lorenz63` spec, and the toy spec of `helpers.py` on two axes.
 
 | Test | Checks that |
 |---|---|
@@ -158,9 +165,11 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 | `test_observation_is_reproducible` | The same seed gives identical data and another seed different data. |
 | `test_observation_records_settings` | The observation records its settings, and they reproduce `data` and `sigma`. |
 | `test_log_posterior_rejects_other_operator_or_noise` | Another stride or noise model than the observation's raises `ValueError`. |
-| `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the grid, and validates its fields. |
+| `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the time axis, and rejects a stride below 1 and an axis listed twice. |
+| `test_observation_operator_strides_per_axis` | On two axes the subgrid copies the points bit for bit, `apply` flattens the grid points, and an unknown axis raises. |
+| `test_observation_on_grid_without_tolerances` | A model without `rtol` and `atol` on two axes gives an observation with `None` tolerances, `n_params` and `variables` of the array prior, a finite log posterior, and AR(1) noise raises. |
 | `test_unknown_state_name_raises` | An unknown state name raises naming it and the known names. |
-| `test_stride_leaving_one_point_raises` | A stride leaving one time point raises `ValueError` before any solve. |
+| `test_stride_leaving_one_point_raises` | A stride leaving one point raises `ValueError` before any solve. |
 | `test_rejects_loaded_prior_and_stochastic_model` | The `fhnsg` and `ar1` specs raise `TypeError`. |
 | `test_initial_points_in_support` | Initial points of `lorenz63` lie in the box and pass `accept`. |
 | `test_initial_points_are_reproducible` | Initial points are seeded and differ from the observation noise stream. |

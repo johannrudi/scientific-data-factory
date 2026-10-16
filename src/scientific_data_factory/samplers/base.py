@@ -26,8 +26,8 @@ class Target(Protocol):
     """What run_sampler uses of a LogPosterior."""
 
     @property
-    def names(self) -> tuple[str, ...]:
-        """Names of the sampled parameters, in column order."""
+    def n_params(self) -> int:
+        """Number of sampled values, the length of the flat parameter vector."""
         ...
 
     def log_prior(self, theta: np.ndarray) -> float:
@@ -317,7 +317,7 @@ def run_sampler(
 ) -> SamplerResult:
     """Run the package of a config on a target.
 
-    Calls ``config.validate(len(target.names), n_steps)`` and
+    Calls ``config.validate(target.n_params, n_steps)`` and
     ``require_package(config)``, then imports the adapter module of the
     package lazily and calls its ``run``.
 
@@ -344,7 +344,7 @@ def run_sampler(
     """
     _check_at_least(n_steps, 1, "n_steps")
     _check_at_least(n_processes, 1, "n_processes")
-    config.validate(len(target.names), n_steps)
+    config.validate(target.n_params, n_steps)
     require_package(config)
     # import the adapter lazily, so base needs no sampler package
     adapter = importlib.import_module(

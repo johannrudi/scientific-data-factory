@@ -7,12 +7,13 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
+from helpers import TOY_GRID, TOY_SPEC, ToyModel
 from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC as FHNSG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.lorenz63.factory import SPEC as LORENZ_SPEC
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid, RectilinearGrid, TimeGrid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.posterior import (
@@ -23,12 +24,13 @@ from scientific_data_factory.posterior import (
 )
 from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
+from scientific_data_factory.variable import Variable
 
 SPEC = dataclasses.replace(FHN_SPEC, grid=TimeGrid(Nt=200, dt=0.2))
 LORENZ = dataclasses.replace(LORENZ_SPEC, grid=TimeGrid(Nt=40, dt=0.025))
 THETA_TRUE = np.array([0.5, 0.3])
 LORENZ_THETA = np.array([10.0, 28.0, 8.0 / 3.0])
-OPERATOR = ObservationOperator(("x",), stride=5)
+OPERATOR = ObservationOperator(("x",), (("timesteps", 5),))
 NOISE = GaussianNoise(0.05)
 
 
@@ -150,7 +152,7 @@ def test_observation_is_reproducible(observation: Observation) -> None:
 
 def test_observation_records_settings() -> None:
     """Check that the observation records its settings and they reproduce the data."""
-    operator = ObservationOperator(("x", "y"), stride=4)
+    operator = ObservationOperator(("x", "y"), (("timesteps", 4),))
     noise = AR1Noise(noise_level=0.1, rho=0.5)
     obs = manufacture_observation(
         SPEC, operator, noise, THETA_TRUE, seed=3, rtol=1e-7, atol=1e-9
@@ -159,18 +161,21 @@ def test_observation_records_settings() -> None:
     assert obs.theta_true.dtype == np.float64
     assert obs.operator == operator
     assert obs.noise == noise
-    assert (obs.seed, obs.rtol, obs.atol) == (3, 1e-7, 1e-9)
+    rtol, atol = obs.rtol, obs.atol
+    assert (obs.seed, rtol, atol) == (3, 1e-7, 1e-9)
+    assert rtol is not None and atol is not None
     assert obs.data.dtype == np.float64 and obs.sigma.dtype == np.float64
     assert obs.data.shape == (2, 50) and obs.sigma.shape == (2,)
-    np.testing.assert_array_equal(obs.timesteps, SPEC.grid.points("timesteps")[::4])
+    observed = obs.grid.points("timesteps")
+    assert observed.tobytes() == SPEC.grid.points("timesteps")[::4].tobytes()
     again = manufacture_observation(
         SPEC,
         obs.operator,
         obs.noise,
         obs.theta_true,
         seed=obs.seed,
-        rtol=obs.rtol,
-        atol=obs.atol,
+        rtol=rtol,
+        atol=atol,
     )
     np.testing.assert_array_equal(again.data, obs.data)
     np.testing.assert_array_equal(again.sigma, obs.sigma)
@@ -181,7 +186,9 @@ def test_log_posterior_rejects_other_operator_or_noise(
 ) -> None:
     """Check that another stride or noise level than the observation's raises ValueError."""
     with pytest.raises(ValueError, match="observation_operator"):
-        LogPosterior(SPEC, ObservationOperator(("x",), stride=4), NOISE, observation)
+        LogPosterior(
+            SPEC, ObservationOperator(("x",), (("timesteps", 4),)), NOISE, observation
+        )
     with pytest.raises(ValueError, match="noise"):
         LogPosterior(SPEC, OPERATOR, GaussianNoise(0.1), observation)
     with pytest.raises(ValueError, match="noise"):
@@ -190,17 +197,54 @@ def test_log_posterior_rejects_other_operator_or_noise(
 
 def test_observation_operator_selects_and_strides() -> None:
     """Check that the operator selects the named rows in order and strides the grid."""
-    operator = ObservationOperator(("y", "x"), stride=3)
-    timesteps = operator.timesteps(TimeGrid(Nt=10, dt=0.2))
-    np.testing.assert_allclose(timesteps, [0.0, 0.6, 1.2, 1.8])
+    operator = ObservationOperator(("y", "x"), (("timesteps", 3),))
+    grid = operator.grid(TimeGrid(Nt=10, dt=0.2))
+    assert isinstance(grid, RectilinearGrid)
+    np.testing.assert_allclose(grid.points("timesteps"), [0.0, 0.6, 1.2, 1.8])
     state = np.arange(8.0).reshape(2, 4)
     observed = operator.apply(FitzhughNagumo(), state)
     np.testing.assert_array_equal(observed, state[[1, 0]])
     for bad in ((), ("x", "x")):
         with pytest.raises(ValueError, match="state_names"):
             ObservationOperator(bad)
-    with pytest.raises(ValueError, match="stride"):
-        ObservationOperator(("x",), stride=0)
+    with pytest.raises(ValueError, match="stride of axis 'timesteps'"):
+        ObservationOperator(("x",), (("timesteps", 0),))
+    with pytest.raises(ValueError, match="lists an axis twice"):
+        ObservationOperator(("x",), (("timesteps", 2), ("timesteps", 3)))
+
+
+def test_observation_operator_strides_per_axis() -> None:
+    """Check axis strides on two axes, the flattened rows, and an unknown axis."""
+    operator = ObservationOperator(("u",), (("x", 2),))
+    grid = operator.grid(TOY_GRID)
+    assert grid.shape == (4, 3)
+    assert grid.points("q").tobytes() == TOY_GRID.points("q").tobytes()
+    assert grid.points("x").tobytes() == TOY_GRID.points("x")[::2].tobytes()
+    state = np.arange(12.0).reshape(1, 4, 3)
+    np.testing.assert_array_equal(
+        operator.apply(ToyModel(), state), state.reshape(1, 12)
+    )
+    with pytest.raises(ValueError, match=r"unknown axes \['t'\]"):
+        ObservationOperator(("u",), (("t", 2),)).grid(TOY_GRID)
+
+
+def test_observation_on_grid_without_tolerances() -> None:
+    """Check an observation of a model without rtol and atol on a two-axis grid."""
+    operator = ObservationOperator(("u",), (("x", 2),))
+    theta = np.array([1.1, 0.5, -0.2, 0.3, 0.0, 0.1, -0.4])
+    obs = manufacture_observation(TOY_SPEC, operator, NOISE, theta, seed=0)
+    assert obs.rtol is None and obs.atol is None
+    assert obs.grid == TOY_GRID.subgrid({"x": 2})
+    assert obs.data.shape == (1, 12)
+    clean = ToyModel().simulate(theta, obs.grid, np.random.default_rng())
+    np.testing.assert_array_equal(obs.sigma, NOISE.sigma(clean.reshape(1, 12)))
+    log_post = LogPosterior(TOY_SPEC, operator, NOISE, obs)
+    assert log_post.n_params == 7
+    assert log_post.variables == (Variable("a"), Variable("w", (2, 3)))
+    assert np.isfinite(log_post(theta))
+    # AR(1) noise needs a grid with one axis
+    with pytest.raises(ValueError, match="one axis"):
+        manufacture_observation(TOY_SPEC, operator, AR1Noise(), theta, seed=0)
 
 
 def test_unknown_state_name_raises() -> None:
@@ -214,8 +258,8 @@ def test_stride_leaving_one_point_raises() -> None:
     """Check that a stride leaving one time point raises before any solve."""
     # the failing model raises SimulationError if it is ever solved
     spec = dataclasses.replace(SPEC, model=FailingModel(), grid=TimeGrid(Nt=10, dt=0.2))
-    operator = ObservationOperator(("x",), stride=10)
-    with pytest.raises(ValueError, match=r"Nt=10.*stride=10"):
+    operator = ObservationOperator(("x",), (("timesteps", 10),))
+    with pytest.raises(ValueError, match="leaves 1 observed point, need at least 2"):
         manufacture_observation(spec, operator, NOISE, THETA_TRUE, seed=0)
 
 

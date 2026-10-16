@@ -36,9 +36,9 @@ class _PintsLogPDF(pints.LogPDF):
         """Return the number of parameters.
 
         Returns:
-            ``len(target.names)``.
+            ``target.n_params``.
         """
-        return len(self._target.names)
+        return self._target.n_params
 
     def __call__(self, x: np.ndarray) -> float:
         """Return the log posterior.

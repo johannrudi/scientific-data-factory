@@ -40,7 +40,7 @@ def run(
     Returns:
         The result with one chain per walker; the pool gives the serial chain.
     """
-    d = len(target.names)
+    d = target.n_params
     initial = target.initial_points(config.n_walkers, seed)
     (s,) = package_seeds(seed, 1)
     with process_pool(n_processes) as pool:

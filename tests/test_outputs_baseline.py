@@ -363,7 +363,7 @@ def test_mcmc_file_names_match_frozen(tmp_path: Path) -> None:
 
 def test_observed_timesteps_match_frozen(mcmc_run: McmcRun) -> None:
     """Check that the observed time points equal the frozen values bit for bit."""
-    timesteps = mcmc_run.observation.timesteps
+    timesteps = mcmc_run.observation.grid.points("timesteps")
     assert timesteps.dtype == np.float64
     assert timesteps.tolist() == FROZEN_OBS_TIMESTEPS
 
@@ -433,7 +433,8 @@ def print_frozen() -> None:
         print(f"    {i}: {floats(stats[i])!r},")
     print("}")
     print(f"FROZEN_MCMC_FILE_NAMES: list[str] = {mcmc_names!r}")
-    print(f"FROZEN_OBS_TIMESTEPS: list[float] = {floats(run.observation.timesteps)!r}")
+    observed = run.observation.grid.points("timesteps")
+    print(f"FROZEN_OBS_TIMESTEPS: list[float] = {floats(observed)!r}")
     print("FROZEN_OBS_VALUES: dict[int, list[float]] = {")
     for t in OBS_INDICES:
         print(f"    {t}: {floats(run.observation.data[:, t])!r},")

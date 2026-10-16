@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 import scipy.stats
 
+from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 
 
@@ -78,15 +79,43 @@ def test_sigma_is_level_times_std() -> None:
 def test_sample_is_seeded() -> None:
     """Check that the same rng gives the same noisy sample and another seed differs."""
     clean = np.sin(np.linspace(0.0, 6.0, 50))[None, :].repeat(2, axis=0)
-    timesteps = np.linspace(0.0, 4.9, 50)
+    points = tuple(np.linspace(0.0, 4.9, 50).tolist())
+    grid = RectilinearGrid((Axis("timesteps", points),))
     for noise in (GaussianNoise(), AR1Noise()):
         sigma = noise.sigma(clean)
-        a = noise.sample(clean, sigma, timesteps, np.random.default_rng(3))
-        b = noise.sample(clean, sigma, timesteps, np.random.default_rng(3))
-        c = noise.sample(clean, sigma, timesteps, np.random.default_rng(4))
+        a = noise.sample(clean, sigma, grid, np.random.default_rng(3))
+        b = noise.sample(clean, sigma, grid, np.random.default_rng(3))
+        c = noise.sample(clean, sigma, grid, np.random.default_rng(4))
         assert a.shape == clean.shape
         np.testing.assert_array_equal(a, b)
         assert not np.array_equal(a, c)
+
+
+def test_ar1_sample_on_any_single_axis() -> None:
+    """Check that AR(1) noise is the same on an axis of another name and on a time grid."""
+    clean = np.zeros((2, 30))
+    sigma = np.array([0.5, 2.0])
+    noise = AR1Noise()
+    time_grid = TimeGrid(Nt=30, dt=0.2)
+    other_axis = RectilinearGrid((Axis("x", tuple(time_grid.timesteps().tolist())),))
+    a = noise.sample(clean, sigma, time_grid, np.random.default_rng(5))
+    b = noise.sample(clean, sigma, other_axis, np.random.default_rng(5))
+    np.testing.assert_array_equal(a, b)
+
+
+def test_ar1_sample_rejects_grid() -> None:
+    """Check that AR(1) noise rejects a grid with two axes or with one point."""
+    noise = AR1Noise()
+    two_axes = RectilinearGrid((Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
+    with pytest.raises(ValueError, match=r"one axis, got the axes \('q', 'x'\)"):
+        noise.sample(np.zeros((1, 6)), np.ones(1), two_axes, np.random.default_rng())
+    with pytest.raises(ValueError, match="at least 2 points, got 1"):
+        noise.sample(
+            np.zeros((1, 1)),
+            np.ones(1),
+            TimeGrid(Nt=1, dt=0.1),
+            np.random.default_rng(),
+        )
 
 
 def test_ar1_sample_has_target_std_and_correlation() -> None:
@@ -94,9 +123,9 @@ def test_ar1_sample_has_target_std_and_correlation() -> None:
     nt = 200_000
     clean = np.zeros((2, nt))
     sigma = np.array([0.5, 2.0])
-    timesteps = 0.3 * np.arange(nt)
+    grid = TimeGrid(Nt=nt, dt=0.3)
     noise = AR1Noise(noise_level=0.1, rho=0.7)
-    eps = noise.sample(clean, sigma, timesteps, np.random.default_rng(11))
+    eps = noise.sample(clean, sigma, grid, np.random.default_rng(11))
     np.testing.assert_allclose(eps.std(axis=1), sigma, rtol=0.05)
     for k in range(2):
         lag1 = np.corrcoef(eps[k, 1:], eps[k, :-1])[0, 1]

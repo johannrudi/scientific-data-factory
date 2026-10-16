@@ -45,7 +45,7 @@ def run(
     Raises:
         RuntimeError: If index 0 of the temperature ladder is not ``beta = 1``.
     """
-    d = len(target.names)
+    d = target.n_params
     n_temps, n_walkers = config.n_temps, config.n_walkers
     n_sweeps = n_steps // config.steps_per_sweep
     initial = target.initial_points(n_temps * n_walkers, seed)

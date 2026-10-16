@@ -11,7 +11,7 @@ from typing import Any, Protocol, cast
 
 import numpy as np
 
-from scientific_data_factory.grid import Axis, Grid, RectilinearGrid
+from scientific_data_factory.grid import Grid, RectilinearGrid
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import rejection_sample
@@ -104,18 +104,6 @@ def _log_prior(spec: FactorySpec, theta: np.ndarray) -> float:
     return float(prior.log_density(theta))
 
 
-def _observed_grid(timesteps: np.ndarray) -> RectilinearGrid:
-    """Return the one-axis grid of the observed time points.
-
-    Args:
-        timesteps: Observed time points, shape ``(n_obs,)``.
-
-    Returns:
-        The grid with the single axis ``timesteps``, points copied bit for bit.
-    """
-    return RectilinearGrid((Axis("timesteps", tuple(timesteps.tolist())),))
-
-
 # --------------------------------------
 # Observation Operator
 # --------------------------------------
@@ -123,61 +111,69 @@ def _observed_grid(timesteps: np.ndarray) -> RectilinearGrid:
 
 @dataclass(frozen=True)
 class ObservationOperator:
-    """Observed state variables and time stride.
+    """Observed state variables and the stride per grid axis.
 
     Attributes:
         state_names: Names of the observed state variables, in output order.
-        stride: Every ``stride``-th time point of the time grid is observed.
+        strides: ``(axis, k)`` pairs: every ``k``-th point of that axis is
+            observed; an axis not listed has stride 1. Pairs keep the operator
+            hashable.
     """
 
     state_names: tuple[str, ...]
-    stride: int = 1
+    strides: tuple[tuple[str, int], ...] = ()
 
     def __post_init__(self) -> None:
-        """Validate the state names and the stride.
+        """Validate the state names and the strides.
 
         Raises:
-            ValueError: If ``state_names`` is empty or has duplicates, or
-                ``stride < 1``.
+            ValueError: If ``state_names`` is empty or has duplicates, an axis
+                is listed twice in ``strides``, or a stride is below 1.
         """
         if not self.state_names:
             raise ValueError("state_names must not be empty")
         if len(set(self.state_names)) != len(self.state_names):
             raise ValueError(f"state_names has duplicates: {self.state_names}")
-        if self.stride < 1:
-            raise ValueError(f"stride must be at least 1, got {self.stride}")
+        axes = [axis for axis, _ in self.strides]
+        if len(set(axes)) != len(axes):
+            raise ValueError(f"strides lists an axis twice: {axes}")
+        for axis, stride in self.strides:
+            if stride < 1:
+                raise ValueError(
+                    f"stride of axis {axis!r} must be at least 1, got {stride}"
+                )
 
-    def timesteps(self, grid: Grid) -> np.ndarray:
-        """Return the observed time points ``grid.points("timesteps")[::stride]``.
+    def grid(self, grid: Grid) -> RectilinearGrid:
+        """Return the observed subgrid, its points copied bit for bit.
 
         Args:
-            grid: Grid of the simulation, with the axis ``timesteps``.
+            grid: Grid of the simulation.
 
         Returns:
-            Observed time points, shape ``(Nt_obs,)``.
+            ``grid.subgrid(dict(strides))``.
 
         Raises:
-            KeyError: If the grid has no axis ``timesteps``.
-            ValueError: If fewer than 2 time points remain.
+            ValueError: If a stride names an axis the grid does not have, or
+                fewer than 2 points remain.
         """
-        points = grid.points("timesteps")
-        timesteps = points[:: self.stride]
-        if len(timesteps) < 2:
+        observed = grid.subgrid(dict(self.strides))
+        if observed.n_points < 2:
             raise ValueError(
-                f"Nt={len(points)} with stride={self.stride} leaves "
-                f"{len(timesteps)} observed time point, need at least 2"
+                f"the grid ({grid.describe()}) with strides {dict(self.strides)} "
+                f"leaves {observed.n_points} observed point, need at least 2"
             )
-        return timesteps
+        return observed
 
     def apply(self, model: Model, state: np.ndarray) -> np.ndarray:
-        """Return the observed rows of a trajectory.
+        """Return the observed rows of a trajectory, the grid points flattened.
 
         Args:
             model: Model whose ``state_names`` label the rows of ``state``.
-            state: Trajectory of shape ``(n_state_vars, Nt_obs)``.
+            state: Trajectory of shape ``(n_state_vars, *grid.shape)`` on the
+                observed grid.
 
         Returns:
-            The rows for ``state_names``, shape ``(n_obs_vars, Nt_obs)``.
+            The rows for ``state_names``, shape ``(n_obs_vars, n_obs_points)``.
 
         Raises:
             ValueError: If a name is not a state variable of the model.
@@ -187,7 +183,7 @@ class ObservationOperator:
         if unknown:
             raise ValueError(f"unknown state names {unknown}; known: {list(known)}")
         rows = [known.index(n) for n in self.state_names]
-        return state[rows]
+        return state[rows].reshape(len(rows), -1)
 
 
 @dataclass(frozen=True, eq=False)
@@ -195,26 +191,43 @@ class Observation:
     """A manufactured observation and how it was made; eq=False, since the fields are arrays.
 
     Attributes:
-        data: Noisy observation, float64, shape ``(n_obs_vars, Nt_obs)``.
+        data: Noisy observation, float64, shape ``(n_obs_vars, n_obs_points)``.
         sigma: Noise standard deviation per variable, shape ``(n_obs_vars,)``.
-        timesteps: Observed time points, shape ``(Nt_obs,)``.
+        grid: Observed grid, ``n_points == n_obs_points``.
         theta_true: Parameters of the clean trajectory, shape ``(n_params,)``.
         operator: Observation operator that made ``data``.
         noise: Noise model that made ``data``.
         seed: Key of ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
-        rtol: Relative solver tolerance of the clean trajectory.
-        atol: Absolute solver tolerance of the clean trajectory.
+        rtol: Relative solver tolerance of the clean trajectory, ``None`` if
+            the model has no ``rtol`` and ``atol`` fields.
+        atol: Absolute solver tolerance of the clean trajectory, ``None`` if
+            the model has no ``rtol`` and ``atol`` fields.
     """
 
     data: np.ndarray
     sigma: np.ndarray
-    timesteps: np.ndarray
+    grid: RectilinearGrid
     theta_true: np.ndarray
     operator: ObservationOperator
     noise: Noise
     seed: int
-    rtol: float
-    atol: float
+    rtol: float | None
+    atol: float | None
+
+
+def _has_tolerances(model: Model) -> bool:
+    """Return whether a model is a dataclass with ``rtol`` and ``atol`` fields.
+
+    Args:
+        model: Model of a spec.
+
+    Returns:
+        ``True`` if ``dataclasses.replace(model, rtol=..., atol=...)`` works.
+    """
+    if not dataclasses.is_dataclass(model) or isinstance(model, type):
+        return False
+    names = {f.name for f in dataclasses.fields(model)}
+    return {"rtol", "atol"} <= names
 
 
 def manufacture_observation(
@@ -230,56 +243,69 @@ def manufacture_observation(
 
     Args:
         spec: Factory spec with a deterministic model and a prior density.
-        observation_operator: Observed state variables and time stride.
+        observation_operator: Observed state variables and strides.
         noise: Noise model added to the clean observation.
         theta_true: True sampled parameters, shape ``(n_params,)``.
         seed: Seed of the noise, ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
-        rtol: Relative solver tolerance of the clean trajectory.
-        atol: Absolute solver tolerance of the clean trajectory.
+        rtol: Relative solver tolerance of the clean trajectory; applied only
+            if the model has ``rtol`` and ``atol`` fields.
+        atol: Absolute solver tolerance of the clean trajectory; applied only
+            if the model has ``rtol`` and ``atol`` fields.
 
     Returns:
-        The observation with the settings that made it.
+        The observation with the settings that made it; its ``rtol`` and
+        ``atol`` are ``None`` for a model without these fields.
 
     Raises:
-        TypeError: If the prior has no log density, the model is stochastic,
-            or the model has no ``rtol``/``atol`` fields.
-        ValueError: If fewer than 2 time points are observed, ``theta_true`` is
-            outside the support, a state name is unknown, or an observed
+        TypeError: If the prior has no log density or the model is stochastic.
+        ValueError: If a stride names an unknown axis, fewer than 2 points are
+            observed, ``theta_true`` is outside the support, a state name is
+            unknown, the model output has a wrong shape, or an observed
             variable is constant.
         SimulationError: If the solver fails at ``theta_true``.
     """
     prior = _check_spec(spec)
-    timesteps = observation_operator.timesteps(spec.grid)
+    grid = observation_operator.grid(spec.grid)
     theta_true = np.array(theta_true, dtype=np.float64)
     if not np.isfinite(_log_prior(spec, theta_true)):
         raise ValueError(
             f"factory {spec.name!r}: theta_true {theta_true.tolist()} is outside "
             "the support of the prior"
         )
-    # cast through Any, since the Model protocol is no dataclass type for replace
-    model = cast(
-        Model, dataclasses.replace(cast(Any, spec.model), rtol=rtol, atol=atol)
+    model = spec.model
+    tolerances: tuple[float, float] | tuple[None, None] = (None, None)
+    if _has_tolerances(model):
+        # cast through Any, since the Model protocol is no dataclass type for replace
+        model = cast(Model, dataclasses.replace(cast(Any, model), rtol=rtol, atol=atol))
+        tolerances = (rtol, atol)
+    state = np.asarray(
+        model.simulate(
+            embed(spec.model, prior.variables, theta_true),
+            grid,
+            np.random.default_rng(0),
+        )
     )
-    state = model.simulate(
-        embed(spec.model, prior.variables, theta_true),
-        _observed_grid(timesteps),
-        np.random.default_rng(0),
-    )
+    expected = (len(model.state_names), *grid.shape)
+    if state.shape != expected:
+        raise ValueError(
+            f"factory {spec.name!r}: model output has shape {state.shape}, "
+            f"expected {expected} on the observed grid"
+        )
     clean = np.asarray(observation_operator.apply(model, state), dtype=np.float64)
     sigma = np.asarray(noise.sigma(clean), dtype=np.float64)
     data = noise.sample(
-        clean, sigma, timesteps, rng_for(seed, "observation", POSTERIOR_STAGE)
+        clean, sigma, grid, rng_for(seed, "observation", POSTERIOR_STAGE)
     )
     return Observation(
         data=np.asarray(data, dtype=np.float64),
         sigma=sigma,
-        timesteps=timesteps,
+        grid=grid,
         theta_true=theta_true,
         operator=observation_operator,
         noise=noise,
         seed=seed,
-        rtol=rtol,
-        atol=atol,
+        rtol=tolerances[0],
+        atol=tolerances[1],
     )
 
 
@@ -294,7 +320,7 @@ class LogPosterior:
 
     Attributes:
         spec: Factory spec with a deterministic model and a prior density.
-        observation_operator: Observed state variables and time stride.
+        observation_operator: Observed state variables and strides.
         noise: Noise model of the observation.
         observation: Observation made with ``observation_operator`` and ``noise``.
     """
@@ -326,11 +352,11 @@ class LogPosterior:
                 f"observation, {obs.noise}"
             )
         n_obs_vars = len(self.observation_operator.state_names)
-        expected_data = (n_obs_vars, len(obs.timesteps))
+        expected_data = (n_obs_vars, obs.grid.n_points)
         if obs.data.shape != expected_data:
             raise ValueError(
                 f"observation data has shape {obs.data.shape}, expected "
-                f"{expected_data} from the observation operator and timesteps"
+                f"{expected_data} from the observation operator and grid"
             )
         if obs.sigma.shape != (n_obs_vars,):
             raise ValueError(
@@ -346,9 +372,14 @@ class LogPosterior:
             )
 
     @property
-    def names(self) -> tuple[str, ...]:
-        """Names of the sampled variables of ``spec.prior``."""
-        return VariableLayout(self.spec.prior.variables).names
+    def variables(self) -> tuple[Variable, ...]:
+        """Sampled variables of ``spec.prior``, in the order of the flat layout."""
+        return self.spec.prior.variables
+
+    @property
+    def n_params(self) -> int:
+        """Number of sampled values, the length of the flat parameter vector."""
+        return VariableLayout(self.variables).n_values
 
     def log_prior(self, theta: np.ndarray) -> float:
         """Return the log prior density, ``-inf`` outside the support.
@@ -376,9 +407,7 @@ class LogPosterior:
         obs = self.observation
         param = embed(spec.model, spec.prior.variables, theta)
         try:
-            state = spec.model.simulate(
-                param, _observed_grid(obs.timesteps), np.random.default_rng(0)
-            )
+            state = spec.model.simulate(param, obs.grid, np.random.default_rng(0))
         except SimulationError:
             return -np.inf
         predicted = self.observation_operator.apply(spec.model, state)
