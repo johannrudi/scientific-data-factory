@@ -171,7 +171,7 @@ Code under test: `noise.py` (`GaussianNoise`, `AR1Noise`).
 | `test_sigma_is_level_times_std` | `sigma` is the noise level times the std over time, as float64, and a constant variable raises. |
 | `test_sample_is_seeded` | The same rng gives the same noisy sample and another seed differs. |
 | `test_ar1_sample_on_any_single_axis` | AR(1) noise on a one-axis grid named `x` equals that on a time grid with the same points. |
-| `test_ar1_sample_rejects_grid` | AR(1) noise rejects a grid with two axes or with one point. |
+| `test_ar1_sample_rejects_grid` | AR(1) noise rejects a grid with two axes, with one point, or with unevenly spaced points. |
 | `test_ar1_sample_has_target_std_and_correlation` | A long AR(1) series has its std within 5 % of `sigma` and its lag-1 correlation within 0.05 of `rho`. |
 | `test_invalid_settings_raise` | A non-positive noise level or `abs(rho) >= 1` raises `ValueError`. |
 

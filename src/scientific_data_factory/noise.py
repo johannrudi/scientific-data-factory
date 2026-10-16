@@ -5,9 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.frozen import Frozen
-from scientific_data_factory.grid import Axis, Grid, RectilinearGrid
+from scientific_data_factory.grid import Grid
 
 
 class Noise(Frozen):
@@ -189,35 +188,45 @@ class AR1Noise(_RelativeNoise):
     ) -> np.ndarray:
         """Return ``clean`` plus stationary AR(1) noise with marginal std ``sigma``.
 
-        ``AR1.simulate`` scales by ``stddev / dt``, so ``stddev = dt`` gives
-        unit marginal variance.
+        The series ``e_0 ~ N(0, 1)``, ``e_i = rho * e_{i-1} + N(0, 1 - rho**2)``
+        has unit marginal variance and is scaled by ``sigma`` per variable.
+        ``rho`` applies per observed point, so the points must be evenly spaced.
 
         Args:
             clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
             sigma: Marginal standard deviation per variable, shape ``(n_obs_vars,)``.
-            grid: Observed grid with one axis of equidistant points.
+            grid: Observed grid with one axis of evenly spaced points.
             rng: Random number generator of the noise.
 
         Returns:
             Noisy observation, shape ``(n_obs_vars, n_obs_points)``.
 
         Raises:
-            ValueError: If the grid has more than one axis or fewer than two
-                points.
+            ValueError: If the grid has more than one axis, fewer than two
+                points, or unevenly spaced points.
         """
         if len(grid.axes) != 1:
             raise ValueError(
                 f"AR(1) noise needs a grid with one axis, got the axes {grid.axis_names}"
             )
-        points = grid.points(grid.axis_names[0])
+        name = grid.axis_names[0]
+        points = grid.points(name)
         if len(points) < 2:
             raise ValueError(f"AR(1) noise needs at least 2 points, got {len(points)}")
-        dt = float(points[1] - points[0])
-        # rename the axis, since AR1.simulate reads the axis timesteps
-        timesteps = RectilinearGrid((Axis("timesteps", grid.axes[0].points),))
-        series = AR1(n_vars=clean.shape[0]).simulate(
-            np.array([self.rho, dt]), timesteps, rng
-        )
+        # allow the last-bit rounding of strided points
+        spacing = np.diff(points)
+        if not np.allclose(spacing, spacing.mean(), rtol=1e-9, atol=0.0):
+            raise ValueError(
+                f"AR(1) noise needs evenly spaced points; the spacing of axis "
+                f"{name!r} varies from {spacing.min():g} to {spacing.max():g}"
+            )
+        # draw the innovations before the first value, as the ar1 factory does
+        n_vars, n_points = clean.shape[0], len(points)
+        innovations = rng.normal(0.0, np.sqrt(1.0 - self.rho**2), (n_vars, n_points))
+        series = np.empty((n_vars, n_points))
+        series[:, 0] = rng.normal(0.0, 1.0, n_vars)
+        for i in range(1, n_points):
+            series[:, i] = self.rho * series[:, i - 1] + innovations[:, i]
         return clean + np.asarray(sigma)[:, None] * series
 
     def log_likelihood(

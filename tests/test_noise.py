@@ -104,11 +104,14 @@ def test_ar1_sample_on_any_single_axis() -> None:
 
 
 def test_ar1_sample_rejects_grid() -> None:
-    """Check that AR(1) noise rejects a grid with two axes or with one point."""
+    """Check that AR(1) noise rejects two axes, one point, or uneven points."""
     noise = AR1Noise()
     two_axes = RectilinearGrid((Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
     with pytest.raises(ValueError, match=r"one axis, got the axes \('q', 'x'\)"):
         noise.sample(np.zeros((1, 6)), np.ones(1), two_axes, np.random.default_rng())
+    uneven = RectilinearGrid((Axis("x", (0.0, 0.15, 3.45)),))
+    with pytest.raises(ValueError, match="spacing of axis 'x' varies from 0.15 to 3.3"):
+        noise.sample(np.zeros((1, 3)), np.ones(1), uneven, np.random.default_rng())
     with pytest.raises(ValueError, match="at least 2 points, got 1"):
         noise.sample(
             np.zeros((1, 1)),
