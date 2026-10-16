@@ -6,8 +6,8 @@ Supplements `README.md`, which is the reference for the CLI, stages, output name
 
 - Never commit or push.
 - Never print environment variables, keys, tokens, or credentials.
-- Do not change `SparseGridPoints/`.
 - Run Python only through `uv run` (no bare `python3` or `pip`). Add dependencies with `uv add [--dev]`; never edit `uv.lock`.
+- Do not change `third_party/`.
 
 ## Running commands
 

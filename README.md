@@ -6,10 +6,10 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 
 - `src/scientific_data_factory/`: the package and the `data-factory` command
 - `src/scientific_data_factory/factories/`: the factories, one directory per model (`fhnsg` shares `fhn/`)
-- `tests/`: unit tests
-- `examples/`: examples and notebooks
-- `SparseGridPoints/`: sparse grid point generation using weighted Leja sequences (unchanged)
 - `docs/`: notes and plans
+- `examples/`: examples and notebooks
+- `tests/`: unit tests
+- `third_party/`: sparse grid point generation (`SparseGridPoints`)
 - `AGENTS.md`: contribution guidelines for humans and AI agents
 
 ## Factories
@@ -42,8 +42,6 @@ uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir
 ```
 
 The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/features/2026.002__mcmc_sampling__3-usage.md`; factories on other grids and with array parameters in `docs/features/2026.005__grid_variables__2-usage.md`.
-
-For sparse grid points, see `SparseGridPoints/README.md`.
 
 ## Command line
 

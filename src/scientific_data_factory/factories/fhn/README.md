@@ -3,7 +3,7 @@
 The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley model that produces spike trains. Both factories in this directory use the same model, time grid, statistics, and index selector; they differ only in where the parameters come from:
 
 - `fhn` draws `alpha` and `beta` from a truncated Gaussian prior.
-- `fhnsg` loads `alpha` and `beta` from a `.npy` file per split, for example sparse grid points from `SparseGridPoints/`.
+- `fhnsg` loads `alpha` and `beta` from a `.npy` file per split, for example sparse grid points from `third_party/SparseGridPoints/`.
 
 | File            | Content                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -23,7 +23,7 @@ The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley
 | `alpha`   | excitation threshold |  0.4 | 0.3 | `[-0.2, 1.0]` |
 | `beta`    | recovery rate        |  0.4 | 0.4 | `[-0.4, 1.2]` |
 
-Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The box is the same as the domain of the sparse grid in `SparseGridPoints/config/config.py`. The third model parameter, `gamma`, is not sampled and keeps its nominal value 3.0.
+Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The box is the same as the domain of the sparse grid in `third_party/SparseGridPoints/config/config.py`. The third model parameter, `gamma`, is not sampled and keeps its nominal value 3.0.
 
 The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and checks the equilibrium conditions listed under [Model](#model), but it is not wired into `accept`, so the samples cover the whole box, including parameters that violate these conditions.
 
