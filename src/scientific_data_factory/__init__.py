@@ -1,43 +1,31 @@
 """Scientific data factory: synthetic training and test data for inverse problems."""
 
-from scientific_data_factory.cli import run
-from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
-from scientific_data_factory.model import Model
-from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.prior import (
-    GaussianFieldPrior,
-    GaussianPrior,
-    LoadedParams,
-    TruncatedGaussianPrior,
-)
-from scientific_data_factory.stages import (
-    RunConfig,
-    generate_params,
-    generate_states,
-    generate_stats,
-)
-from scientific_data_factory.statistics import Statistics
-from scientific_data_factory.variable import Variable, VariableLayout
+# NOTE: Keep this file small. Python runs it before every submodule import, so
+# eager re-exports would load the whole package (and scipy) into every import
+# and every spawned worker. Add public names lazily in the module-level
+# __getattr__ below (PEP 562), so importing a submodule loads nothing else.
 
-__all__ = [
-    "Axis",
-    "FactorySpec",
-    "GaussianFieldPrior",
-    "GaussianPrior",
-    "Grid",
-    "LoadedParams",
-    "Model",
-    "RectilinearGrid",
-    "RunConfig",
-    "Statistics",
-    "TimeGrid",
-    "TruncatedGaussianPrior",
-    "Variable",
-    "VariableLayout",
-    "generate_params",
-    "generate_states",
-    "generate_stats",
-    "run",
-    "solve_ode",
-]
+
+def __getattr__(name: str) -> str:
+    """Return the package version on first access of ``__version__``.
+
+    Args:
+        name: Attribute name.
+
+    Returns:
+        The installed version of ``scientific-data-factory``, or ``"unknown"``
+        if the package is not installed.
+
+    Raises:
+        AttributeError: If ``name`` is not ``__version__``.
+    """
+    if name != "__version__":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+    from importlib.metadata import PackageNotFoundError, version
+
+    # read the version from the installed package metadata
+    try:
+        return version("scientific-data-factory")
+    except PackageNotFoundError:
+        return "unknown"
