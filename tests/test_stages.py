@@ -8,11 +8,12 @@ from typing import Any
 import numpy as np
 import pytest
 
+from helpers import TOY_SPEC, ToyModel
 from scientific_data_factory.factory import FactorySpec, embed
-from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.model import Model
 from scientific_data_factory.ode import SimulationError, solve_ode
-from scientific_data_factory.prior import GaussianPrior, LoadedParams
+from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import (
@@ -24,7 +25,6 @@ from scientific_data_factory.stages import (
     params_path,
     states_path,
 )
-from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable
 
 
@@ -108,72 +108,15 @@ class NanRhsOdeModel(Model):
         )
 
 
-SURFACE_GRID = RectilinearGrid(
-    (Axis("q", (0.0, 0.5, 2.0)), Axis("x", (-1.0, 0.0, 1.0, 3.0)))
-)
-
-
 @dataclass(frozen=True)
-class SurfaceModel(Model):
-    """Deterministic model ``u = a * q + b * x`` on a grid with the axes q and x."""
-
-    @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar parameters ``a`` and ``b``."""
-        return (Variable("a"), Variable("b"))
-
-    @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
-        return {"a": 1.0, "b": 2.0}
-
-    @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("u",)
+class FlatToyModel(ToyModel):
+    """Toy model that wrongly returns the flat points ``(1, n_points)``."""
 
     def simulate(
         self, param: np.ndarray, grid: Grid, rng: np.random.Generator
     ) -> np.ndarray:
-        """Return the surface of shape ``(1, len(q), len(x))``."""
-        del rng  # unused
-        q = grid.points("q")[:, np.newaxis]
-        x = grid.points("x")[np.newaxis, :]
-        return (param[0] * q + param[1] * x)[np.newaxis]
-
-
-@dataclass(frozen=True)
-class FlatSurfaceModel(SurfaceModel):
-    """Surface model that wrongly returns the flat points ``(1, n_points)``."""
-
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
-        """Return the surface flattened to ``(1, n_points)``."""
+        """Return the field flattened to ``(1, n_points)``."""
         return super().simulate(param, grid, rng).reshape(1, -1)
-
-
-@dataclass(frozen=True)
-class SurfaceStats(Statistics):
-    """The value at the last ``q`` and first ``x``, and the rank of the states."""
-
-    names: tuple[str, ...] = ("corner", "rank")
-
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
-        """Return ``state[0, -1, 0]`` and ``state.ndim``."""
-        return np.array([state[0, -1, 0], state.ndim])
-
-
-def surface_spec(model: SurfaceModel) -> FactorySpec:
-    """Return a factory on ``SURFACE_GRID`` with a Gaussian prior over a and b."""
-    return FactorySpec(
-        name="surface",
-        prior=GaussianPrior((Variable("a"), Variable("b")), (1.0, 2.0), (0.1, 0.1)),
-        model=model,
-        grid=SURFACE_GRID,
-        statistics=SurfaceStats(),
-        splits={"test": 3, "train": 3},
-    )
 
 
 def data_files(directory: Path) -> list[str]:
@@ -241,42 +184,45 @@ def test_parallel_failed_rows_match_serial(tmp_path: Path) -> None:
 
 
 def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
-    """Check states, axis files, and stats of a factory on a two-axis grid."""
-    spec = surface_spec(SurfaceModel())
+    """Check states, axis files, and stats of the toy factory on a two-axis grid."""
+    spec = TOY_SPEC
+    grid = spec.grid
     runconfig = build_runconfig(spec, tmp_path)
     params = np.load(generate_params(spec, runconfig))
     states = np.load(generate_states(spec, runconfig))
-    # the states hold the model output flattened over the 3 x 4 points
-    assert states.shape == (3, 1, 12)
+    # the states hold the model output flattened over the 4 x 5 points
+    n = spec.splits["test"]
+    assert states.shape == (n, 1, 20)
     full = embed(spec.model, spec.prior.variables, params)
-    for i in range(3):
-        expected = spec.model.simulate(full[i], SURFACE_GRID, np.random.default_rng())
+    for i in range(n):
+        expected = spec.model.simulate(full[i], grid, np.random.default_rng())
         np.testing.assert_array_equal(
-            states[i].reshape(1, 3, 4), expected.astype(np.float32)
+            states[i].reshape(1, 4, 5), expected.astype(np.float32)
         )
     assert read_sidecar(states_path(spec, runconfig))["columns"] == [
-        {"name": "u", "shape": [3, 4]}
+        {"name": "u", "shape": [4, 5]}
     ]
     # one shared float64 file per axis, named by the axis and the grid tag
     paths = axis_paths(spec, runconfig)
-    tag = "_".join(SURFACE_GRID.tag())
+    tag = "_".join(grid.tag())
     assert [p.name for p in paths.values()] == [
-        f"surface_q_{tag}.npy",
-        f"surface_x_{tag}.npy",
+        f"toy_q_{tag}.npy",
+        f"toy_x_{tag}.npy",
     ]
     for axis, path in paths.items():
         points = np.load(path)
         assert points.dtype == np.float64
-        assert points.tobytes() == SURFACE_GRID.points(axis).tobytes()
+        assert points.tobytes() == grid.points(axis).tobytes()
         sidecar = read_sidecar(path)
         assert sidecar["columns"] == []
-        assert sidecar["config"] == {"grid": SURFACE_GRID.to_dict()}
-    # compute receives (n_state_vars, *grid.shape)
+        assert sidecar["config"] == {"grid": grid.to_dict()}
+    # compute receives (n_state_vars, *grid.shape), or ToyStatistics raises
     stats_path = generate_stats(spec, runconfig)
     assert stats_path is not None
     stats = np.load(stats_path)
-    np.testing.assert_array_equal(stats[:, 1], [3.0, 3.0, 3.0])
-    np.testing.assert_array_equal(stats[:, 0], states[:, 0, 8])
+    np.testing.assert_allclose(stats[:, 0], states.mean(axis=(1, 2)), rtol=1e-5)
+    # the slope along q recovers the scalar a, the first flat column
+    np.testing.assert_allclose(stats[:, 1], params[:, 0], rtol=1e-4)
     inputs = read_sidecar(stats_path)["activity"]["inputs"]
     assert [entry["file"] for entry in inputs] == [
         states_path(spec, runconfig).name,
@@ -286,10 +232,10 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
 
 def test_states_reject_flat_model_output(tmp_path: Path) -> None:
     """Check that a model output of the right size but flat shape raises."""
-    spec = surface_spec(FlatSurfaceModel())
+    spec = dataclasses.replace(TOY_SPEC, model=FlatToyModel())
     runconfig = build_runconfig(spec, tmp_path)
     generate_params(spec, runconfig)
-    with pytest.raises(ValueError, match=r"shape \(1, 12\).*expected \(1, 3, 4\)"):
+    with pytest.raises(ValueError, match=r"shape \(1, 20\).*expected \(1, 4, 5\)"):
         generate_states(spec, runconfig)
 
 

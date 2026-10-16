@@ -339,8 +339,8 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
 | `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
-| `test_states_and_stats_on_rectilinear_grid` | On a two-axis `RectilinearGrid`, the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `compute` gets `(n_state_vars, *grid.shape)`, and stats record the states and axis files as inputs. |
-| `test_states_reject_flat_model_output` | A model output of the right size but flat shape raises before the reshape. |
+| `test_states_and_stats_on_rectilinear_grid` | For `TOY_SPEC` (two-axis `RectilinearGrid`, array parameter `w`), the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `compute` gets `(n_state_vars, *grid.shape)` (its slope recovers `a`), and stats record the states and axis files as inputs. |
+| `test_states_reject_flat_model_output` | A `TOY_SPEC` model output of the right size but flat shape raises before the reshape. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
 | `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
 | `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
