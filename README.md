@@ -16,7 +16,7 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 
 | Factory    | Model                                                                                                  | Parameters                                                | Statistics                     |
 | ---------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------ |
-| `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `stddev` (Gaussian prior)                          | none                           |
+| `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `sigma` (Gaussian prior)                           | none                           |
 | `fhn`      | FitzHugh-Nagumo neuron spiking model                                                                   | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
 | `fhnsg`    | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` (e.g. sparse grid points) | `alpha`, `beta` (loaded)                                  | `spike_rate`, `spike_duration` |
 | `lorenz63` | Lorenz-63 system                                                                                       | `sigma`, `rho`, `beta` (truncated Gaussian prior)         | none                           |
@@ -41,7 +41,7 @@ uv run data-factory fhn --help            # show all options and defaults
 uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir <tmp dir>
 ```
 
-The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/features/2026.002__mcmc_sampling__3-usage.md`.
+The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/features/2026.002__mcmc_sampling__3-usage.md`; factories on other grids and with array parameters in `docs/features/2026.005__grid_variables__2-usage.md`.
 
 For sparse grid points, see `SparseGridPoints/README.md`.
 
@@ -59,7 +59,7 @@ data-factory <factory> mcmc --config <file> [options]   # posterior sampling (fh
 | `--split`                    | none                              | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory; `finalize` takes none                                 |
 | `--n-samples`                | size of the split                 | distinct parameter samples; required if the split is not defined by the factory                                                                      |
 | `--n-replicas`               | factory value (1)                 | replicas per sample; above 1 only for stochastic models (`ar1`)                                                                                      |
-| `--Nt`, `--dt`               | factory time grid                 | number of time points and time step                                                                                                                  |
+| `--Nt`, `--dt`               | factory time grid                 | number of time points and time step; only for a factory on a time grid (all four factories)                                                          |
 | `--seed`                     | factory seed (0)                  | base seed                                                                                                                                            |
 | `--save-dir`                 | `generated_data`                  | base directory; files go to `<save-dir>/<factory>/`                                                                                                  |
 | `--n-processes`              | 1                                 | processes of the `states` stage; above 1 only for `states` and `all`; the files are identical for every value                                        |
@@ -78,10 +78,11 @@ On a dirty git tree, single stages print a warning, and `all` and `mcmc` print t
 Files are written to `<save-dir>/<factory>/`, by default `./generated_data/<factory>/`. Names follow:
 
 ```
-{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_Nt{Nt}_dt{dt}].npy
+{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{option}{value}…][_{grid tag}].npy
+{name}_{axis}_{grid tag}.npy
 ```
 
-`datatype` is one of `params`, `states`, `timesteps`, `stats`. `N` is the number of distinct parameter samples; `_R{R}` appears only when `R > 1` replicas are used. Model options such as `nvars2` appear in the names of `states` and `stats` files. Examples:
+`datatype` is one of `params`, `states`, `stats`. `N` is the number of distinct parameter samples; `_R{R}` appears only when `R > 1` replicas are used. Model options such as `nvars2` appear in the names of `states` and `stats` files. The grid tag is `Nt{Nt}_dt{dt}` for a time grid, the grid of all four factories; a grid with explicit points per axis has one `{axis}{size}` per axis plus a hash of the points, e.g. `q4_x5_gb198cc02`. The second form holds the points of one grid axis, `timesteps` for a time grid, shared by all splits. Examples:
 
 - `fhn_train_N20000_params.npy`
 - `fhn_train_N20000_states_Nt2000_dt0.2.npy`
@@ -92,26 +93,26 @@ Files are written to `<save-dir>/<factory>/`, by default `./generated_data/<fact
 
 Shapes, with `rows = n_samples * n_replicas`:
 
-- `params`: `(rows, n_params)`
-- `states`: `(rows, n_state_vars, Nt)`
+- `params`: `(rows, n_values)`, the sampled parameters concatenated, each array parameter flattened in C order (`n_values` is the number of parameters when all are scalars)
+- `states`: `(rows, n_state_vars, n_points)`, the grid points flattened in C order (`n_points = Nt` for a time grid)
 - `stats`: `(rows, n_stats)`
-- `timesteps`: `(Nt,)`, float64
+- axis files such as `timesteps`: `(n_axis_points,)`, float64
 
-Arrays are float32 except `timesteps`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
+Arrays are float32 except the axis files. The sidecar's `columns` lists `{"name", "shape"}` per parameter, state variable (with the grid's shape), or statistic, which is what you need to reshape; see `docs/features/2026.005__grid_variables__2-usage.md`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
 
 Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one record per factory and run configuration (replicas, model options, time grid) with the subsets, scales, and index sets; to use the data you only need the record (snippet below).
 
 - Sidecars: every `.npy` has a `.json` with the same name. Contents: the sha256, shape, dtype, columns, and a dataset summary (`mean`, `std`, `min`, `max`, `count_nan` per column or state variable; `count_nan` counts non-finite values). Provenance: the command, seed, config, and inputs with their sha256 of the stage, the spec hash of that stage, and the software and git state. `states`, `stats`, and `finalize` refuse inputs whose file or recorded config does not match.
-- Record: `{name}_record[_R{R}][_{option}{value}…]_Nt{Nt}_dt{dt}.json`, written by `finalize`, for example `fhn_record_Nt2000_dt0.2.json` and `ar1_record_R10_nvars2_Nt2000_dt0.2.json`. Its top-level keys include:
+- Record: `{name}_record[_R{R}][_{option}{value}…]_{grid tag}.json`, written by `finalize`, for example `fhn_record_Nt2000_dt0.2.json` and `ar1_record_R10_nvars2_Nt2000_dt0.2.json`. Its top-level keys include:
   - `spec`: the factory spec, serialized
-  - `config`: seed, replicas, time grid, model options, and the number of samples per split
+  - `config`: seed, replicas, grid, model options, and the number of samples per split
   - `software`: software and git state
-  - `artifacts`: file name and sha256 per split and datatype
+  - `artifacts`: file name and sha256 per split and datatype, and per axis file under `grid`
   - `subsets`: sample and row ranges per subset
   - `scales`: scaling per datatype
   - `index_sets`: index sets per subset
 - Subsets: `train` and `validation` split the samples of the `train` split: `validation` takes the last 20% by default (`validation_fraction` of the factory spec) and `train` the rest, with all replicas of a sample in the same subset; every other split is one subset of its own.
-- Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`. Columns without spread have `constant = true` and `mult = 1`.
+- Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`, one `add` and `mult` per parameter, state variable, or statistic, pooled over its elements. Columns without spread have `constant = true` and `mult = 1`.
 - Index sets: per subset, chosen by the factory. `ar1`, `fhn`, `fhnsg`, and `lorenz63` give `representative`, the samples nearest to target parameters: points on shells of the Gaussian prior for `ar1` and `lorenz63`, a scaled grid in `(alpha, beta)` for `fhn` and `fhnsg` (see the README in each factory's directory).
 
 Read the subsets, scales, and index sets from the record:

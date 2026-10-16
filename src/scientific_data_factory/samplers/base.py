@@ -144,7 +144,8 @@ class EmceeConfig:
         """Check the config against the number of parameters and steps.
 
         Args:
-            n_params: Number of sampled parameters.
+            n_params: Number of sampled values, the length of the flat
+                parameter vector.
             n_steps: Number of steps per chain.
 
         Raises:
@@ -185,7 +186,8 @@ class ReddemceeConfig:
         """Check the config against the number of parameters and steps.
 
         Args:
-            n_params: Number of sampled parameters.
+            n_params: Number of sampled values, the length of the flat
+                parameter vector.
             n_steps: Number of steps per chain.
 
         Raises:
@@ -228,7 +230,8 @@ class PintsConfig:
         """Check nothing beyond ``__post_init__``; PINTS checks its chain minimums.
 
         Args:
-            n_params: Number of sampled parameters.
+            n_params: Number of sampled values, the length of the flat
+                parameter vector.
             n_steps: Number of steps per chain.
         """
 
