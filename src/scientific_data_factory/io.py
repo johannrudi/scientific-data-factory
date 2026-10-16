@@ -11,7 +11,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import DTypeLike
 
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.summary import SummaryAccumulator
 
 

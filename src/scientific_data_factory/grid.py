@@ -9,13 +9,14 @@ Models address axes by name, never by grid class, so the same model runs on a
 import hashlib
 import json
 import math
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
+from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.naming import check_axis_name
 
 
@@ -54,10 +55,11 @@ class Axis:
         object.__setattr__(self, "points", tuple(values.tolist()))
 
 
-class Grid(ABC):
+class Grid(Frozen):
     """Tensor product of named axes.
 
-    Subclasses provide ``axes`` (a field or a property), ``tag``, and ``to_dict``.
+    Subclasses are frozen dataclasses and provide ``axes`` (a field or a
+    property), ``tag``, and ``to_dict``.
 
     Attributes:
         axes: The axes in order; the grid's shape is their sizes.

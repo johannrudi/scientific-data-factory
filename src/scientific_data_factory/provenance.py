@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 import scipy
 
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.factory import FactorySpec
 
 _COMPARED_GIT_KEYS = ("git_commit", "git_dirty", "git_diff_sha256")
 _SOURCE_DIR = Path(__file__).resolve().parent

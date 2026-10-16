@@ -21,6 +21,7 @@ from scientific_data_factory import mcmc
 from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import (
@@ -44,7 +45,6 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import read_sidecar, sidecar_path
-from scientific_data_factory.spec import FactorySpec
 
 N_STEPS = 20
 N_WALKERS = 4
@@ -325,6 +325,41 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
     count_nan = read_sidecar(paths["logpost"])["summary"]["count_nan"]
     assert len(count_nan) == N_WALKERS
     assert sum(count_nan) == int(np.sum(~np.isfinite(logpost)))
+
+
+@pytest.mark.parametrize(
+    ("name", "keys", "expected"),
+    [
+        ("emcee", 'n_walkers = 4\nmove = "de"', {"n_walkers": 4, "move": "de"}),
+        (
+            "reddemcee",
+            "n_walkers = 4\nn_temps = 2",
+            {"n_walkers": 4, "n_temps": 2, "steps_per_sweep": 1},
+        ),
+        (
+            "pints",
+            "n_chains = 4",
+            {"method": "HaarioBardenetACMC", "n_chains": 4},
+        ),
+    ],
+)
+def test_sidecar_records_sampler_name(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    keys: str,
+    expected: dict[str, Any],
+) -> None:
+    """Check that every sidecar records the sampler's package name and keys."""
+    monkeypatch.setattr(mcmc, "run_sampler", fake_sampler())
+    text = TINY_MCMC_CONFIG.replace('name = "emcee"', f'name = "{name}"')
+    text = text.replace('n_walkers = 4\nmove = "de"', keys)
+    config_path = write_mcmc_config(tmp_path, text)
+    paths = execute_mcmc(
+        prepared(config_path), "tiny", tmp_path / "out", config_path=config_path
+    )
+    for path in paths.values():
+        assert read_sidecar(path)["config"]["sampler"] == {"name": name, **expected}
 
 
 def test_run_is_reproducible(tiny_run: TinyRun) -> None:

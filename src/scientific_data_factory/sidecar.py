@@ -11,13 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Self
 
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.io import ArrayInfo, sha256_file
 from scientific_data_factory.provenance import (
     git_state_differs,
     software_info,
     stage_spec_hashes,
 )
-from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.variable import Variable
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"

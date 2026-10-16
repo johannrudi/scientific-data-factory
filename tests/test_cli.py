@@ -13,10 +13,10 @@ import pytest
 from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import ProvenanceError
-from scientific_data_factory.spec import FactorySpec
 
 pytestmark = pytest.mark.usefixtures("toy_registry")
 

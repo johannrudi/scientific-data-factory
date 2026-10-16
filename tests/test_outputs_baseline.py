@@ -21,6 +21,7 @@ import scipy
 from helpers import time_grid
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.mcmc import (
     McmcRun,
@@ -28,7 +29,6 @@ from scientific_data_factory.mcmc import (
     mcmc_paths,
     prepare_mcmc,
 )
-from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,

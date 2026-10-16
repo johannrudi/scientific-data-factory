@@ -2,17 +2,17 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.model import Model
 from scientific_data_factory.ode import solve_ode
 from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
-class FitzhughNagumo:
+class FitzhughNagumo(Model):
     """FitzHugh-Nagumo model with voltage ``x`` and recovery variable ``y``.
 
     Attributes:
@@ -32,8 +32,6 @@ class FitzhughNagumo:
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
     atol: float = 1e-9
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         """Validate the solver tolerances.

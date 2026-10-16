@@ -1,82 +1,24 @@
-"""Specification of a data factory: prior, model, grid, and statistics."""
+"""Specification of a data factory: prior, model, grid, and statistics.
 
-import json
+The interface of each component lives in the module of the same name
+(``prior``, ``model``, ``grid``, ``statistics``).
+"""
+
 import numbers
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.model import Model
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
 from scientific_data_factory.variable import Variable, VariableLayout
 
 SCALED_DATATYPES = ("params", "states", "stats")
-
-
-class Model(Protocol):
-    """Forward model mapping a full parameter vector to states on a grid.
-
-    Models address grid axes by name (``grid.points("timesteps")``), never by
-    grid class.
-    """
-
-    cli_options: ClassVar[tuple[str, ...]]
-    stochastic: ClassVar[bool]
-
-    @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Model parameters, in the order of the full flat parameter vector."""
-        ...
-
-    @property
-    def nominal(self) -> Mapping[str, float]:
-        """Fill value per parameter, keys in the order of ``parameters``."""
-        ...
-
-    @property
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state variables."""
-        ...
-
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
-        """Map one full parameter vector to the states on a grid.
-
-        Args:
-            param: Full flat parameter vector in the layout of ``parameters``.
-            grid: Grid of the states.
-            rng: Random number generator for stochastic models.
-
-        Returns:
-            States of shape ``(n_state_vars, *grid.shape)``.
-        """
-        ...
-
-
-class Statistics(Protocol):
-    """Summary statistics of the states of one row."""
-
-    @property
-    def names(self) -> tuple[str, ...]:
-        """Names of the statistics."""
-        ...
-
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
-        """Map the states of one row to a statistics vector.
-
-        Args:
-            state: States of shape ``(n_state_vars, *grid.shape)``.
-            grid: Grid of the states.
-
-        Returns:
-            Statistics of shape ``(n_stats,)``.
-        """
-        ...
 
 
 @dataclass(frozen=True)
@@ -128,9 +70,11 @@ class FactorySpec:
         """Validate the spec.
 
         Raises:
+            TypeError: If a component does not subclass its interface.
             ValueError: If a field is inconsistent; the message names the factory.
         """
         check_identifier(self.name, "factory name")
+        self._check_components()
         self._check_variables()
         if self.accept is not None and isinstance(self.prior, LoadedParams):
             raise ValueError(
@@ -179,6 +123,29 @@ class FactorySpec:
                     f"not one of {SCALING_METHODS}"
                 )
 
+    def _check_components(self) -> None:
+        """Check that each component subclasses its interface.
+
+        Raises:
+            TypeError: If the prior, model, grid, or statistics (if any) do
+                not subclass their interface.
+        """
+        components: tuple[tuple[str, object, type], ...] = (
+            ("prior", self.prior, Prior),
+            ("model", self.model, Model),
+            ("grid", self.grid, Grid),
+            ("statistics", self.statistics, Statistics),
+        )
+        for what, value, interface in components:
+            if what == "statistics" and value is None:
+                continue
+            if not isinstance(value, interface):
+                raise TypeError(
+                    f"factory {self.name!r}: {what} {type(value).__name__} is no "
+                    f"{interface.__name__}; subclass "
+                    f"{interface.__module__}.{interface.__name__}"
+                )
+
     def _check_variables(self) -> None:
         """Check the prior variables against the model parameters.
 
@@ -215,43 +182,6 @@ class FactorySpec:
                     f"{v.shape}, the model parameter has shape "
                     f"{parameters[v.name].shape}"
                 )
-
-
-def model_options(model: Model) -> dict[str, Any]:
-    """Return the model options as JSON values.
-
-    The values pass through a JSON round trip, so they compare equal to the
-    values read back from a sidecar (a tuple becomes a list).
-
-    Args:
-        model: Model whose ``cli_options`` are read.
-
-    Returns:
-        Value per option name.
-
-    Raises:
-        TypeError: If a value cannot be written as JSON.
-        ValueError: If a value is not finite.
-    """
-    options = {opt: getattr(model, opt) for opt in type(model).cli_options}
-    return json.loads(json.dumps(options, allow_nan=False))
-
-
-def model_tag(model: Model) -> tuple[str, ...]:
-    """Return the file name tag tokens of the model options.
-
-    Args:
-        model: Model whose ``cli_options`` are turned into tokens.
-
-    Returns:
-        One token ``{option without underscores}{value}`` per option.
-    """
-    tokens = []
-    for opt in model.cli_options:
-        value = getattr(model, opt)
-        text = f"{value:g}" if isinstance(value, float) else str(value)
-        tokens.append(f"{opt.replace('_', '')}{text}")
-    return tuple(tokens)
 
 
 def embed(

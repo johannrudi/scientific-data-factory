@@ -8,13 +8,15 @@ Every adapter returns a ``SamplerResult`` with the chain of shape
 
 import importlib
 import importlib.util
+from abc import abstractmethod
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
+from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 
 # --------------------------------------
@@ -116,8 +118,33 @@ def _check_at_least(value: int, minimum: int, field: str) -> None:
         raise ValueError(f"{field} must be at least {minimum}, got {value}")
 
 
+class SamplerConfig(Frozen):
+    """Settings of one sampler package.
+
+    Attributes:
+        package: Import name of the package, for example ``"emcee"``; the
+            adapter module is ``samplers/{package}_sampler.py``. Read on the
+            class.
+    """
+
+    package: ClassVar[str]
+
+    @abstractmethod
+    def validate(self, n_params: int, n_steps: int) -> None:
+        """Check the config against the number of parameters and steps.
+
+        Args:
+            n_params: Number of sampled values, the length of the flat
+                parameter vector.
+            n_steps: Number of steps per chain.
+
+        Raises:
+            ValueError: If the config does not fit ``n_params`` or ``n_steps``.
+        """
+
+
 @dataclass(frozen=True)
-class EmceeConfig:
+class EmceeConfig(SamplerConfig):
     """Settings of emcee's ensemble sampler.
 
     Attributes:
@@ -125,6 +152,7 @@ class EmceeConfig:
         move: Proposal move, one of ``EMCEE_MOVES``.
     """
 
+    package: ClassVar[str] = "emcee"
     n_walkers: int = 32
     move: str = "de"
 
@@ -159,7 +187,7 @@ class EmceeConfig:
 
 
 @dataclass(frozen=True)
-class ReddemceeConfig:
+class ReddemceeConfig(SamplerConfig):
     """Settings of reddemcee's parallel tempering sampler.
 
     Attributes:
@@ -168,6 +196,7 @@ class ReddemceeConfig:
         steps_per_sweep: Steps between temperature swaps, at least 1.
     """
 
+    package: ClassVar[str] = "reddemcee"
     n_walkers: int = 32
     n_temps: int = 4
     steps_per_sweep: int = 1
@@ -201,7 +230,7 @@ class ReddemceeConfig:
 
 
 @dataclass(frozen=True)
-class PintsConfig:
+class PintsConfig(SamplerConfig):
     """Settings of a PINTS MCMC method.
 
     Attributes:
@@ -209,6 +238,7 @@ class PintsConfig:
         n_chains: Number of chains, at least 1.
     """
 
+    package: ClassVar[str] = "pints"
     method: str = "HaarioBardenetACMC"
     n_chains: int = 4
 
@@ -236,33 +266,23 @@ class PintsConfig:
         """
 
 
-SamplerConfig = EmceeConfig | ReddemceeConfig | PintsConfig
-
-# config type per package import name; the adapter is {package}_sampler
+# config type per package import name
 SAMPLER_CONFIGS: Mapping[str, type[SamplerConfig]] = {
-    "emcee": EmceeConfig,
-    "reddemcee": ReddemceeConfig,
-    "pints": PintsConfig,
+    cls.package: cls for cls in (EmceeConfig, ReddemceeConfig, PintsConfig)
 }
-_PACKAGES: dict[type, str] = {cls: name for name, cls in SAMPLER_CONFIGS.items()}
 
 
-def _package_name(config: SamplerConfig) -> str:
-    """Return the import name of the package that runs a config.
+def _check_config(config: object) -> None:
+    """Check that an object is a sampler config.
 
     Args:
-        config: Sampler config.
-
-    Returns:
-        ``"emcee"``, ``"reddemcee"``, or ``"pints"``.
+        config: Object passed as a sampler config.
 
     Raises:
-        TypeError: If ``config`` is no sampler config.
+        TypeError: If ``config`` is no ``SamplerConfig``.
     """
-    try:
-        return _PACKAGES[type(config)]
-    except KeyError:
-        raise TypeError(f"unknown sampler config {type(config).__name__}") from None
+    if not isinstance(config, SamplerConfig):
+        raise TypeError(f"unknown sampler config {type(config).__name__}")
 
 
 def require_package(config: SamplerConfig) -> None:
@@ -276,7 +296,8 @@ def require_package(config: SamplerConfig) -> None:
             message names the extra to install.
         TypeError: If ``config`` is no sampler config.
     """
-    package = _package_name(config)
+    _check_config(config)
+    package = type(config).package
     if importlib.util.find_spec(package) is None:
         raise ImportError(f"{package} is not installed; {_EXTRA_HINT}")
 
@@ -345,13 +366,14 @@ def run_sampler(
             ``pip install scientific-data-factory[mcmc]``).
         TypeError: If ``config`` is no sampler config.
     """
+    _check_config(config)
     _check_at_least(n_steps, 1, "n_steps")
     _check_at_least(n_processes, 1, "n_processes")
     config.validate(target.n_params, n_steps)
     require_package(config)
     # import the adapter lazily, so base needs no sampler package
     adapter = importlib.import_module(
-        f"scientific_data_factory.samplers.{_package_name(config)}_sampler"
+        f"scientific_data_factory.samplers.{type(config).package}_sampler"
     )
     return adapter.run(target, config, n_steps, seed, n_processes, progress)
 

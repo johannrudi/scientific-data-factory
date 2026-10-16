@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.subsets import DatasetSlice, IndexSet
 
 # collect the stats of every dataset slice seen by record_stats

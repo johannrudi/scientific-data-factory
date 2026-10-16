@@ -8,14 +8,16 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import factories
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
-class ToyModel:
+class ToyModel(Model):
     """Stochastic toy model: a noisy line per state variable."""
 
     nominal: dict[str, float] = field(
@@ -64,7 +66,7 @@ class DeterministicToyModel(ToyModel):
 
 
 @dataclass(frozen=True)
-class ToyStats:
+class ToyStats(Statistics):
     """Mean and standard deviation of a trajectory."""
 
     names: tuple[str, ...] = ("mean", "std")

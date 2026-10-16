@@ -17,6 +17,7 @@ import pytest
 from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
@@ -29,7 +30,7 @@ from scientific_data_factory.provenance import (
     stage_spec_sha256,
 )
 from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import DatasetSlice, IndexSet
 from scientific_data_factory.variable import Variable
 
@@ -75,7 +76,7 @@ class Holder:
 
 
 @dataclasses.dataclass(frozen=True)
-class ExtraStats:
+class ExtraStats(Statistics):
     """Statistics with numpy and mapping fields, to test the conversion."""
 
     scale: Any = None
@@ -109,7 +110,7 @@ def test_spec_to_dict_is_json(name: str) -> None:
     """Check that every registry spec converts to strict JSON with types."""
     data = spec_to_dict(FACTORIES[name])
     json.dumps(data, allow_nan=False)
-    assert data["type"] == "scientific_data_factory.spec:FactorySpec"
+    assert data["type"] == "scientific_data_factory.factory:FactorySpec"
     for key in ("prior", "model", "grid"):
         assert "type" in data[key]
     if FACTORIES[name].statistics is not None:
@@ -312,7 +313,7 @@ def test_finalize_fields_change_only_finalize_hash(
 
 
 @dataclasses.dataclass(frozen=True)
-class OtherToyStats:
+class OtherToyStats(Statistics):
     """Toy statistics of another class, with the same number of values."""
 
     names: tuple[str, ...] = ("mean", "std")

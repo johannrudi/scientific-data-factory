@@ -56,8 +56,10 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from scientific_data_factory.diagnostics import summarize
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import NpyStore, factory_dir, writing
+from scientific_data_factory.model import model_options
 from scientific_data_factory.naming import MCMC_DATATYPES, mcmc_file_name
 from scientific_data_factory.noise import AR1Noise, GaussianNoise, Noise
 from scientific_data_factory.posterior import (
@@ -74,7 +76,6 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import Provenance, sidecar_path
-from scientific_data_factory.spec import FactorySpec, model_options
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variable import Variable, VariableLayout
@@ -601,6 +602,20 @@ def _read_simulation(
         raise reader.error("simulation", str(exc)) from exc
 
 
+def _field_types(cls: type[SamplerConfig]) -> dict[str, Any]:
+    """Return the resolved annotation of each dataclass field of a sampler config.
+
+    Args:
+        cls: Sampler config class.
+
+    Returns:
+        Annotation per field name, in field order; class-level declarations
+        such as ``package`` are no fields.
+    """
+    hints = typing.get_type_hints(cls)
+    return {f.name: hints[f.name] for f in dataclasses.fields(cls)}
+
+
 def _read_sampler(
     reader: _ConfigReader, table: dict[str, Any]
 ) -> tuple[SamplerConfig, int, int, int]:
@@ -629,7 +644,7 @@ def _read_sampler(
             f"unknown sampler {name!r}; known: {', '.join(SAMPLER_CONFIGS)}",
         )
     cls = SAMPLER_CONFIGS[name]
-    field_types = typing.get_type_hints(cls)
+    field_types = _field_types(cls)
 
     # reject keys of other packages and unknown keys
     for key in table:
@@ -638,7 +653,7 @@ def _read_sampler(
         owners = [
             other
             for other, other_cls in SAMPLER_CONFIGS.items()
-            if key in typing.get_type_hints(other_cls)
+            if key in _field_types(other_cls)
         ]
         if owners:
             raise reader.error(
@@ -943,7 +958,6 @@ def _sidecar_config(
     spec = run.spec
     config = run.config
     obs = run.observation
-    sampler_names = {cls: name for name, cls in SAMPLER_CONFIGS.items()}
     model_rtol = getattr(spec.model, "rtol", None)
     model_atol = getattr(spec.model, "atol", None)
     toml_data = None
@@ -971,7 +985,7 @@ def _sidecar_config(
             "atol": None if obs.atol is None else float(obs.atol),
         },
         "sampler": {
-            "name": sampler_names[type(config.sampler)],
+            "name": type(config.sampler).package,
             **dataclasses.asdict(config.sampler),
         },
         "n_steps": config.n_steps,

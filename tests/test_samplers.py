@@ -13,6 +13,7 @@ from helpers import GaussianTarget
 from scientific_data_factory.diagnostics import effective_sample_size
 from scientific_data_factory.samplers import reddemcee_sampler
 from scientific_data_factory.samplers.base import (
+    SAMPLER_CONFIGS,
     EmceeConfig,
     PintsConfig,
     ReddemceeConfig,
@@ -217,7 +218,11 @@ def test_global_numpy_state_is_restored(package: str) -> None:
 def test_result_layout(package: str) -> None:
     """The result has the common shapes, finite float64 values, and JSON info."""
     config, n_steps = SMALL[package]
-    n_chains = config.n_chains if isinstance(config, PintsConfig) else config.n_walkers
+    if isinstance(config, PintsConfig):
+        n_chains = config.n_chains
+    else:
+        assert isinstance(config, EmceeConfig | ReddemceeConfig)
+        n_chains = config.n_walkers
     result = run_small(package)
     assert result.chain.shape == (n_steps, n_chains, 2)
     assert result.log_posterior.shape == (n_steps, n_chains)
@@ -337,6 +342,18 @@ def test_invalid_configs_raise() -> None:
         run_sampler(TARGET, EmceeConfig(), 0, seed=0, progress=False)
     with pytest.raises(ValueError, match="n_processes must be at least 1, got 0"):
         run_sampler(TARGET, EmceeConfig(), 10, seed=0, n_processes=0, progress=False)
+
+
+def test_configs_name_their_package() -> None:
+    """The registry keys are the packages, and a non-config is rejected."""
+    assert list(SAMPLER_CONFIGS) == ["emcee", "reddemcee", "pints"]
+    for package, cls in SAMPLER_CONFIGS.items():
+        assert cls.package == package
+        assert issubclass(cls, SamplerConfig)
+    with pytest.raises(TypeError, match="unknown sampler config dict"):
+        run_sampler(
+            TARGET, {"n_walkers": 4}, 10, seed=0, progress=False  # pyright: ignore
+        )
 
 
 def test_missing_package_names_extra(monkeypatch: pytest.MonkeyPatch) -> None:

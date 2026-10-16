@@ -7,11 +7,12 @@ from typing import ClassVar
 import numpy as np
 
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.model import Model
 from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
-class AR1:
+class AR1(Model):
     """Auto-correlated noise from an AR(1) process, one series per variable.
 
     Attributes:

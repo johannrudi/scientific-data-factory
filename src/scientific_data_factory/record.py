@@ -13,7 +13,9 @@ from typing import Any
 
 import numpy as np
 
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.io import factory_dir
+from scientific_data_factory.model import model_options, model_tag
 from scientific_data_factory.naming import file_name
 from scientific_data_factory.provenance import spec_to_dict
 from scientific_data_factory.seeding import FINALIZE_STAGE, rng_for
@@ -23,7 +25,6 @@ from scientific_data_factory.sidecar import (
     sidecar_path,
     write_json,
 )
-from scientific_data_factory.spec import FactorySpec, model_options, model_tag
 from scientific_data_factory.stages import (
     RunConfig,
     _checked_input,
@@ -351,8 +352,8 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             spec.scaling.get(datatype, "standardize"),
         )
     # select the index sets of every subset on sample-level views
-    n_vars = len(spec.model.state_names)
-    n_stats = len(spec.statistics.names) if spec.statistics is not None else 0
+    n_vars = spec.model.n_states
+    n_stats = spec.statistics.n_stats if spec.statistics is not None else 0
     selector = spec.index_selector
     index_sets: dict[str, dict[str, Any]] = {}
     for name, subset in subsets.items():

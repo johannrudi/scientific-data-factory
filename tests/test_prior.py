@@ -9,9 +9,11 @@ from scipy import stats
 
 from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.prior import (
+    DensityPrior,
     GaussianFieldPrior,
     GaussianPrior,
     LoadedParams,
+    Prior,
     TruncatedGaussianPrior,
     rejection_sample,
 )
@@ -27,6 +29,20 @@ ARRAY_VARIABLES = (Variable("a"), Variable("w", (2, 3)))
 ARRAY_MEAN = (1.0, -2.0)
 ARRAY_STDDEV = (0.2, 3.0)
 ARRAY_SIZES = (1, 6)
+
+
+def test_density_priors() -> None:
+    """Check that the Gaussian priors are density priors and loaded ones are not."""
+    density_priors = (
+        GaussianPrior(VARIABLES, MEAN, STDDEV),
+        TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, WIDE),
+        GaussianFieldPrior("f", TimeGrid(Nt=5, dt=1.0)),
+    )
+    for prior in density_priors:
+        assert isinstance(prior, DensityPrior)
+    loaded = LoadedParams(VARIABLES, {"train": Path("x.npy")})
+    assert isinstance(loaded, Prior)
+    assert not isinstance(loaded, DensityPrior)
 
 
 def test_gaussian_sample_shape_and_determinism() -> None:

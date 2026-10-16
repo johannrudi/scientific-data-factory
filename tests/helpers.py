@@ -2,14 +2,16 @@
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar, NoReturn
+from typing import Any, NoReturn
 
 import numpy as np
 
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import DatasetSlice
 from scientific_data_factory.variable import Variable, VariableLayout
 
@@ -117,16 +119,13 @@ TOY_PARAMETERS = (Variable("a"), Variable("w", (2, 3)))
 
 
 @dataclass(frozen=True)
-class ToyModel:
+class ToyModel(Model):
     """Deterministic model ``u = a * q + sum(w * c) * x**2`` on the axes q and x.
 
     ``c`` holds the weights ``1, 2, ..., 6`` in the shape of ``w``, so every
     element of ``w`` changes the output. The model has no solver tolerances.
     Module-level and frozen, so it pickles into process pools.
     """
-
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -165,7 +164,7 @@ class ToyModel:
 
 
 @dataclass(frozen=True)
-class ToyStatistics:
+class ToyStatistics(Statistics):
     """Mean of ``u`` and its slope along ``q`` at the first ``x``.
 
     The slope ``(u[-1, 0] - u[0, 0]) / (q[-1] - q[0])`` equals ``a`` of

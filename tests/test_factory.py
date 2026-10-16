@@ -1,4 +1,4 @@
-"""Tests for the factory spec."""
+"""Tests for the factory spec and the factory registry."""
 
 import dataclasses
 from dataclasses import dataclass
@@ -9,20 +9,20 @@ import numpy as np
 import pytest
 
 from scientific_data_factory.factories import FACTORIES, fhn
+from scientific_data_factory.factory import FactorySpec, embed
 from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
-from scientific_data_factory.spec import FactorySpec, embed, model_tag
 from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
-class DummyModel:
+class DummyModel(Model):
     """Non-stochastic model with two options and three scalar parameters."""
 
     nvars: int = 1
     step: float = 0.5
     cli_options: ClassVar[tuple[str, ...]] = ("nvars", "step")
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -127,12 +127,6 @@ def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) 
         embed(DummyModel(), sampled, np.array(values))
 
 
-def test_model_tag() -> None:
-    """Check that model_tag formats one token per option."""
-    assert model_tag(DummyModel()) == ("nvars1", "step0.5")
-    assert model_tag(DummyModel(nvars=2)) == ("nvars2", "step0.5")
-
-
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
@@ -196,6 +190,41 @@ def test_spec_accepts(kwargs: dict) -> None:
     """Check that valid variants build a spec."""
     spec = make_spec(**kwargs)
     assert spec.name == "dummy"
+
+
+@dataclass(frozen=True)
+class DuckModel:
+    """Model with every member of ``Model`` that does not subclass it."""
+
+    nominal: dict[str, float] = dataclasses.field(
+        default_factory=lambda: {"a": 1.0, "b": 2.0, "c": 3.0}
+    )
+    parameters: tuple[Variable, ...] = (Variable("a"), Variable("b"), Variable("c"))
+    state_names: tuple[str, ...] = ("x",)
+
+    def simulate(
+        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
+    ) -> np.ndarray:
+        """Return a zero trajectory."""
+        return np.zeros((1, *grid.shape))
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        (
+            dict(model=DuckModel()),
+            r"^factory 'dummy': model DuckModel is no Model; subclass "
+            r"scientific_data_factory\.model\.Model$",
+        ),
+        (dict(grid=(0.0, 0.1)), "grid tuple is no Grid"),
+        (dict(statistics=("mean",)), "statistics tuple is no Statistics"),
+    ],
+)
+def test_spec_rejects_components_without_interface(kwargs: dict, match: str) -> None:
+    """Check that a component that does not subclass its interface raises."""
+    with pytest.raises(TypeError, match=match):
+        make_spec(**kwargs)
 
 
 def test_replicas_rejected_for_non_stochastic_model() -> None:

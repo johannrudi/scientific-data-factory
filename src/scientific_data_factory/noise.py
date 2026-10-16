@@ -1,15 +1,16 @@
 """Noise models of manufactured observations and their log-likelihoods."""
 
+from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Protocol
 
 import numpy as np
 
 from scientific_data_factory.factories.ar1.model import AR1
+from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.grid import Axis, Grid, RectilinearGrid
 
 
-class Noise(Protocol):
+class Noise(Frozen):
     """Additive noise of an observation with known standard deviation per variable.
 
     Shapes: ``clean``, ``predicted``, and ``observed`` are
@@ -17,6 +18,7 @@ class Noise(Protocol):
     order; ``sigma`` is ``(n_obs_vars,)``.
     """
 
+    @abstractmethod
     def sigma(self, clean: np.ndarray) -> np.ndarray:
         """Return the noise standard deviation per observed variable.
 
@@ -26,8 +28,8 @@ class Noise(Protocol):
         Returns:
             Float64 standard deviations, shape ``(n_obs_vars,)``.
         """
-        ...
 
+    @abstractmethod
     def sample(
         self,
         clean: np.ndarray,
@@ -46,8 +48,8 @@ class Noise(Protocol):
         Returns:
             Noisy observation, shape ``(n_obs_vars, n_obs_points)``.
         """
-        ...
 
+    @abstractmethod
     def log_likelihood(
         self, predicted: np.ndarray, observed: np.ndarray, sigma: np.ndarray
     ) -> float:
@@ -61,11 +63,10 @@ class Noise(Protocol):
         Returns:
             The log-likelihood without terms that depend only on ``sigma``.
         """
-        ...
 
 
 @dataclass(frozen=True)
-class _RelativeNoise:
+class _RelativeNoise(Noise):
     """Shared noise level and standard deviation of the noise models.
 
     Attributes:

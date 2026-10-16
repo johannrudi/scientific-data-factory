@@ -4,14 +4,16 @@ import dataclasses
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 import pytest
 
 from scientific_data_factory import cli
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
+from scientific_data_factory.model import Model
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import stage_spec_hashes
 from scientific_data_factory.sidecar import (
@@ -21,7 +23,6 @@ from scientific_data_factory.sidecar import (
     sidecar_path,
     write_sidecar,
 )
-from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     axis_paths,
@@ -32,6 +33,7 @@ from scientific_data_factory.stages import (
     states_path,
     stats_path,
 )
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable
 
 
@@ -59,11 +61,8 @@ def save_json(path: Path, data: dict[str, Any]) -> None:
 
 
 @dataclass(frozen=True)
-class LineModel:
+class LineModel(Model):
     """Deterministic model ``a + b * t`` with one state variable."""
-
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -88,7 +87,7 @@ class LineModel:
 
 
 @dataclass(frozen=True)
-class MarkedNanStats:
+class MarkedNanStats(Statistics):
     """Statistics ``(a, 2 a)`` of a line, ``NaN`` for ``a`` in ``{1, 3}``."""
 
     names: tuple[str, ...] = ("a", "twice")
@@ -230,9 +229,8 @@ def test_states_rejects_other_n_replicas(toy_spec: FactorySpec, tmp_path: Path) 
 
 def test_missing_sidecar_names_command(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that a missing sidecar names the command with the model option."""
-    model = toy_spec.model
-    assert dataclasses.is_dataclass(model) and not isinstance(model, type)
-    spec = dataclasses.replace(toy_spec, model=dataclasses.replace(model, n_vars=3))
+    model = dataclasses.replace(toy_spec.model, n_vars=3)
+    spec = dataclasses.replace(toy_spec, model=model)
     runconfig = build_runconfig(spec, tmp_path)
     path = generate_params(spec, runconfig)
     sidecar_path(path).unlink()

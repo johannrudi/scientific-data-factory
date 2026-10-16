@@ -18,13 +18,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams
 from scientific_data_factory.provenance import confirm_clean_tree, stage_spec_hashes
 from scientific_data_factory.record import generate_record
-from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import (
     RunConfig,
     generate_params,
@@ -212,19 +212,12 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
 
     Raises:
         ValueError: If the resulting spec is invalid.
-        TypeError: If the model has options but is not a dataclass.
     """
     changes: dict[str, Any] = {"n_replicas": args.n_replicas}
     options = type(spec.model).cli_options
     if options:
-        model = spec.model
-        # narrow the protocol to a dataclass for dataclasses.replace
-        if not dataclasses.is_dataclass(model) or isinstance(model, type):
-            raise TypeError(
-                f"factory {spec.name!r}: a model with options must be a dataclass"
-            )
         changes["model"] = dataclasses.replace(
-            model, **{opt: getattr(args, opt) for opt in options}
+            spec.model, **{opt: getattr(args, opt) for opt in options}
         )
     load_params = getattr(args, "load_params", None)
     if isinstance(spec.prior, LoadedParams) and load_params is not None:

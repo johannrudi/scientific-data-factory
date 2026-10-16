@@ -2,17 +2,17 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import ClassVar
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.model import Model
 from scientific_data_factory.ode import solve_ode
 from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
-class Lorenz63:
+class Lorenz63(Model):
     """Lorenz-63 system with state ``(x, y, z)``.
 
     Attributes:
@@ -32,8 +32,6 @@ class Lorenz63:
     initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
     rtol: float = 1e-6
     atol: float = 1e-9
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         """Validate the solver tolerances.

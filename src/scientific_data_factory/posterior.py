@@ -7,56 +7,21 @@ to a process pool or an external MCMC sampler as is.
 
 import dataclasses
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
 
 import numpy as np
 
+from scientific_data_factory.factory import FactorySpec, embed
 from scientific_data_factory.grid import Grid, RectilinearGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
-from scientific_data_factory.prior import rejection_sample
+from scientific_data_factory.prior import DensityPrior, rejection_sample
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.spec import FactorySpec, Model, embed
 from scientific_data_factory.variable import Variable, VariableLayout
 
 # --------------------------------------
 # Prior
 # --------------------------------------
-
-
-class DensityPrior(Protocol):
-    """Prior with a log density, as needed by the log posterior."""
-
-    @property
-    def variables(self) -> tuple[Variable, ...]:
-        """Sampled variables, in the order of the flat layout."""
-        ...
-
-    def log_density(self, theta: np.ndarray) -> float:
-        """Return the log density up to a constant.
-
-        Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
-
-        Returns:
-            The log density, ``-inf`` outside the support of the prior.
-        """
-        ...
-
-    def sample(
-        self, n_samples: int, rng: np.random.Generator, split: str
-    ) -> np.ndarray:
-        """Return float64 parameters of shape ``(n_samples, n_params)``.
-
-        Args:
-            n_samples: Number of rows.
-            rng: Random number generator.
-            split: Split name.
-
-        Returns:
-            Parameters of shape ``(n_samples, n_params)``.
-        """
-        ...
 
 
 def _check_spec(spec: FactorySpec) -> DensityPrior:
@@ -66,23 +31,24 @@ def _check_spec(spec: FactorySpec) -> DensityPrior:
         spec: Factory spec.
 
     Returns:
-        ``spec.prior``, typed as a prior with a log density.
+        ``spec.prior``, narrowed to a prior with a log density.
 
     Raises:
-        TypeError: If the prior has no ``log_density`` method or the model is
+        TypeError: If the prior is no ``DensityPrior`` or the model is
             stochastic.
     """
-    if not callable(getattr(spec.prior, "log_density", None)):
+    prior = spec.prior
+    if not isinstance(prior, DensityPrior):
         raise TypeError(
             f"factory {spec.name!r}: prior {type(spec.prior).__name__} has no "
             "log_density, a posterior needs a prior density"
         )
-    if spec.model.stochastic:
+    if type(spec.model).stochastic:
         raise TypeError(
             f"factory {spec.name!r}: model {type(spec.model).__name__} is stochastic; "
             "the log posterior needs a deterministic model"
         )
-    return cast(DensityPrior, spec.prior)
+    return prior
 
 
 def _log_prior(spec: FactorySpec, theta: np.ndarray) -> float:
@@ -95,8 +61,11 @@ def _log_prior(spec: FactorySpec, theta: np.ndarray) -> float:
     Returns:
         ``spec.prior.log_density(theta)``, or ``-inf`` if ``spec.accept`` is set
         and rejects ``theta``.
+
+    Raises:
+        TypeError: If the prior has no log density or the model is stochastic.
     """
-    prior = cast(DensityPrior, spec.prior)
+    prior = _check_spec(spec)
     if spec.accept is not None and not bool(
         np.asarray(spec.accept(theta[None]), dtype=bool)[0]
     ):
@@ -216,7 +185,7 @@ class Observation:
 
 
 def _has_tolerances(model: Model) -> bool:
-    """Return whether a model is a dataclass with ``rtol`` and ``atol`` fields.
+    """Return whether a model has ``rtol`` and ``atol`` fields.
 
     Args:
         model: Model of a spec.
@@ -224,8 +193,6 @@ def _has_tolerances(model: Model) -> bool:
     Returns:
         ``True`` if ``dataclasses.replace(model, rtol=..., atol=...)`` works.
     """
-    if not dataclasses.is_dataclass(model) or isinstance(model, type):
-        return False
     names = {f.name for f in dataclasses.fields(model)}
     return {"rtol", "atol"} <= names
 
@@ -275,8 +242,7 @@ def manufacture_observation(
     model = spec.model
     tolerances: tuple[float, float] | tuple[None, None] = (None, None)
     if _has_tolerances(model):
-        # cast through Any, since the Model protocol is no dataclass type for replace
-        model = cast(Model, dataclasses.replace(cast(Any, model), rtol=rtol, atol=atol))
+        model = dataclasses.replace(model, rtol=rtol, atol=atol)
         tolerances = (rtol, atol)
     state = np.asarray(
         model.simulate(
@@ -285,7 +251,7 @@ def manufacture_observation(
             np.random.default_rng(0),
         )
     )
-    expected = (len(model.state_names), *grid.shape)
+    expected = (model.n_states, *grid.shape)
     if state.shape != expected:
         raise ValueError(
             f"factory {spec.name!r}: model output has shape {state.shape}, "

@@ -32,7 +32,7 @@ AB = VariableLayout((Variable("a"), Variable("b")))
 
 
 @dataclass(frozen=True)
-class NoScalePrior:
+class NoScalePrior(Prior):
     """Prior without a stddev attribute."""
 
     variables: tuple[Variable, ...] = (Variable("a"), Variable("b"))

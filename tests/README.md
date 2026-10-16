@@ -39,6 +39,33 @@ Code under test: `diagnostics.py` (`integrated_autocorr_time`, `effective_sample
 | `test_summarize_writes_null_with_note` | With 3 kept steps or all chains constant, the lists hold `None` and `note` names the reason. |
 | `test_too_few_steps_raise` | The numerical functions raise `ValueError` below 4 steps. |
 
+### `test_factory.py`
+
+Code under test: `factory.py` (`FactorySpec`, `embed`) and the registry in `factories/__init__.py`.
+
+| Test | Checks that |
+|---|---|
+| `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
+| `test_embed_array_parameter` | `embed` fills an array parameter and keeps the fill value of the others. |
+| `test_embed_rejects` | `embed` rejects an unknown name, a wrong shape, and a wrong length. |
+| `test_spec_rejects` | An inconsistent spec raises, including an unknown prior variable, a shape mismatch, and misordered `nominal` keys. |
+| `test_spec_rejects_components_without_interface` | A model with every member of `Model` that does not subclass it, a grid that is no `Grid`, and statistics that are no `Statistics` raise `TypeError` naming the interface to subclass. |
+| `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
+| `test_replicas_rejected_for_non_stochastic_model` | `n_replicas > 1` with the non-stochastic FHN model raises. |
+| `test_registry_keys_equal_spec_names` | Every registry key is the name of its spec. |
+
+### `test_frozen.py`
+
+Code under test: `frozen.py` (`Frozen`), on a module-level interface `Shape` with an abstract method `area`, a `ClassVar` default `kind`, and a field-or-property annotation `name`.
+
+| Test | Checks that |
+|---|---|
+| `test_field_and_property_implementations` | An implementation providing `name` as a field and one providing it as a property both instantiate; only the field is a dataclass field, and a subclass overrides the `ClassVar`. |
+| `test_intermediate_base_with_fields` | An implementation through an intermediate frozen base with fields instantiates, and the abstract intermediate base does not. |
+| `test_rejects_classes_that_are_no_frozen_dataclass` | A class without the decorator, a non-frozen dataclass, and an undecorated subclass of a frozen dataclass raise `TypeError` with `must be decorated with @dataclass(frozen=True)`. |
+| `test_missing_abstract_member_raises` | An implementation missing an abstract method raises `TypeError`. |
+| `test_copies_and_replace_keep_type_and_equality` | `pickle` and `copy.deepcopy` round trips and `dataclasses.replace` keep type and equality, and the instance stays frozen. |
+
 ### `test_grid.py`
 
 Code under test: `grid.py` (`Axis`, `Grid`, `TimeGrid`, `RectilinearGrid`), on a rectilinear grid with the irregular axes `q` (4 points) and `x` (5 points).
@@ -89,6 +116,7 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other theta names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `theta_true`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
 | `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `theta_true` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
 | `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
+| `test_sidecar_records_sampler_name` | For emcee, reddemcee, and pints, every sidecar's `config.sampler` holds the package name and all keys of the sampler config, defaults included; the sampler is a stand-in. |
 | `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
 | `test_observation_file_reloads_bit_for_bit` | The stored observation and time points equal the prepared observation exactly. |
 | `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
@@ -101,6 +129,19 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_load_toy_config_rejects` | A short row, an integer in an array, an array for a scalar, a missing file, a file of the wrong shape, an extra key next to `file`, an integer stride on two axes, and a `[simulation]` table on a rectilinear grid raise `ValueError` naming the file and the dotted key. |
 | `test_toy_run_writes_axis_files_and_array_theta` | A toy run with emcee writes the `q` and `x` files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` of shape `[4, 3]`, a chain with last axis 7 and per-element diagnostics, the strides, `null` tolerances, and `theta_true.w` as file and sha256, and prints one diagnostics line per variable. |
 | `test_print_toy_config_shows_array_shape` | The printout shows a scalar by value, an array variable by shape, the strides, and the observed grid. |
+
+### `test_model.py`
+
+Code under test: `model.py` (`Model`, `model_options`, `model_tag`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, and a model `OptionModel` with an int and a float option.
+
+| Test | Checks that |
+|---|---|
+| `test_class_level_defaults` | `Model` declares `cli_options = ()` and `stochastic = False`, the deterministic models keep them, and `AR1` and `OptionModel` override them. |
+| `test_counts` | `n_parameters` and `n_states` count variables, not values: 2 and 1 for the toy model with the array `w`. |
+| `test_statistics_count` | `SpikeStatistics().n_stats` is 2, counted from its `names` property. |
+| `test_model_tag` | `model_tag` formats one token per option, and none for a model without options. |
+| `test_model_tag_and_options_read_the_class` | `model_tag` and `model_options` read `cli_options` on the class, not on the instance. |
+| `test_model_options` | `model_options` gives the option values, and an empty dict for a model without options. |
 
 ### `test_naming.py`
 
@@ -180,6 +221,7 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 
 | Test | Checks that |
 |---|---|
+| `test_density_priors` | `GaussianPrior`, `TruncatedGaussianPrior`, and `GaussianFieldPrior` are `DensityPrior`s; `LoadedParams` is a `Prior` but no `DensityPrior`. |
 | `test_gaussian_sample_shape_and_determinism` | Gaussian samples have the right shape and dtype and are reproducible. |
 | `test_gaussian_scalar_draws_are_unchanged` | Scalar variables draw `rng.normal(mean, stddev, (n, d))`, as before array variables. |
 | `test_gaussian_array_draws_repeat_mean_and_stddev` | An array variable draws every element from its variable's mean and stddev. |
@@ -263,6 +305,7 @@ Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`
 | `test_seeded_global_numpy_restores_on_error` | `seeded_global_numpy` restores the global state when its body raises. |
 | `test_reddemcee_rejects_hot_chain` | A ladder whose index 0 does not end at `beta = 1` raises `RuntimeError`. |
 | `test_invalid_configs_raise` | Unknown moves or methods, `SliceRankShrinkingMCMC`, too few walkers for emcee, steps not a multiple of `steps_per_sweep`, and small counts raise. |
+| `test_configs_name_their_package` | Each key of `SAMPLER_CONFIGS` is its config's `package`, every config is a `SamplerConfig`, and `run_sampler` rejects an object that is no `SamplerConfig` with `TypeError`. |
 | `test_missing_package_names_extra` | A missing package raises `ImportError` naming the `mcmc` extra. |
 | `test_acceptance_fraction_counts_moves` | The acceptance fraction counts the steps in which any coordinate changed. |
 
@@ -284,21 +327,6 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 | `test_split_order_does_not_matter` | Rewriting the axis file from another split keeps stats valid. |
 | `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
 | `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
-
-### `test_spec.py`
-
-Code under test: `spec.py` (`FactorySpec`, `embed`, `model_tag`) and the registry in `factories/__init__.py`.
-
-| Test | Checks that |
-|---|---|
-| `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
-| `test_embed_array_parameter` | `embed` fills an array parameter and keeps the fill value of the others. |
-| `test_embed_rejects` | `embed` rejects an unknown name, a wrong shape, and a wrong length. |
-| `test_model_tag` | `model_tag` formats one token per option. |
-| `test_spec_rejects` | An inconsistent spec raises, including an unknown prior variable, a shape mismatch, and misordered `nominal` keys. |
-| `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
-| `test_replicas_rejected_for_non_stochastic_model` | `n_replicas > 1` with the non-stochastic FHN model raises. |
-| `test_registry_keys_equal_spec_names` | Every registry key is the name of its spec. |
 
 ### `test_stages.py`
 

@@ -14,9 +14,9 @@ import pytest
 
 from helpers import time_grid
 from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.sidecar import read_sidecar
-from scientific_data_factory.spec import FactorySpec
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
 
 N_ROWS = 38

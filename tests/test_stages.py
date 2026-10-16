@@ -3,17 +3,18 @@
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 import pytest
 
+from scientific_data_factory.factory import FactorySpec, embed
 from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.model import Model
 from scientific_data_factory.ode import SimulationError, solve_ode
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
 from scientific_data_factory.sidecar import read_sidecar
-from scientific_data_factory.spec import FactorySpec, embed
 from scientific_data_factory.stages import (
     RunConfig,
     axis_paths,
@@ -23,6 +24,7 @@ from scientific_data_factory.stages import (
     params_path,
     states_path,
 )
+from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable
 
 
@@ -40,11 +42,8 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConf
 
 
 @dataclass(frozen=True)
-class MarkedNanModel:
+class MarkedNanModel(Model):
     """Deterministic model returning NaN for rows whose ``a`` is 1 or 3."""
-
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -71,11 +70,8 @@ class MarkedNanModel:
 
 
 @dataclass(frozen=True)
-class NanRhsOdeModel:
+class NanRhsOdeModel(Model):
     """ODE model ``y' = -b * y`` whose right-hand side is NaN if ``a == 2``."""
-
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -118,11 +114,8 @@ SURFACE_GRID = RectilinearGrid(
 
 
 @dataclass(frozen=True)
-class SurfaceModel:
+class SurfaceModel(Model):
     """Deterministic model ``u = a * q + b * x`` on a grid with the axes q and x."""
-
-    cli_options: ClassVar[tuple[str, ...]] = ()
-    stochastic: ClassVar[bool] = False
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -161,7 +154,7 @@ class FlatSurfaceModel(SurfaceModel):
 
 
 @dataclass(frozen=True)
-class SurfaceStats:
+class SurfaceStats(Statistics):
     """The value at the last ``q`` and first ``x``, and the rank of the states."""
 
     names: tuple[str, ...] = ("corner", "rank")

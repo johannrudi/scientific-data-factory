@@ -4,31 +4,34 @@ The sampled parameters are variables (``variables.Variable``); a row of samples
 is their flat layout of length ``n_values`` (``variables.VariableLayout``).
 """
 
+from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
-from typing import Protocol
 
 import numpy as np
 from scipy.linalg import solve_triangular
 
+from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.grid import Grid
 from scientific_data_factory.variable import Variable, VariableLayout
 
 
-class Prior(Protocol):
+class Prior(Frozen):
     """Distribution of the sampled parameters.
 
     ``stddev``, if present and not ``None``, is the per-variable scale for
     nearest-parameter distances.
+
+    Attributes:
+        variables: Sampled variables, in the order of the flat layout; a field
+            or a property.
     """
 
-    @property
-    def variables(self) -> tuple[Variable, ...]:
-        """Sampled variables, in the order of the flat layout."""
-        ...
+    variables: tuple[Variable, ...]
 
+    @abstractmethod
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
@@ -43,7 +46,21 @@ class Prior(Protocol):
             Parameters of shape ``(n_samples, n_values)``, each row in the flat
             layout of ``variables``.
         """
-        ...
+
+
+class DensityPrior(Prior):
+    """Prior with a log density, as a posterior needs."""
+
+    @abstractmethod
+    def log_density(self, theta: np.ndarray) -> float:
+        """Return the log density up to a constant.
+
+        Args:
+            theta: Flat parameter vector of shape ``(n_values,)``.
+
+        Returns:
+            The log density, ``-inf`` outside the support of the prior.
+        """
 
 
 def _check_per_variable(
@@ -112,7 +129,7 @@ def rejection_sample(
 
 
 @dataclass(frozen=True)
-class _GaussianBase:
+class _GaussianBase(DensityPrior):
     """Shared fields and objective functions of the Gaussian priors.
 
     Every element of a variable is drawn independently from the Gaussian of its
@@ -309,7 +326,7 @@ MATERN_NU = (0.5, 1.5, 2.5)
 
 
 @dataclass(frozen=True)
-class GaussianFieldPrior:
+class GaussianFieldPrior(DensityPrior):
     """Gaussian random field on the points of a grid with a Matérn covariance.
 
     One array variable of shape ``grid.shape``; the covariance of two points at
@@ -435,7 +452,7 @@ class GaussianFieldPrior:
 
 
 @dataclass(frozen=True)
-class LoadedParams:
+class LoadedParams(Prior):
     """Parameters loaded from files, one file per split.
 
     Attributes:

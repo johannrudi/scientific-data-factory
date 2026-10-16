@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.statistics import Statistics
 
 
 def compute_spike_indicator(
@@ -85,7 +86,7 @@ def compute_spike_rate_and_duration(
 
 
 @dataclass(frozen=True)
-class SpikeStatistics:
+class SpikeStatistics(Statistics):
     """Spike rate and duration of the voltage ``x``.
 
     Attributes:

@@ -16,11 +16,11 @@ import pytest
 
 from helpers import TOY_GRID, TOY_SPEC, ToyModel, ToyStatistics, write_mcmc_config
 from scientific_data_factory import cli
+from scientific_data_factory.factory import embed
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import mcmc_paths
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import read_sidecar
-from scientific_data_factory.spec import embed
 
 TAG = "q4_x5_gb198cc02"  # TOY_GRID.tag(), pinned in test_grid.py
 SPLITS = {"test": 4, "train": 6}

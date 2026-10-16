@@ -17,6 +17,7 @@ import numpy as np
 from numpy.typing import DTypeLike
 from tqdm import tqdm
 
+from scientific_data_factory.factory import FactorySpec, embed
 from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import (
     ArrayInfo,
@@ -26,6 +27,7 @@ from scientific_data_factory.io import (
     sha256_file,
     writing,
 )
+from scientific_data_factory.model import Model, model_options, model_tag
 from scientific_data_factory.naming import axis_file_name, check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.pool import process_pool
@@ -38,13 +40,6 @@ from scientific_data_factory.sidecar import (
     read_sidecar,
     sidecar_path,
     warn_git_state,
-)
-from scientific_data_factory.spec import (
-    FactorySpec,
-    Model,
-    embed,
-    model_options,
-    model_tag,
 )
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variable import Variable, VariableLayout
@@ -652,7 +647,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     params_full = embed(spec.model, spec.prior.variables, params)
     grid = runconfig.grid
     n_rows = runconfig.n_rows
-    n_state_vars = len(spec.model.state_names)
+    n_state_vars = spec.model.n_states
     # the model returns (n_state_vars, *grid.shape), the file holds flat points
     model_shape = (n_state_vars, *grid.shape)
     state_shape = (n_state_vars, grid.n_points)
@@ -830,9 +825,9 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
                 f"axis file {axis_path} of axis {axis!r} has shape {points.shape}, "
                 f"expected ({size},)"
             )
-    model_shape = (len(spec.model.state_names), *grid.shape)
+    model_shape = (spec.model.n_states, *grid.shape)
     n_rows = runconfig.n_rows
-    stats_shape = (len(statistics.names),)
+    stats_shape = (statistics.n_stats,)
     block = np.empty(
         (min(runconfig.block_rows, n_rows), *stats_shape), dtype=runconfig.dtype
     )

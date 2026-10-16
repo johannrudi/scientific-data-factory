@@ -15,7 +15,7 @@ import pytest
 from pytest_benchmark.fixture import BenchmarkFixture
 
 from scientific_data_factory.factories import FACTORIES
-from scientific_data_factory.spec import FactorySpec
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
 
 N_SAMPLES = 32
