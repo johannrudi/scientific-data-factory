@@ -8,18 +8,25 @@ The sampled parameters are variables (``variables.Variable``); a row of samples
 is their flat layout of length ``n_values`` (``variables.VariableLayout``).
 """
 
+import math
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 
 import numpy as np
 from scipy.linalg import solve_triangular
+from scipy.spatial.distance import cdist
 
 from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.naming import check_axis_name
 from scientific_data_factory.variable import Variable, VariableLayout
+
+# --------------------------------------
+# Prior Interface
+# --------------------------------------
 
 
 class Prior(Frozen):
@@ -130,6 +137,11 @@ def rejection_sample(
                 f"{total_drawn} ({total_kept / total_drawn:.2e}), need at least 1 in 1000"
             )
     return np.concatenate(kept, axis=0)
+
+
+# --------------------------------------
+# Gaussian (Pointwise)
+# --------------------------------------
 
 
 @dataclass(frozen=True)
@@ -326,6 +338,29 @@ class TruncatedGaussianPrior(_GaussianBase):
         return super().log_density(theta)
 
 
+# --------------------------------------
+# Gaussian Fields
+# --------------------------------------
+
+
+def _coordinates(grid: Grid, axis_names: tuple[str, ...]) -> np.ndarray:
+    """Return the coordinates of the grid points over some axes in C order.
+
+    Args:
+        grid: Grid whose points are listed.
+        axis_names: Names of the axes, in the order of the coordinates.
+
+    Returns:
+        Float64 array of shape ``(n_points, len(axis_names))``, with
+        ``n_points`` the product of the sizes of the named axes.
+
+    Raises:
+        KeyError: If ``grid`` has no axis of one of the names.
+    """
+    mesh = np.meshgrid(*(grid.points(n) for n in axis_names), indexing="ij")
+    return np.stack([m.ravel() for m in mesh], axis=-1)
+
+
 MATERN_NU = (0.5, 1.5, 2.5)
 
 
@@ -387,10 +422,7 @@ class GaussianFieldPrior(DensityPrior):
         Returns:
             Float64 array of shape ``(n_points, n_axes)``.
         """
-        mesh = np.meshgrid(
-            *(self.grid.points(n) for n in self.grid.axis_names), indexing="ij"
-        )
-        return np.stack([m.ravel() for m in mesh], axis=-1)
+        return _coordinates(self.grid, self.grid.axis_names)
 
     def covariance(self) -> np.ndarray:
         """Return the Matérn covariance of the grid points, without the nugget.
@@ -453,6 +485,251 @@ class GaussianFieldPrior(DensityPrior):
             )
         y = solve_triangular(self._cholesky, theta - self.mean, lower=True)
         return -0.5 * float(y @ y)
+
+
+# --------------------------------------
+# Radial Basis Functions
+# --------------------------------------
+
+
+RBF_KERNELS = ("gaussian", "imq", "wendland")
+
+
+def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
+    """Return the radial profile of a kernel at scaled distances.
+
+    Args:
+        kernel: One of ``RBF_KERNELS``.
+        r: Scaled distances ``||x - c|| / length_scale``, non-negative.
+        n_axes: Number of axes ``d``; sets the Wendland exponent.
+
+    Returns:
+        ``exp(-r**2)`` for ``gaussian``, ``(1 + r**2)**(-1/2)`` for ``imq``,
+        and the Wendland function ``(1 - r)_+**(l + 1) * ((l + 1) r + 1)``
+        with ``l = d // 2 + 2`` for ``wendland``; same shape as ``r``.
+
+    Raises:
+        ValueError: If ``kernel`` is not in ``RBF_KERNELS``.
+    """
+    if kernel == "gaussian":
+        return np.exp(-(r**2))
+    if kernel == "imq":
+        return 1.0 / np.sqrt(1.0 + r**2)
+    if kernel == "wendland":
+        l = n_axes // 2 + 2
+        return np.maximum(1.0 - r, 0.0) ** (l + 1) * ((l + 1) * r + 1.0)
+    raise ValueError(f"kernel must be one of {RBF_KERNELS}, got {kernel!r}")
+
+
+@dataclass(frozen=True)
+class RBFFieldPrior(DensityPrior):
+    """Gaussian prior on the weights of a radial basis function expansion.
+
+    The field over the named axes is ``s(x) = sum_j w_j phi(||x - c_j|| /
+    length_scale)`` with centers ``c_j`` on a regular lattice in the box
+    ``[lower, upper]``, and the weights ``w`` are i.i.d. ``N(0, stddev**2)``.
+    The prior holds no grid: sampling and the log density cost ``O(n_total)``
+    per row, and ``field`` evaluates the expansion at the points of any grid
+    that has the named axes. ``stddev`` is the scale of the weights, not of
+    the field, whose interior variance grows like ``(length_scale / h)**d``
+    for a lattice spacing ``h`` (and, for ``imq`` with two or more axes, with
+    the size of the box). The design matrix of ``n_points * n_total`` float64
+    values is stored dense. The ``split`` is ignored. See
+    ``docs/features/2026.007__rbf_prior__1-plan.md`` for the mathematics.
+
+    Attributes:
+        name: Name of the variable.
+        axis_names: Grid axes the field depends on, in the order of the
+            lattice and of the field's array axes; all share one length unit.
+        lower: Lower corner of the lattice box, one entry per axis.
+        upper: Upper corner of the lattice box, one entry per axis.
+        n_centers: Number of lattice points per axis; an axis with one point
+            puts it at the midpoint of ``[lower, upper]``.
+        kernel: Radial profile, one of ``RBF_KERNELS``.
+        length_scale: Shape parameter in the unit of the axes; the support
+            radius for ``wendland``.
+        stddev: Standard deviation of every weight.
+    """
+
+    name: str
+    axis_names: tuple[str, ...]
+    lower: tuple[float, ...]
+    upper: tuple[float, ...]
+    n_centers: tuple[int, ...]
+    kernel: str = "gaussian"
+    length_scale: float = 1.0
+    stddev: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Convert the sequences to tuples and validate the settings.
+
+        Raises:
+            ValueError: If the name or an axis name is invalid, the axis names
+                are empty or repeat, ``lower``, ``upper``, or ``n_centers`` has
+                not one entry per axis, a lattice axis has fewer than 1 point
+                or an empty box, ``stddev`` or ``length_scale`` is not
+                positive, or ``kernel`` is not in ``RBF_KERNELS``.
+        """
+        for field_name in ("axis_names", "lower", "upper", "n_centers"):
+            object.__setattr__(self, field_name, tuple(getattr(self, field_name)))
+        Variable(self.name)
+        if not self.axis_names or len(set(self.axis_names)) != len(self.axis_names):
+            raise ValueError(
+                f"axis_names must be non-empty and distinct, got {self.axis_names}"
+            )
+        for axis_name in self.axis_names:
+            check_axis_name(axis_name)
+        n_axes = len(self.axis_names)
+        for field_name in ("lower", "upper", "n_centers"):
+            if len(getattr(self, field_name)) != n_axes:
+                raise ValueError(
+                    f"{field_name} needs one entry per axis {list(self.axis_names)}, "
+                    f"got {getattr(self, field_name)}"
+                )
+        for name, lo, hi, n in zip(
+            self.axis_names, self.lower, self.upper, self.n_centers
+        ):
+            if n < 1:
+                raise ValueError(
+                    f"n_centers of axis {name!r} must be at least 1, got {n}"
+                )
+            if not (lo < hi or (n == 1 and lo == hi)):
+                raise ValueError(
+                    f"axis {name!r} needs lower < upper, got lower={lo}, upper={hi}"
+                )
+        if not (self.stddev > 0 and self.length_scale > 0):
+            raise ValueError(
+                f"stddev and length_scale must be positive, "
+                f"got {self.stddev}, {self.length_scale}"
+            )
+        if self.kernel not in RBF_KERNELS:
+            raise ValueError(
+                f"kernel must be one of {RBF_KERNELS}, got {self.kernel!r}"
+            )
+
+    @property
+    def n_total(self) -> int:
+        """Number of centers and weights, the product of ``n_centers``."""
+        return math.prod(self.n_centers)
+
+    @property
+    def variables(self) -> tuple[Variable, ...]:
+        """The single variable ``Variable(name, (n_total,))``."""
+        return (Variable(self.name, (self.n_total,)),)
+
+    def centers(self) -> np.ndarray:
+        """Return the lattice of centers in C order.
+
+        Returns:
+            Float64 array of shape ``(n_total, n_axes)``; the last axis varies
+            fastest.
+        """
+        points = [
+            np.linspace(lo, hi, n) if n > 1 else np.array([0.5 * (lo + hi)])
+            for lo, hi, n in zip(self.lower, self.upper, self.n_centers)
+        ]
+        mesh = np.meshgrid(*points, indexing="ij")
+        return np.stack([m.ravel() for m in mesh], axis=-1)
+
+    def design(self, grid: Grid) -> np.ndarray:
+        """Return the design matrix at the points of a grid, cached and read-only.
+
+        Args:
+            grid: Grid with every axis of ``axis_names``; further axes are
+                ignored.
+
+        Returns:
+            Float64 array of shape ``(n_points, n_total)`` with entries
+            ``phi(||x_i - c_j|| / length_scale)``, the rows in C order over the
+            named axes, ``n_points`` the product of their sizes.
+
+        Raises:
+            KeyError: If ``grid`` has no axis of one of the names.
+        """
+        return _rbf_design(self, grid)
+
+    def field(self, theta: np.ndarray, grid: Grid) -> np.ndarray:
+        """Evaluate the expansion at the points of a grid.
+
+        Args:
+            theta: Weights of shape ``(..., n_total)``.
+            grid: Grid with every axis of ``axis_names``; further axes are
+                ignored.
+
+        Returns:
+            Float64 array of shape ``(..., *field_shape)``, with ``field_shape``
+            the sizes of the named axes of ``grid`` in the order of
+            ``axis_names``.
+
+        Raises:
+            ValueError: If the last axis of ``theta`` does not have ``n_total``
+                entries.
+            KeyError: If ``grid`` has no axis of one of the names.
+        """
+        theta = np.asarray(theta, dtype=np.float64)
+        if theta.shape[-1:] != (self.n_total,):
+            raise ValueError(
+                f"theta needs shape (..., {self.n_total}), got {theta.shape}"
+            )
+        field_shape = tuple(grid.points(n).size for n in self.axis_names)
+        values = theta @ self.design(grid).T
+        return values.reshape(*theta.shape[:-1], *field_shape)
+
+    def sample(
+        self, n_samples: int, rng: np.random.Generator, split: str
+    ) -> np.ndarray:
+        """Draw weights as ``rng.normal(0, stddev)``.
+
+        Args:
+            n_samples: Number of rows.
+            rng: Random number generator.
+            split: Split name (unused).
+
+        Returns:
+            Float64 weights of shape ``(n_samples, n_total)``.
+        """
+        del split  # unused
+        return rng.normal(0.0, self.stddev, (n_samples, self.n_total))
+
+    def log_density(self, theta: np.ndarray) -> float:
+        """Return the log density up to a constant.
+
+        Args:
+            theta: Weights of shape ``(n_total,)``.
+
+        Returns:
+            ``-0.5 * sum(theta**2) / stddev**2``.
+
+        Raises:
+            ValueError: If ``theta`` does not have shape ``(n_total,)``.
+        """
+        if np.shape(theta) != (self.n_total,):
+            raise ValueError(
+                f"theta needs shape {(self.n_total,)}, got {np.shape(theta)}"
+            )
+        return -0.5 * float(np.sum(np.square(theta))) / self.stddev**2
+
+
+@lru_cache(maxsize=4)
+def _rbf_design(prior: RBFFieldPrior, grid: Grid) -> np.ndarray:
+    """Return the read-only design matrix of a prior on a grid, cached.
+
+    Args:
+        prior: The prior; hashable as a frozen dataclass of tuples.
+        grid: Grid with every axis of ``prior.axis_names``.
+
+    Returns:
+        Float64 array of shape ``(n_points, n_total)``.
+    """
+    r = cdist(_coordinates(grid, prior.axis_names), prior.centers())
+    design = _rbf_profile(prior.kernel, r / prior.length_scale, len(prior.axis_names))
+    design.flags.writeable = False
+    return design
+
+
+# --------------------------------------
+# Loaded from Files
+# --------------------------------------
 
 
 @dataclass(frozen=True)

@@ -13,11 +13,13 @@ from scipy import stats
 
 from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.prior import (
+    RBF_KERNELS,
     DensityPrior,
     GaussianFieldPrior,
     GaussianPrior,
     LoadedParams,
     Prior,
+    RBFFieldPrior,
     TruncatedGaussianPrior,
     rejection_sample,
 )
@@ -41,6 +43,7 @@ def test_density_priors() -> None:
         GaussianPrior(VARIABLES, MEAN, STDDEV),
         TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, WIDE),
         GaussianFieldPrior("f", TimeGrid(Nt=5, dt=1.0)),
+        RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (3,)),
     )
     for prior in density_priors:
         assert isinstance(prior, DensityPrior)
@@ -305,6 +308,257 @@ def test_field_rejects(kwargs: dict[str, Any]) -> None:
     """Check that invalid field settings raise."""
     with pytest.raises(ValueError):
         GaussianFieldPrior(**{"name": "f", "grid": FIELD_GRID, **kwargs})
+
+
+RBF_AXES = ("x", "y", "z")
+RBF_GRIDS = {
+    1: RectilinearGrid((Axis("x", (-1.0, 0.0, 0.5, 2.0)),)),
+    2: FIELD_GRID,
+    3: RectilinearGrid(
+        (Axis("x", (0.0, 1.0)), Axis("y", (-0.5, 0.5, 1.0)), Axis("z", (0.0, 2.0)))
+    ),
+}
+# lattice over the axes of each grid in RBF_GRIDS
+RBF_LATTICES = {
+    1: (("x",), (-2.0,), (3.0,), (6,)),
+    2: (("q", "x"), (-1.0, -2.0), (4.0, 5.0), (3, 4)),
+    3: (RBF_AXES, (-1.0, -1.0, -1.0), (2.0, 2.0, 3.0), (3, 2, 4)),
+}
+
+
+def _rbf_closed_form(kernel: str, r: float, d: int) -> float:
+    """Return the radial profile of a kernel from its closed form.
+
+    Args:
+        kernel: One of ``RBF_KERNELS``.
+        r: Scaled distance.
+        d: Number of axes.
+
+    Returns:
+        The profile value.
+    """
+    if kernel == "gaussian":
+        return float(np.exp(-(r**2)))
+    if kernel == "imq":
+        return float((1.0 + r**2) ** -0.5)
+    exponent = {1: 3, 2: 4, 3: 4, 4: 5}[d]
+    return max(1.0 - r, 0.0) ** exponent * (exponent * r + 1.0)
+
+
+def test_rbf_variable_and_centers_in_c_order() -> None:
+    """Check the variable shape and that the lattice runs in C order."""
+    prior = RBFFieldPrior("w", ("x", "y"), (0.0, -1.0), (1.0, 1.0), (2, 3))
+    assert prior.variables == (Variable("w", (6,)),)
+    np.testing.assert_array_equal(
+        prior.centers(), [[0, -1], [0, 0], [0, 1], [1, -1], [1, 0], [1, 1]]
+    )
+    single = RBFFieldPrior("w", ("x", "y"), (0.0, 2.0), (1.0, 4.0), (2, 1))
+    np.testing.assert_array_equal(single.centers(), [[0, 3], [1, 3]])
+
+
+@pytest.mark.parametrize("d", [1, 2, 3, 4])
+def test_rbf_kernel_profiles(d: int) -> None:
+    """Check each profile against its closed form, with one center at the origin."""
+    r = (0.0, 0.3, 0.9, 1.0, 1.5, 3.0)
+    axes = ("x", "y", "z", "u")[:d]
+    grid = RectilinearGrid(
+        (Axis("x", tuple(2.0 * v for v in r)),)
+        + tuple(Axis(name, (0.0,)) for name in axes[1:])
+    )
+    for kernel in RBF_KERNELS:
+        prior = RBFFieldPrior(
+            "w", axes, (0.0,) * d, (0.0,) * d, (1,) * d, kernel, length_scale=2.0
+        )
+        expected = [_rbf_closed_form(kernel, v, d) for v in r]
+        np.testing.assert_allclose(prior.design(grid)[:, 0], expected, rtol=1e-14)
+    wendland = RBFFieldPrior(
+        "w", axes, (0.0,) * d, (0.0,) * d, (1,) * d, "wendland", length_scale=2.0
+    ).design(grid)[:, 0]
+    assert wendland[0] == 1.0
+    assert np.all(wendland[3:] == 0.0)
+
+
+@pytest.mark.parametrize("kernel", RBF_KERNELS)
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_rbf_positive_definite_interpolation(kernel: str, d: int) -> None:
+    """Check that the interpolation matrix at random distinct centers is positive definite."""
+    centers = np.random.default_rng(d).uniform(size=(10, d))
+    r = np.linalg.norm(centers[:, None] - centers[None], axis=-1) / 0.4
+    matrix = np.vectorize(_rbf_closed_form)(kernel, r, d)
+    assert np.linalg.eigvalsh(matrix).min() > 0.0
+
+
+@pytest.mark.parametrize("kernel", RBF_KERNELS)
+@pytest.mark.parametrize("d", [1, 2, 3])
+def test_rbf_field_matches_brute_force_sum(kernel: str, d: int) -> None:
+    """Check field against an explicit loop over points and centers."""
+    grid = RBF_GRIDS[d]
+    axes, lower, upper, n_centers = RBF_LATTICES[d]
+    prior = RBFFieldPrior("w", axes, lower, upper, n_centers, kernel, length_scale=1.5)
+    theta = np.random.default_rng(0).normal(size=prior.n_total)
+    field = prior.field(theta, grid)
+    assert field.shape == grid.shape
+    centers = prior.centers()
+    for index in np.ndindex(*grid.shape):
+        x = np.array([grid.points(name)[i] for name, i in zip(axes, index)])
+        expected = sum(
+            w * _rbf_closed_form(kernel, float(np.linalg.norm(x - c)) / 1.5, d)
+            for w, c in zip(theta, centers)
+        )
+        assert field[index] == pytest.approx(expected, rel=1e-12, abs=1e-12)
+
+
+def test_rbf_field_uses_named_axes() -> None:
+    """Check that field evaluates over the named axes only, in the prior's order."""
+    grid = RectilinearGrid(
+        (Axis("t", (0.0, 1.0, 2.0)), Axis("x", (0.0, 0.5, 1.0, 1.5)))
+    )
+    space = RBFFieldPrior("w", ("x",), (-0.5,), (2.0,), (3,))
+    assert space.field(np.ones(3), grid).shape == (4,)
+    tx = RBFFieldPrior("w", ("t", "x"), (-1.0, -0.5), (3.0, 2.0), (3, 4))
+    xt = RBFFieldPrior("w", ("x", "t"), (-0.5, -1.0), (2.0, 3.0), (4, 3))
+    w_tx = np.random.default_rng(0).normal(size=12)
+    w_xt = w_tx.reshape(3, 4).T.ravel()
+    field_xt = xt.field(w_xt, grid)
+    assert field_xt.shape == (4, 3)
+    np.testing.assert_allclose(field_xt, tx.field(w_tx, grid).T, rtol=1e-12)
+    with pytest.raises(KeyError, match="unknown axis"):
+        RBFFieldPrior("w", ("y",), (0.0,), (1.0,), (2,)).field(np.ones(2), grid)
+
+
+def test_rbf_field_batches_rows() -> None:
+    """Check that a batch of rows gives the stacked fields; a wrong last axis raises."""
+    axes, lower, upper, n_centers = RBF_LATTICES[2]
+    prior = RBFFieldPrior("w", axes, lower, upper, n_centers)
+    theta = prior.sample(5, np.random.default_rng(0), "train")
+    batch = prior.field(theta, FIELD_GRID)
+    assert batch.shape == (5, 4, 5)
+    for row, field in zip(theta, batch):
+        np.testing.assert_allclose(
+            field, prior.field(row, FIELD_GRID), rtol=1e-12, atol=1e-15
+        )
+    with pytest.raises(ValueError, match="theta needs shape"):
+        prior.field(np.zeros((5, 3)), FIELD_GRID)
+
+
+def test_rbf_design_is_cached_and_read_only() -> None:
+    """Check that equal grids reuse one read-only design matrix."""
+    prior = RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (4,), "imq")
+    first = prior.design(RectilinearGrid((Axis("x", (0.0, 0.5)),)))
+    second = prior.design(RectilinearGrid((Axis("x", (0.0, 0.5)),)))
+    assert first is second
+    assert first.shape == (2, 4)
+    assert not first.flags.writeable
+
+
+def test_rbf_sample_shape_and_determinism() -> None:
+    """Check shape, dtype, reproducibility, mean, and std of the weights."""
+    prior = RBFFieldPrior("w", ("x", "y"), (0.0, 0.0), (1.0, 1.0), (3, 4), stddev=2.0)
+    s1 = prior.sample(20000, np.random.default_rng(1), "train")
+    s2 = prior.sample(20000, np.random.default_rng(1), "test")
+    assert s1.shape == (20000, 12)
+    assert s1.dtype == np.float64
+    np.testing.assert_array_equal(s1, s2)
+    assert np.all(np.abs(s1.mean(axis=0)) < 4 * 2.0 / np.sqrt(20000))
+    np.testing.assert_allclose(s1.std(axis=0), 2.0, rtol=0.03)
+
+
+def test_rbf_log_density_matches_scipy() -> None:
+    """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
+    prior = RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (5,), stddev=1.5)
+    theta0, theta1 = np.random.default_rng(1).normal(size=(2, 5))
+
+    def logpdf(theta: np.ndarray) -> float:
+        """Return the exact log density of the weights."""
+        return float(np.sum(stats.norm.logpdf(theta, 0.0, 1.5)))
+
+    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
+        logpdf(theta1) - logpdf(theta0)
+    )
+    with pytest.raises(ValueError, match="theta needs shape"):
+        prior.log_density(np.zeros(4))
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(axis_names=()),
+        dict(axis_names=("x", "x")),
+        dict(axis_names=("1x", "y")),
+        dict(lower=(0.0,)),
+        dict(n_centers=(2, 2, 2)),
+        dict(n_centers=(2, 0)),
+        dict(upper=(0.0, 1.0)),
+        dict(lower=(1.0, 0.0), upper=(0.0, 1.0), n_centers=(1, 2)),
+        dict(stddev=0.0),
+        dict(length_scale=-1.0),
+        dict(kernel="matern"),
+        dict(name=""),
+    ],
+)
+def test_rbf_rejects(kwargs: dict[str, Any]) -> None:
+    """Check that invalid RBF settings raise."""
+    base: dict[str, Any] = dict(
+        name="w",
+        axis_names=("x", "y"),
+        lower=(0.0, 0.0),
+        upper=(1.0, 1.0),
+        n_centers=(2, 2),
+    )
+    with pytest.raises(ValueError):
+        RBFFieldPrior(**{**base, **kwargs})
+
+
+# kernel, d, length scale (lattice spacing 1), margin, interior variance constant
+RBF_VARIANCE_CASES = [
+    ("gaussian", 1, 1.5, 6.0, np.sqrt(np.pi / 2)),
+    ("gaussian", 2, 1.5, 6.0, np.pi / 2),
+    ("gaussian", 3, 1.5, 6.0, (np.pi / 2) ** 1.5),
+    ("wendland", 1, 4.0, 5.0, 4 / 7),
+    ("wendland", 2, 4.0, 5.0, 7 * np.pi / 99),
+    ("wendland", 3, 4.0, 5.0, 4 * np.pi / 117),
+    ("imq", 1, 2.0, 2000.0, np.pi),
+]
+
+
+@pytest.mark.parametrize(
+    ("kernel", "d", "eps", "margin", "constant"), RBF_VARIANCE_CASES
+)
+def test_rbf_interior_variance_matches_constant(
+    kernel: str, d: int, eps: float, margin: float, constant: float
+) -> None:
+    """Check the interior field variance against ``stddev**2 eps**d C / prod(h)``."""
+    axes = RBF_AXES[:d]
+    prior = RBFFieldPrior(
+        "w",
+        axes,
+        (-margin,) * d,
+        (margin,) * d,
+        (int(2 * margin) + 1,) * d,
+        kernel,
+        length_scale=eps,
+        stddev=0.5,
+    )
+    grid = RectilinearGrid(tuple(Axis(name, (0.25,)) for name in axes))
+    row = prior.design(grid)[0]
+    assert 0.25 * row @ row == pytest.approx(0.25 * eps**d * constant, rel=2e-3)
+
+
+def test_rbf_gaussian_covariance_is_squared_exponential() -> None:
+    """Check that the Gaussian kernel gives a squared-exponential covariance inside."""
+    prior = RBFFieldPrior(
+        "w", ("x",), (-20.0,), (20.0,), (41,), length_scale=1.5, stddev=2.0
+    )
+    x = np.linspace(-3.0, 3.0, 13)
+    a = prior.design(RectilinearGrid((Axis("x", tuple(x)),)))
+    expected = 4.0 * np.sqrt(np.pi / 2) * 1.5 * np.exp(-((x[:, None] - x) ** 2) / 4.5)
+    np.testing.assert_allclose(4.0 * a @ a.T, expected, rtol=1e-3)
+
+
+def test_rbf_on_time_grid() -> None:
+    """Check that a prior over ``timesteps`` gives a field of shape ``(Nt,)``."""
+    prior = RBFFieldPrior("w", ("timesteps",), (-1.0,), (5.0,), (4,), "wendland", 4.0)
+    assert prior.field(np.ones(4), TimeGrid(Nt=8, dt=0.5)).shape == (8,)
 
 
 def test_loaded_params_keeps_file_order(tmp_path: Path) -> None:

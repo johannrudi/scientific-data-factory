@@ -225,11 +225,11 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 
 ### `test_prior.py`
 
-Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `GaussianFieldPrior`, `LoadedParams`, `rejection_sample`), with scalar and array variables.
+Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `GaussianFieldPrior`, `RBFFieldPrior`, `LoadedParams`, `rejection_sample`), with scalar and array variables.
 
 | Test | Checks that |
 |---|---|
-| `test_density_priors` | `GaussianPrior`, `TruncatedGaussianPrior`, and `GaussianFieldPrior` are `DensityPrior`s; `LoadedParams` is a `Prior` but no `DensityPrior`. |
+| `test_density_priors` | `GaussianPrior`, `TruncatedGaussianPrior`, `GaussianFieldPrior`, and `RBFFieldPrior` are `DensityPrior`s; `LoadedParams` is a `Prior` but no `DensityPrior`. |
 | `test_gaussian_sample_shape_and_determinism` | Gaussian samples have the right shape and dtype and are reproducible. |
 | `test_gaussian_scalar_draws_are_unchanged` | Scalar variables draw `rng.normal(mean, stddev, (n, d))`, as before array variables. |
 | `test_gaussian_array_draws_repeat_mean_and_stddev` | An array variable draws every element from its variable's mean and stddev. |
@@ -251,6 +251,19 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | `test_field_log_density_matches_dense_solve` | The log density equals `-0.5 r C^{-1} r` from a dense solve; a wrong shape raises. |
 | `test_field_on_time_grid` | A one-axis time grid carries a field of shape `(Nt,)`. |
 | `test_field_rejects` | Invalid `nu`, `stddev`, `length_scale`, `jitter`, and name raise. |
+| `test_rbf_variable_and_centers_in_c_order` | The RBF variable has shape `(prod(n_centers),)`, the lattice runs in C order, and a single-center axis sits at the midpoint. |
+| `test_rbf_kernel_profiles` | Each RBF profile equals its closed form in one to four axes; Wendland is 1 at `r = 0` and vanishes for `r >= 1`. |
+| `test_rbf_positive_definite_interpolation` | The interpolation matrix of each kernel at random distinct centers in 1D, 2D, and 3D is positive definite. |
+| `test_rbf_field_matches_brute_force_sum` | `field` equals an explicit loop over points and centers for every kernel on grids of one, two, and three axes. |
+| `test_rbf_field_uses_named_axes` | `field` evaluates over the prior's named axes in the prior's order; a missing axis raises `KeyError`. |
+| `test_rbf_field_batches_rows` | `field` of a batch of rows equals the stacked fields of its rows; a wrong last axis raises. |
+| `test_rbf_design_is_cached_and_read_only` | Equal grids reuse one read-only design matrix. |
+| `test_rbf_sample_shape_and_determinism` | RBF weights have the right shape and dtype, are reproducible, and have mean 0 and std `stddev`. |
+| `test_rbf_log_density_matches_scipy` | RBF log density differences equal those of `scipy.stats.norm.logpdf`; a wrong shape raises. |
+| `test_rbf_rejects` | Invalid RBF axes, tuple lengths, lattice boxes, `stddev`, `length_scale`, `kernel`, and name raise. |
+| `test_rbf_interior_variance_matches_constant` | The interior field variance equals `stddev**2 eps**d C / prod(h)` for `gaussian` and `wendland` in 1D to 3D and `imq` in 1D. |
+| `test_rbf_gaussian_covariance_is_squared_exponential` | The Gaussian kernel gives a squared-exponential field covariance inside the lattice box. |
+| `test_rbf_on_time_grid` | A prior over `timesteps` gives a field of shape `(Nt,)` on a time grid. |
 | `test_loaded_params_keeps_file_order` | `LoadedParams` returns the rows in file order as float64. |
 | `test_loaded_params_array_variable_uses_n_values` | The file of an array variable has `n_values` columns. |
 | `test_loaded_params_errors` | A missing split, a missing file, and a wrong shape raise. |
