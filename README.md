@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Scientific Data Factory
 
 Generate synthetic datasets for dynamical systems and stochastic processes. The main use case is creating training and test data for inverse problems and machine learning.
@@ -150,4 +156,4 @@ uv run pytest
 
 ## License
 
-See `LICENSE`.
+The code, tests, benchmarks, and example notebooks are licensed under GPL-3.0-only, see `LICENSE`. The Markdown documentation is licensed under CC-BY-4.0, and the configuration files (`pyproject.toml`, `.gitignore`, `REUSE.toml`, `uv.lock`) are dedicated to the public domain under CC0-1.0; the license texts are in `LICENSES/`. Every file carries its copyright and license as an SPDX header following the [REUSE specification](https://reuse.software/spec/); files that cannot hold one are covered by `REUSE.toml`. See `docs/guides/dev/reuse.md`.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Named variables of fixed shape and their layout in a flat vector.
 
 A ``Variable`` is one named array; ``Variable(name)`` is a scalar, and a state

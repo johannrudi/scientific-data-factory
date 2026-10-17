@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: CC0-1.0
+
 [project]
 name = "scientific-data-factory"
 version = "0.1.0"
@@ -6,8 +10,8 @@ authors = [
 ]
 description = "Synthetic data generation for dynamical systems and stochastic processes"
 readme = "README.md"
-license = "GPL-3.0-only"
-license-files = ["LICEN[CS]E*"]
+license = "GPL-3.0-only AND CC-BY-4.0 AND CC0-1.0"
+license-files = ["LICEN[CS]E*", "LICENSES/*.txt"]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2,<3",
@@ -43,6 +47,7 @@ dev = [
     "pytest>=9,<10",
     "pytest-benchmark>=5,<6",
     "reddemcee>=1,<2",
+    "reuse>=6.2.0",
 ]
 
 # --------------------------------------

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """MCMC runs of a factory's posterior: the run config, its checks, and the run.
 
 A run is a pure function of the spec and one frozen ``McmcConfig``. The config

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests for the command line interface, using the toy factories."""
 
 import dataclasses

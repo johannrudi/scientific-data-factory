@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Tests
 
 This folder holds the pytest suite of `scientific_data_factory`. Each section below names a test file, the code it tests, and what each test checks. Run the suite from the repository root with `uv run pytest`, or one file with `uv run pytest tests/<file>`.
@@ -563,6 +569,16 @@ Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `
 | `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid in its config. |
 | `test_record_scales_per_variable` | The record scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its config, and one artifact per axis. |
 | `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `theta_true.w` as file and sha256. |
+
+## Licensing
+
+### `test_license.py`
+
+Code under test: the SPDX headers of all tracked files, `REUSE.toml`, and `LICENSES/`, checked with `reuse lint`. Files under `third_party/` are skipped.
+
+| Test | Checks that |
+|---|---|
+| `test_every_file_is_licensed` | `reuse lint` reports no file without copyright or license information and no missing, unused, or invalid license. |
 
 ## Test documentation
 

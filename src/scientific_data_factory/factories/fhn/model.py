@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """FitzHugh-Nagumo neuron model."""
 
 from collections.abc import Mapping

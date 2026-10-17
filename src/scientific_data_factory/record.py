@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """The ``finalize`` stage: one JSON record per factory from the files on disk.
 
 The record combines the sidecars of every split, the subsets, the scales of

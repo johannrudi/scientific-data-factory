@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests for the subsets, scales, nearest-parameter index sets, and shell points."""
 
 from dataclasses import dataclass

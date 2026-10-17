@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # AGENTS.md
 
 Supplements `README.md`, which is the reference for the CLI, stages, output names, shapes, dtypes, and sidecars; read it first. This file holds only rules and agent-specific notes. Further references: `tests/README.md` (test inventory) and `docs/features/*usage.md` (mcmc, grids and variables, process pool). The other files in `docs/features/` are history; read them only when asked.
@@ -46,6 +52,7 @@ Benchmarks (`benchmarks/bench_states.py`) are not part of `pytest`. Run them onl
 - Comments are short and start with a lowercase verb (`# solve the ode`).
 - Use `pathlib.Path` with relative paths or CLI arguments; no absolute paths.
 - Import from submodules (`scientific_data_factory.factory`), never from the package root.
+- Every new file starts with the SPDX copyright and license header (`uv run reuse annotate ...`, see `docs/guides/dev/reuse.md`); `tests/test_license.py` fails until it does.
 
 ### Architecture
 

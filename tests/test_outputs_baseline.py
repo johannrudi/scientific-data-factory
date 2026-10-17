@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests that freeze the file names and values of the stages and of an MCMC observation.
 
 The values were generated before parameters and states were generalized to

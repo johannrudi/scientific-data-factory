@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests that freeze the output of the serial ``states`` stage.
 
 The values were generated before the stage was parallelized and guard that the

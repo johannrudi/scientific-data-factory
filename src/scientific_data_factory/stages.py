@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Shared pipeline stages: parameters, states, and statistics.
 
 Each stage reads only the spec, the run config, and the files on disk. It

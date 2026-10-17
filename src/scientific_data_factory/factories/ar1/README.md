@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Factory `ar1`
 
 Auto-correlated Gaussian noise from a first-order autoregressive process, AR(1). The factory samples the correlation factor and the noise level, and produces one noise series per state variable. It is the only stochastic factory, so it is also the only one that supports replicas (`--n-replicas`).

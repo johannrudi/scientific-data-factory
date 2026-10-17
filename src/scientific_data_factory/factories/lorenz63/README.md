@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Factory `lorenz63`
 
 The Lorenz-63 system, a three-variable ODE that is chaotic near its classical parameters. The factory samples all three parameters around the classical values `(sigma, rho, beta) = (10, 28, 8/3)`.

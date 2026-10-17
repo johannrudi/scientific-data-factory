@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Ship gate: a factory on a two-axis grid with an array parameter, end to end.
 
 The toy factory of ``helpers.py`` runs through ``cli.run`` with every stage

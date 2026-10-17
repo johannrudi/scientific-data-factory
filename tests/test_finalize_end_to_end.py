@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """End-to-end test of ``finalize``: reproducible across split orders, detects tampering.
 
 The short time grid (``--Nt 250``) keeps the test fast; it still gives ``NaN`` spike

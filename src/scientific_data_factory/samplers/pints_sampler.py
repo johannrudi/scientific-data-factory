@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Adapter of PINTS's MCMC methods to ``run_sampler``.
 
 PINTS draws from NumPy's global state only, so a run is seeded inside

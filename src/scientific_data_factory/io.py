@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Storage-neutral array stores; ``NpyStore`` is the only implementation in M1."""
 
 import hashlib

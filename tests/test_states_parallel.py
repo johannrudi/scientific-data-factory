@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests that the ``states`` files do not depend on the process count.
 
 The ship gate runs the real factories in spawned worker processes, which can

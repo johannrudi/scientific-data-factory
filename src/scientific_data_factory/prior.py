@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Priors that draw the sampled model parameters.
 
 The sampled parameters are variables (``variables.Variable``); a row of samples

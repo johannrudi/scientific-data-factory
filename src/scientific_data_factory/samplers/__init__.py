@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """MCMC samplers behind one interface, ``base.run_sampler``.
 
 ``run_sampler`` takes one config per package. ``base`` imports no sampler

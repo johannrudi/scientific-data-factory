@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Scientific data factory: synthetic training and test data for inverse problems."""
 
 # NOTE: Keep this file small. Python runs it before every submodule import, so

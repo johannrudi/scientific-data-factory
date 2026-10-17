@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Registry of the available factories.
 
 Factory modules import from the submodules (``scientific_data_factory.factory``,

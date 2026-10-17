@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Process pool for the work that runs in several processes.
 
 The ``states`` stage and the emcee and reddemcee samplers use ``process_pool``.

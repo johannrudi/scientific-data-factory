@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Grids of named axes with explicit points.
 
 A grid is the tensor product of its axes; a state variable has one value per

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Convergence diagnostics of MCMC chains.
 
 The module has two layers. The numerical functions take a chain of shape

@@ -1,3 +1,9 @@
+<!--
+SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+
+SPDX-License-Identifier: CC-BY-4.0
+-->
+
 # Factories `fhn` and `fhnsg`
 
 The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley model that produces spike trains. Both factories in this directory use the same model, time grid, statistics, and index selector; they differ only in where the parameters come from:

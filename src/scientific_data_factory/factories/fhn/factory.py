@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Factory specs ``fhn`` (truncated Gaussian prior) and ``fhnsg`` (loaded params)."""
 
 import dataclasses

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Subsets of the generated splits, their scales, index sets, and shell points."""
 
 from collections.abc import Mapping, Sequence

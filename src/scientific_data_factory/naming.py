@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """File naming for the generated arrays.
 
 The names follow ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...][_{grid token}...].{ext}``.

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Tests that ``tests/README.md`` lists every test of this folder; also a script.
 
 Under pytest, ``test_readme_lists_every_test`` fails while the README is out of

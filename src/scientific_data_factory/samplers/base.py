@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Sampler configs, the common result layout, and ``run_sampler``.
 
 This module imports no sampler package. ``run_sampler`` checks the config and

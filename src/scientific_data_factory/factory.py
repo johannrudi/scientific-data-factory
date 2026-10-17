@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Specification of a data factory: prior, model, grid, and statistics.
 
 The interface of each component lives in the module of the same name

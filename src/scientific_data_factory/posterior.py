@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Log posterior of a factory's parameters given a manufactured observation.
 
 The log posterior is a pure function of the spec, the observation operator, the

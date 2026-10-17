@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Adapter of reddemcee's parallel tempering sampler to ``run_sampler``.
 
 reddemcee draws its moves from the private ``sampler._random`` and its

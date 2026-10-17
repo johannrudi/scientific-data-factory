@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Benchmarks of the ``states`` stage for several process counts.
 
 The benchmarks run only when asked for, because each takes seconds to tens of

@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
 """Shared fixtures: a tiny test-only factory with toy model and statistics."""
 
 from dataclasses import dataclass, field
