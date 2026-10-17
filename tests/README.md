@@ -260,9 +260,16 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | `test_rbf_design_is_cached_and_read_only` | Equal grids reuse one read-only design matrix. |
 | `test_rbf_sample_shape_and_determinism` | RBF weights have the right shape and dtype, are reproducible, and have mean 0 and std `stddev`. |
 | `test_rbf_log_density_matches_scipy` | RBF log density differences equal those of `scipy.stats.norm.logpdf`; a wrong shape raises. |
-| `test_rbf_rejects` | Invalid RBF axes, tuple lengths, lattice boxes, `stddev`, `length_scale`, `kernel`, and name raise. |
+| `test_rbf_rejects` | Invalid RBF axes, tuple lengths, lattice boxes, `stddev`, `length_scale`, `kernel`, `weight_distribution`, and name raise. |
 | `test_rbf_interior_variance_matches_constant` | The interior field variance equals `stddev**2 eps**d C / prod(h)` for `gaussian` and `wendland` in 1D to 3D and `imq` in 1D. |
 | `test_rbf_gaussian_covariance_is_squared_exponential` | The Gaussian kernel gives a squared-exponential field covariance inside the lattice box. |
+| `test_rbf_halfnormal_sample_is_abs_of_gaussian` | Half-normal RBF weights are the absolute values of the Gaussian draws, with mean `stddev sqrt(2/pi)` and std `stddev sqrt(1 - 2/pi)`. |
+| `test_rbf_halfnormal_log_density` | Half-normal log density differences equal those of `scipy.stats.halfnorm.logpdf`; zero weights are inside the support and a negative weight gives `-inf`. |
+| `test_rbf_positive_weights_give_positive_field` | Half-normal and log-normal weights give positive fields for every kernel when every point lies within `length_scale` of a center. |
+| `test_rbf_lognormal_sample_is_exp_of_gaussian` | Log-normal RBF weights are the exponentials of the Gaussian draws, with median 1 and mean `exp(stddev**2 / 2)`. |
+| `test_rbf_lognormal_log_density` | Log-normal log density differences equal those of `scipy.stats.lognorm.logpdf`; a zero or negative weight gives `-inf`. |
+| `test_rbf_lognormal_field_moments` | The empirical mean and covariance of log-normal fields match `exp(stddev**2 / 2) A 1` and `(exp(stddev**2) - 1) exp(stddev**2) A A^T`. |
+| `test_rbf_halfnormal_interior_mean_matches_constant` | The interior field mean equals `stddev sqrt(2/pi) eps**d M / prod(h)` for `gaussian` and `wendland` in 1D to 3D. |
 | `test_rbf_on_time_grid` | A prior over `timesteps` gives a field of shape `(Nt,)` on a time grid. |
 | `test_loaded_params_keeps_file_order` | `LoadedParams` returns the rows in file order as float64. |
 | `test_loaded_params_array_variable_uses_n_values` | The file of an array variable has `n_values` columns. |

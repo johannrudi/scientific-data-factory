@@ -493,6 +493,7 @@ def test_rbf_log_density_matches_scipy() -> None:
         dict(stddev=0.0),
         dict(length_scale=-1.0),
         dict(kernel="matern"),
+        dict(weight_distribution="uniform"),
         dict(name=""),
     ],
 )
@@ -553,6 +554,159 @@ def test_rbf_gaussian_covariance_is_squared_exponential() -> None:
     a = prior.design(RectilinearGrid((Axis("x", tuple(x)),)))
     expected = 4.0 * np.sqrt(np.pi / 2) * 1.5 * np.exp(-((x[:, None] - x) ** 2) / 4.5)
     np.testing.assert_allclose(4.0 * a @ a.T, expected, rtol=1e-3)
+
+
+def test_rbf_halfnormal_sample_is_abs_of_gaussian() -> None:
+    """Check that half-normal weights are the absolute Gaussian draws, with their moments."""
+    kwargs: dict[str, Any] = dict(
+        name="w", axis_names=("x",), lower=(0.0,), upper=(1.0,), n_centers=(6,)
+    )
+    gaussian = RBFFieldPrior(**kwargs, stddev=2.0)
+    halfnormal = RBFFieldPrior(**kwargs, stddev=2.0, weight_distribution="halfnormal")
+    s = halfnormal.sample(20000, np.random.default_rng(1), "train")
+    expected = np.abs(gaussian.sample(20000, np.random.default_rng(1), "train"))
+    np.testing.assert_array_equal(s, expected)
+    assert np.all(s >= 0.0)
+    np.testing.assert_allclose(s.mean(axis=0), 2.0 * np.sqrt(2 / np.pi), rtol=0.02)
+    np.testing.assert_allclose(s.std(axis=0), 2.0 * np.sqrt(1 - 2 / np.pi), rtol=0.03)
+
+
+def test_rbf_halfnormal_log_density() -> None:
+    """Check half-normal log density differences against scipy, at 0, and outside."""
+    prior = RBFFieldPrior(
+        "w", ("x",), (0.0,), (1.0,), (5,), stddev=1.5, weight_distribution="halfnormal"
+    )
+    theta0, theta1 = np.abs(np.random.default_rng(1).normal(size=(2, 5)))
+
+    def logpdf(theta: np.ndarray) -> float:
+        """Return the exact log density of the half-normal weights."""
+        return float(np.sum(stats.halfnorm.logpdf(theta, scale=1.5)))
+
+    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
+        logpdf(theta1) - logpdf(theta0)
+    )
+    assert prior.log_density(np.zeros(5)) == 0.0
+    outside = theta1.copy()
+    outside[2] = -1e-12
+    assert prior.log_density(outside) == -np.inf
+
+
+@pytest.mark.parametrize("distribution", ["halfnormal", "lognormal"])
+@pytest.mark.parametrize("kernel", RBF_KERNELS)
+def test_rbf_positive_weights_give_positive_field(
+    kernel: str, distribution: str
+) -> None:
+    """Check that half-normal and log-normal weights give positive fields inside the box."""
+    axes, lower, upper, n_centers = RBF_LATTICES[2]
+    prior = RBFFieldPrior(
+        "w",
+        axes,
+        lower,
+        upper,
+        n_centers,
+        kernel,
+        length_scale=3.0,
+        weight_distribution=distribution,
+    )
+    fields = prior.field(
+        prior.sample(50, np.random.default_rng(0), "train"), FIELD_GRID
+    )
+    # every grid point lies within length_scale of a center, so wendland is positive too
+    assert np.all(fields > 0.0)
+
+
+def test_rbf_lognormal_sample_is_exp_of_gaussian() -> None:
+    """Check that log-normal weights are the exponentials of the Gaussian draws."""
+    kwargs: dict[str, Any] = dict(
+        name="w", axis_names=("x",), lower=(0.0,), upper=(1.0,), n_centers=(6,)
+    )
+    gaussian = RBFFieldPrior(**kwargs, stddev=0.5)
+    lognormal = RBFFieldPrior(**kwargs, stddev=0.5, weight_distribution="lognormal")
+    s = lognormal.sample(20000, np.random.default_rng(1), "train")
+    expected = np.exp(gaussian.sample(20000, np.random.default_rng(1), "train"))
+    np.testing.assert_array_equal(s, expected)
+    assert np.all(s > 0.0)
+    np.testing.assert_allclose(np.median(s, axis=0), 1.0, rtol=0.03)
+    np.testing.assert_allclose(s.mean(axis=0), np.exp(0.125), rtol=0.02)
+
+
+def test_rbf_lognormal_log_density() -> None:
+    """Check log-normal log density differences against scipy, at 0, and outside."""
+    prior = RBFFieldPrior(
+        "w", ("x",), (0.0,), (1.0,), (5,), stddev=0.7, weight_distribution="lognormal"
+    )
+    theta0, theta1 = np.exp(np.random.default_rng(1).normal(size=(2, 5)))
+
+    def logpdf(theta: np.ndarray) -> float:
+        """Return the exact log density of the log-normal weights."""
+        return float(np.sum(stats.lognorm.logpdf(theta, s=0.7)))
+
+    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
+        logpdf(theta1) - logpdf(theta0)
+    )
+    assert prior.log_density(np.ones(5)) == 0.0
+    for value in (0.0, -1.0):
+        outside = theta1.copy()
+        outside[2] = value
+        assert prior.log_density(outside) == -np.inf
+
+
+def test_rbf_lognormal_field_moments() -> None:
+    """Check the field's mean and variance against ``exp(s**2/2) A 1`` and ``A A^T``."""
+    prior = RBFFieldPrior(
+        "w",
+        ("x",),
+        (-6.0,),
+        (6.0,),
+        (13,),
+        length_scale=1.5,
+        stddev=0.5,
+        weight_distribution="lognormal",
+    )
+    grid = RectilinearGrid((Axis("x", (-1.0, 0.25, 1.0)),))
+    a = prior.design(grid)
+    s = prior.field(prior.sample(200000, np.random.default_rng(0), "train"), grid)
+    var = 0.25
+    np.testing.assert_allclose(
+        s.mean(axis=0), np.exp(var / 2) * a.sum(axis=1), rtol=0.01
+    )
+    expected_cov = (np.exp(var) - 1.0) * np.exp(var) * a @ a.T
+    np.testing.assert_allclose(np.cov(s.T), expected_cov, rtol=0.03)
+
+
+# kernel, d, length scale (lattice spacing 1), margin, interior mean constant
+RBF_MEAN_CASES = [
+    ("gaussian", 1, 1.5, 6.0, np.sqrt(np.pi)),
+    ("gaussian", 2, 1.5, 6.0, np.pi),
+    ("gaussian", 3, 1.5, 6.0, np.pi**1.5),
+    ("wendland", 1, 4.0, 5.0, 4 / 5),
+    ("wendland", 2, 4.0, 5.0, np.pi / 7),
+    ("wendland", 3, 4.0, 5.0, 2 * np.pi / 21),
+]
+
+
+@pytest.mark.parametrize(("kernel", "d", "eps", "margin", "constant"), RBF_MEAN_CASES)
+def test_rbf_halfnormal_interior_mean_matches_constant(
+    kernel: str, d: int, eps: float, margin: float, constant: float
+) -> None:
+    """Check the interior field mean against ``stddev sqrt(2/pi) eps**d M / prod(h)``."""
+    axes = RBF_AXES[:d]
+    prior = RBFFieldPrior(
+        "w",
+        axes,
+        (-margin,) * d,
+        (margin,) * d,
+        (int(2 * margin) + 1,) * d,
+        kernel,
+        length_scale=eps,
+        stddev=0.5,
+        weight_distribution="halfnormal",
+    )
+    grid = RectilinearGrid(tuple(Axis(name, (0.25,)) for name in axes))
+    mean_weight = 0.5 * np.sqrt(2 / np.pi)
+    assert mean_weight * prior.design(grid)[0].sum() == pytest.approx(
+        mean_weight * eps**d * constant, rel=2e-3
+    )
 
 
 def test_rbf_on_time_grid() -> None:

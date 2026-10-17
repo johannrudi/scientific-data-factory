@@ -493,6 +493,7 @@ class GaussianFieldPrior(DensityPrior):
 
 
 RBF_KERNELS = ("gaussian", "imq", "wendland")
+RBF_WEIGHT_DISTRIBUTIONS = ("gaussian", "halfnormal", "lognormal")
 
 
 def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
@@ -523,11 +524,17 @@ def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
 
 @dataclass(frozen=True)
 class RBFFieldPrior(DensityPrior):
-    """Gaussian prior on the weights of a radial basis function expansion.
+    """Gaussian, half-normal, or log-normal prior on the weights of an RBF expansion.
 
     The field over the named axes is ``s(x) = sum_j w_j phi(||x - c_j|| /
     length_scale)`` with centers ``c_j`` on a regular lattice in the box
-    ``[lower, upper]``, and the weights ``w`` are i.i.d. ``N(0, stddev**2)``.
+    ``[lower, upper]``. The weights ``w`` are i.i.d. ``N(0, stddev**2)``; for
+    ``weight_distribution="halfnormal"`` they are the absolute values of such
+    draws, and for ``"lognormal"`` their exponentials. Every kernel is
+    non-negative, so half-normal weights give a non-negative field with mean
+    ``stddev * sqrt(2 / pi) * sum_j phi_j(x)``, and log-normal weights a
+    positive field (non-negative for ``wendland``) with mean
+    ``exp(stddev**2 / 2) * sum_j phi_j(x)``.
     The prior holds no grid: sampling and the log density cost ``O(n_total)``
     per row, and ``field`` evaluates the expansion at the points of any grid
     that has the named axes. ``stddev`` is the scale of the weights, not of
@@ -548,7 +555,12 @@ class RBFFieldPrior(DensityPrior):
         kernel: Radial profile, one of ``RBF_KERNELS``.
         length_scale: Shape parameter in the unit of the axes; the support
             radius for ``wendland``.
-        stddev: Standard deviation of every weight.
+        stddev: Scale ``sigma`` of every weight: the standard deviation of the
+            Gaussian weights, of the Gaussian whose absolute value gives the
+            half-normal weights, and of the logarithm of the log-normal
+            weights (whose median is 1).
+        weight_distribution: Distribution of the weights, one of
+            ``RBF_WEIGHT_DISTRIBUTIONS``.
     """
 
     name: str
@@ -559,6 +571,7 @@ class RBFFieldPrior(DensityPrior):
     kernel: str = "gaussian"
     length_scale: float = 1.0
     stddev: float = 1.0
+    weight_distribution: str = "gaussian"
 
     def __post_init__(self) -> None:
         """Convert the sequences to tuples and validate the settings.
@@ -568,7 +581,8 @@ class RBFFieldPrior(DensityPrior):
                 are empty or repeat, ``lower``, ``upper``, or ``n_centers`` has
                 not one entry per axis, a lattice axis has fewer than 1 point
                 or an empty box, ``stddev`` or ``length_scale`` is not
-                positive, or ``kernel`` is not in ``RBF_KERNELS``.
+                positive, ``kernel`` is not in ``RBF_KERNELS``, or
+                ``weight_distribution`` is not in ``RBF_WEIGHT_DISTRIBUTIONS``.
         """
         for field_name in ("axis_names", "lower", "upper", "n_centers"):
             object.__setattr__(self, field_name, tuple(getattr(self, field_name)))
@@ -605,6 +619,11 @@ class RBFFieldPrior(DensityPrior):
         if self.kernel not in RBF_KERNELS:
             raise ValueError(
                 f"kernel must be one of {RBF_KERNELS}, got {self.kernel!r}"
+            )
+        if self.weight_distribution not in RBF_WEIGHT_DISTRIBUTIONS:
+            raise ValueError(
+                f"weight_distribution must be one of {RBF_WEIGHT_DISTRIBUTIONS}, "
+                f"got {self.weight_distribution!r}"
             )
 
     @property
@@ -678,7 +697,7 @@ class RBFFieldPrior(DensityPrior):
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Draw weights as ``rng.normal(0, stddev)``.
+        """Draw weights as ``rng.normal(0, stddev)``, its absolute value, or its exponential.
 
         Args:
             n_samples: Number of rows.
@@ -686,10 +705,16 @@ class RBFFieldPrior(DensityPrior):
             split: Split name (unused).
 
         Returns:
-            Float64 weights of shape ``(n_samples, n_total)``.
+            Float64 weights of shape ``(n_samples, n_total)``; non-negative
+            for ``halfnormal`` and positive for ``lognormal``.
         """
         del split  # unused
-        return rng.normal(0.0, self.stddev, (n_samples, self.n_total))
+        weights = rng.normal(0.0, self.stddev, (n_samples, self.n_total))
+        if self.weight_distribution == "halfnormal":
+            return np.abs(weights)
+        if self.weight_distribution == "lognormal":
+            return np.exp(weights)
+        return weights
 
     def log_density(self, theta: np.ndarray) -> float:
         """Return the log density up to a constant.
@@ -698,7 +723,10 @@ class RBFFieldPrior(DensityPrior):
             theta: Weights of shape ``(n_total,)``.
 
         Returns:
-            ``-0.5 * sum(theta**2) / stddev**2``.
+            ``-0.5 * sum(theta**2) / stddev**2`` for ``gaussian`` and
+            ``halfnormal`` (``-inf`` if a weight is negative), and
+            ``-0.5 * sum(log(theta)**2) / stddev**2 - sum(log(theta))`` for
+            ``lognormal`` (``-inf`` if a weight is not positive).
 
         Raises:
             ValueError: If ``theta`` does not have shape ``(n_total,)``.
@@ -706,6 +734,15 @@ class RBFFieldPrior(DensityPrior):
         if np.shape(theta) != (self.n_total,):
             raise ValueError(
                 f"theta needs shape {(self.n_total,)}, got {np.shape(theta)}"
+            )
+        if self.weight_distribution == "halfnormal" and np.any(np.less(theta, 0.0)):
+            return -np.inf
+        if self.weight_distribution == "lognormal":
+            if not np.all(np.greater(theta, 0.0)):
+                return -np.inf
+            log_theta = np.log(theta)
+            return float(
+                -0.5 * np.sum(np.square(log_theta)) / self.stddev**2 - np.sum(log_theta)
             )
         return -0.5 * float(np.sum(np.square(theta))) / self.stddev**2
 
