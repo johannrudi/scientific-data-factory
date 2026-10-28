@@ -1686,7 +1686,7 @@ dev = [
 requires-dist = [
     { name = "emcee", marker = "extra == 'mcmc'", specifier = ">=3.1,<4" },
     { name = "numpy", specifier = ">=2,<3" },
-    { name = "pints", marker = "extra == 'mcmc'", specifier = ">=0.6,<0.7" },
+    { name = "pints", marker = "extra == 'mcmc'", specifier = ">=0.6" },
     { name = "reddemcee", marker = "extra == 'mcmc'", specifier = ">=1,<2" },
     { name = "scipy", specifier = ">=1,<2" },
     { name = "tqdm", specifier = ">=4,<5" },
@@ -1705,7 +1705,7 @@ dev = [
     { name = "pytest", specifier = ">=9,<10" },
     { name = "pytest-benchmark", specifier = ">=5,<6" },
     { name = "reddemcee", specifier = ">=1,<2" },
-    { name = "reuse", specifier = ">=6.2.0" },
+    { name = "reuse", specifier = ">=6.2,<7" },
 ]
 
 [[package]]

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
 #
-# SPDX-License-Identifier: CC0-1.0
+# SPDX-License-Identifier: GPL-3.0-only
 
 [project]
 name = "scientific-data-factory"
@@ -8,30 +8,41 @@ version = "0.1.0"
 authors = [
     { name = "Johann Rudi", email = "jrudi@vt.edu" },
 ]
-description = "Synthetic data generation for dynamical systems and stochastic processes"
+description = "Scientific Data Factory: Reproducible scientific simulations, from laptop to HPC, and provenance for numerical experiments"
 readme = "README.md"
-license = "GPL-3.0-only AND CC-BY-4.0 AND CC0-1.0"
-license-files = ["LICEN[CS]E*", "LICENSES/*.txt"]
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+classifiers = [
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+]
+keywords = [
+    "data factory",
+    "high-performance computing",
+    "machine learning",
+    "provenance",
+    "reproducibility",
+    "scientific computing",
+]
 requires-python = ">=3.11"
+
+# Package dependencies
 dependencies = [
     "numpy>=2,<3",
     "scipy>=1,<2",
     "tqdm>=4,<5",
 ]
 
-[project.scripts]
-data-factory = "scientific_data_factory.cli:main"
-
+# Optional dependencies
 [project.optional-dependencies]
 mcmc = [
     "emcee>=3.1,<4",
-    "pints>=0.6,<0.7",
+    "pints>=0.6",
     "reddemcee>=1,<2",
 ]
-
-[build-system]
-requires = ["uv_build>=0.12,<0.13"]
-build-backend = "uv_build"
 
 # Development dependencies
 # (https://docs.astral.sh/uv/concepts/projects/dependencies/#development-dependencies)
@@ -39,16 +50,25 @@ build-backend = "uv_build"
 dev = [
     "basedpyright>=1,<2",
     "black[jupyter]>=25,<26",
-    "emcee>=3.1,<4",
+    "emcee>=3.1,<4",  # [mcmc]
     "ipykernel>=6,<8",
     "isort>=5,<8",
     "matplotlib>=3,<4",
-    "pints>=0.6,<0.7",
+    "pints>=0.6,<0.7",  # [mcmc]
     "pytest>=9,<10",
     "pytest-benchmark>=5,<6",
-    "reddemcee>=1,<2",
-    "reuse>=6.2.0",
+    "reddemcee>=1,<2",  # [mcmc]
+    "reuse>=6.2,<7",
 ]
+
+[project.urls]
+Homepage = "https://github.com/johannrudi/scientific-data-factory"
+Repository = "https://github.com/johannrudi/scientific-data-factory"
+Issues = "https://github.com/johannrudi/scientific-data-factory/issues"
+# TODO: Changelog = "https://github.com/johannrudi/scientific-data-factory/blob/main/CHANGELOG.md"
+
+[project.scripts]
+data-factory = "scientific_data_factory.cli:main"
 
 # --------------------------------------
 # Tools
@@ -72,3 +92,11 @@ src_paths = ["src", "tests"]
 testpaths = ["tests"]
 python_files = ["test_*.py", "bench_*.py"]
 python_functions = ["test", "bench_"]
+
+# --------------------------------------
+# Build system
+# --------------------------------------
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"

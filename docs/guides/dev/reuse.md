@@ -3,143 +3,79 @@
 #
 # SPDX-License-Identifier: CC-BY-4.0
 
-Title: "Keeping Files Licensed with the reuse Tool"
+Title: Keeping Files Licensed with reuse
 Author: Johann Rudi
 Co-Authored-By: Claude Opus 5.5
-Date: 2026-10-16
+Date: 2026-10-28
 tags:
   - licensing
   - reuse
   - dev
 ---
 
-# Keeping Files Licensed with the reuse Tool
+# Keeping Files Licensed with reuse
 
-Every tracked file in this repository states its copyright holder and license in a short **SPDX header**, two machine-readable tags at the top of the file, written in the file's own comment syntax:
+Every tracked file states its copyright holder and license in an SPDX header, following the [REUSE specification]. `tests/test_license.py` runs `reuse lint` and fails until every file outside `third_party/` has one. Files ignored by git are not checked. For anything not covered here, see the [reuse tool documentation].
 
-```python
-# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
-#
-# SPDX-License-Identifier: GPL-3.0-only
-```
+## Licenses
 
-A license file at the root stays behind when someone copies a single module out of the tree. The header travels with the file, and all three licenses used here require anyone who redistributes the file to keep its notice. The [REUSE specification] standardizes the tags, and the `reuse` command line tool, a dev dependency of this project, writes and checks them. **You never write a header by hand: `reuse annotate` writes it, and `tests/test_license.py` fails until every file has one.**
+| Files | License |
+|---|---|
+| Code: `src/` (including the factory READMEs), `tests/`, `benchmarks/`, notebooks in `examples/`; and `README.md`, `pyproject.toml` | `GPL-3.0-only` |
+| Other Markdown documentation: `AGENTS.md`, `tests/README.md`, `docs/` | `CC-BY-4.0` |
+| Other configuration: `.gitignore`, `REUSE.toml`, `uv.lock` | `CC0-1.0` |
 
-This guide assumes you work in this repository with `uv` and run the test suite before handing in a change. Commands here were checked against reuse 6.2.0.
+The test checks only that a header exists, not which license it names; this table is the rule. `LICENSE` holds the GPL text for GitHub. `LICENSES/` holds one text per identifier used in a header.
 
-## Which license a file gets
-
-The repository uses three licenses, chosen by what a file is:
-
-| Files | License | Why |
-|---|---|---|
-| Python code in `src/`, `tests/`, `benchmarks/`, and the notebooks in `examples/` | `GPL-3.0-only` | GPL-3.0 is written for software. Anyone who distributes this code, or code built from it, must publish their source under the same license and keep the notices. |
-| Markdown documentation: `README.md`, `AGENTS.md`, `tests/README.md`, the factory READMEs, `docs/` | `CC-BY-4.0` | Prose is a creative work, and the GPL's terms about source and object code fit it poorly. **CC-BY-4.0** allows any reuse that credits the author. The FSF lists it as compatible with GPLv3, so a snippet copied from the docs into the code causes no conflict. |
-| Configuration: `pyproject.toml`, `.gitignore`, `REUSE.toml`, `uv.lock` | `CC0-1.0` | These files are lists of paths, settings, and dependency names, with little or nothing to protect. **CC0-1.0** dedicates them to the public domain. |
-
-The example notebooks count as code on purpose: they stay GPL, so code copied from them and then distributed stays GPL too.
-
-`pyproject.toml` declares the combination for the built package as `license = "GPL-3.0-only AND CC-BY-4.0 AND CC0-1.0"`, because the sdist and the wheel contain files under all three, the factory READMEs among them. Its `license-files` packages `LICENSE` and every text in `LICENSES/`.
-
-> [!NOTE]
-> Run `reuse` through `uv run` from the repository root. reuse lists the files to check through git, so files ignored by `.gitignore`, such as `generated_data/`, are never checked and need no header.
-
-## Adding a file
-
-### Step 1: Annotate the new file
-
-Write the header into a new file with `reuse annotate`, passing the license from the table above with `-l`. It picks the comment syntax from the file extension and puts the header at the top, after a shebang line if there is one, or inside the YAML frontmatter of a Markdown file:
+## Add a file
 
 ```sh
-uv run reuse annotate -c "Johann Rudi <jrudi@vt.edu>" -y 2025-present -l GPL-3.0-only src/scientific_data_factory/new_module.py   # code, tests, notebooks
-uv run reuse annotate -c "Johann Rudi <jrudi@vt.edu>" -y 2025-present -l CC-BY-4.0 docs/guides/dev/new_guide.md                  # Markdown
-uv run reuse annotate -c "Johann Rudi <jrudi@vt.edu>" -y 2025-present -l CC0-1.0 new_config.toml                                 # configuration
+uv run reuse annotate -c "Johann Rudi <jrudi@vt.edu>" -y 2025-present -l <license> <files>
 ```
 
-The test only checks that each file has a header. It does not check which license the header names, so a Markdown file annotated with `GPL-3.0-only` passes; the table is the rule.
+Keep the year `2025-present` on every file. Notebooks, `uv.lock`, and files without comment syntax, such as JSON, get their license from `REUSE.toml` instead of a header. For a new notebook, copy the first cell of an existing one. If `reuse annotate` writes a `.license` file, delete it and add an entry to `REUSE.toml` instead.
 
-It reports one line per file:
-
-```text
-Successfully changed header of src/scientific_data_factory/new_module.py
-```
-
-Pass every new file of a change in one call. Running the command again on a file that already has the header replaces the header with an identical one, so annotating too many files does no harm. Keep the year as `2025-present` on every file: it is the project's convention, and a per-file year would drift each time someone forgot to bump it.
-
-In a Python module, the header goes above the module docstring, separated by one blank line. Python still finds the docstring, because comments do not count as statements.
-
-### Step 2: Check the repository
-
-Run the license test, which runs `reuse lint` on the repository and fails on any file outside `third_party/` without a copyright or license tag:
+## Check
 
 ```sh
 uv run pytest tests/test_license.py
+uv run reuse lint --lines        # one problem per line
+uv run reuse lint-file <files>   # only the given files
 ```
 
-A missing header shows up as the file name under the problem kind:
+`reuse lint` reports the project as not compliant until `third_party/` is removed; trust the test. Once that directory is gone, remove `EXCLUDED_DIRS` from `tests/test_license.py`.
 
-```text
-E       AssertionError: assert {'missing_cop...zz_probe.py']} == {}
-```
+## Change a license or copyright holder
 
-For the full list, one problem per line, run reuse itself:
+`reuse annotate` adds tag lines and never removes them, so edit the existing line by hand. A new identifier needs its text in `LICENSES/`:
 
 ```sh
-uv run reuse lint --lines
+uv run reuse download <identifier>
 ```
 
-```text
-src/zz_probe.py: no license identifier
-src/zz_probe.py: no copyright notice
-```
+Remove a text from `LICENSES/` once no file uses it. When a group of files changes license, also update the table above, the `license` expression in `pyproject.toml`, and the License section of `README.md`. A new holder also goes into `REUSE.toml` and the docstring of `tests/test_license.py`.
 
-The plain `uv run reuse lint` ends with a summary that counts the files with copyright and license information against all files it checked. Until `third_party/SparseGridPoints/` is removed, that summary also ends with `Unfortunately, your project is not compliant with version 3.3 of the REUSE Specification :-(`, because those files have no header. The test skips that directory, so trust the test, not the last line of `reuse lint`. To check only the files you touched, use `lint-file`, which exits with status 1 on a problem:
+## Why it is set up this way
 
-```sh
-uv run reuse lint-file src/scientific_data_factory/new_module.py README.md
-```
+**Headers instead of only a root license file.** A license file at the root stays behind when someone copies a single module out of the tree. The header travels with the file, and all three licenses require anyone who redistributes the file to keep its notice.
 
----
+**GPL-3.0-only for code.** GPL-3.0 is written for software. Anyone who distributes this code, or code built from it, must publish their source under the same license and keep the notices.
 
-## Covering files that cannot hold a header
+**CC-BY-4.0 for documentation.** Prose is a creative work, and the GPL's terms about source and object code fit it poorly. CC-BY-4.0 allows any reuse that credits the author. The FSF lists it as compatible with GPLv3, so a snippet copied from the docs into the code causes no conflict.
 
-Read this section when you add a file type without comment syntax (JSON, a binary file) or one whose tags reuse cannot parse.
+**CC0-1.0 for configuration.** These files are lists of paths, settings, and dependency names, with little or nothing to protect, so CC0-1.0 dedicates them to the public domain.
 
-### Where such files go: `REUSE.toml`
+**Notebooks count as code.** They stay GPL, so code copied from them and then distributed stays GPL too. Each notebook keeps a header in its first Markdown cell, so a copied notebook still shows it, but reuse cannot parse that cell inside the notebook JSON; the `REUSE.toml` entry therefore overrides the file contents.
 
-`REUSE.toml` at the root assigns copyright and license to files by path glob. It currently covers two cases:
+**`uv.lock` is CC0 and covered by `REUSE.toml`.** uv regenerates the file on every `uv add`, `uv lock`, or `uv sync` and drops any comments, so it cannot keep a header. It is a machine-generated list of other projects' package names, versions, and hashes, so claiming GPL-3.0 for it would protect nothing.
 
-- `examples/*.ipynb`: each notebook starts with a Markdown cell that holds the header, so a copied notebook still shows it. reuse cannot read that cell, because in the notebook JSON the tag line ends in `\n",` and reuse reports `invalid SPDX License Expression 'GPL-3.0-only\n",'`. The entry uses `precedence = "override"`, which tells reuse to take the information from `REUSE.toml` and ignore the file contents.
-- `uv.lock`: TOML allows comments, but uv regenerates the file on every `uv add`, `uv lock`, or `uv sync` and drops them. The entry uses `precedence = "aggregate"`, which adds the information to whatever the file itself contains. Its license is `CC0-1.0`, a public domain dedication: the file is a machine-generated list of other projects' package names, versions, and hashes, so claiming GPL-3.0 for it would protect nothing.
+**`REUSE.toml` instead of `.license` files.** A `.license` file next to its file is valid REUSE, but keeping all such information in `REUSE.toml` means no file depends on a sidecar.
 
-Add a new `[[annotations]]` block in the same form for a new kind of file. For a new notebook, copy the first cell of an existing notebook; the glob already covers the file.
+**The year is always `2025-present`.** It is the project's convention, and a per-file year would drift each time someone forgot to bump it.
 
-### Why `reuse annotate` writes a `.license` file
-
-For an extension with no comment syntax, `reuse annotate` writes the header into a separate file next to it, for example `data.json.license`, and reports `Successfully changed header of data.json.license`. That is valid REUSE, but this repository keeps such information in `REUSE.toml`, so that no file depends on a sidecar. Delete the `.license` file and add a `REUSE.toml` entry instead.
-
----
-
-## Things worth knowing
-
-**Two copies of the GPL text.** `LICENSE` holds the GPL text for GitHub, which looks for a license file at the root. `LICENSES/` holds one text per license named in a tag, as the REUSE specification requires: `GPL-3.0-only.txt`, `CC-BY-4.0.txt`, and `CC0-1.0.txt`, each written by `uv run reuse download <identifier>`. The two GPL copies differ only in line wrapping. reuse ignores `LICENSE` itself, so it needs no header.
-
-**A tag must name a license in `LICENSES/`.** A header with another identifier, for example `MIT`, fails lint with a missing license until you run `uv run reuse download MIT`. An unused file in `LICENSES/` fails lint as well, so remove the text when the last file using it goes.
-
-**Changing the license of a file.** `reuse annotate -l` adds a license to the header; it never removes one. Run on a GPL file with `-l CC0-1.0`, it leaves two `SPDX-License-Identifier` lines, which reuse reads as both licenses applying. Edit the existing tag line instead, and download the new license text if `LICENSES/` lacks it. When you move a group of files to another license, also update the table above, the `license` expression in `pyproject.toml`, and the License section of `README.md`.
-
-**Changing the copyright holder.** The holder appears in every header, in `REUSE.toml`, and in the annotate command in the docstring of `tests/test_license.py`. reuse treats a new `-c` the same way it treats a new `-l`: it adds a second copyright line next to the old one. Replace the old line in every file instead.
-
-**After `third_party/` is gone.** Remove `EXCLUDED_DIRS` from `tests/test_license.py`, and `uv run reuse lint` then ends with `Congratulations! Your project is compliant with version 3.3 of the REUSE Specification :-)`.
-
-## Learn more
-
-- [REUSE specification], for the exact rules on headers, `REUSE.toml`, and the `LICENSES/` directory.
-- [reuse tool documentation], for every `annotate` option, including custom header templates.
-- [SPDX License List], for the identifiers that `-l` accepts.
+**Every packaged file is GPL.** The sdist contains `pyproject.toml`, `README.md`, and the factory READMEs in `src/`, the wheel contains the factory READMEs, and both copy `README.md` into their metadata. Keeping all of these under GPL-3.0-only lets `pyproject.toml` declare `license = "GPL-3.0-only"` and ship only `LICENSE`. A new file inside `src/` or a new file named in `pyproject.toml` must be GPL too, or the `license` expression must grow.
 
 <!-- REFERENCES -->
 
 [REUSE specification]: https://reuse.software/spec/
 [reuse tool documentation]: https://reuse.readthedocs.io/
-[SPDX License List]: https://spdx.org/licenses/
