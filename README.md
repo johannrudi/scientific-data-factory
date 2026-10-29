@@ -148,12 +148,21 @@ state_by_sample = state.reshape(-1, R, *state.shape[1:])   # (n_samples, R, n_va
 
 ## Development
 
-See `AGENTS.md` for the checks to run after changing code. Run the tests with:
+See `AGENTS.md` for the checks to run after changing code. All make targets run their tools through `uv run`; `make help` lists them:
 
-```bash
-uv run pytest
-```
+- `make format`: run `isort` and `black` on `src/scientific_data_factory/`, `tests/`, `benchmarks/`, and `examples/`
+- `make format-check`: check `isort` and `black` formatting without modifying files
+- `make lint`: run `basedpyright` on the same directories
+- `make compile`: run `python -m compileall -q` on the same directories
+- `make license-check`: run `tests/test_license.py`, which checks the SPDX copyright and license headers with `reuse lint`
+- `make test`: run `pytest`
+- `make testq`: run `pytest --quiet`
+- `make testv`: run `pytest --verbose`
+- `make testvv`: run `pytest --verbose --capture=no`
+- `make bench`: run the benchmarks in `benchmarks/`
+
+Select tests with `TESTS="<files or node ids>"` and pass extra `pytest` options with `PYTEST_FLAGS`, for example `make test TESTS=tests/test_grid.py PYTEST_FLAGS=-x`.
 
 ## License
 
-The code, tests, benchmarks, example notebooks, and every file in the built package (this README, the factory READMEs, and `pyproject.toml`) are licensed under GPL-3.0-only, see `LICENSE`. The other Markdown documentation is licensed under CC-BY-4.0, and the other configuration files (`.gitignore`, `REUSE.toml`, `uv.lock`) are licensed under CC0-1.0; the license texts are in `LICENSES/`. Every file carries its copyright and license as an SPDX header following the [REUSE specification](https://reuse.software/spec/); files that cannot hold one are covered by `REUSE.toml`.
+The code, tests, benchmarks, example notebooks, and every file in the built package (this README, the factory READMEs, and `pyproject.toml`) are licensed under GPL-3.0-only, see `LICENSE`. The other Markdown documentation is licensed under CC-BY-4.0, and the other configuration files (`.gitignore`, `Makefile`, `REUSE.toml`, `uv.lock`) are licensed under CC0-1.0; the license texts are in `LICENSES/`. Every file carries its copyright and license as an SPDX header following the [REUSE specification](https://reuse.software/spec/); files that cannot hold one are covered by `REUSE.toml`.

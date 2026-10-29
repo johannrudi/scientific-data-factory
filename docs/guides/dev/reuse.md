@@ -23,7 +23,7 @@ Every tracked file states its copyright holder and license in an SPDX header, fo
 |---|---|
 | Code: `src/` (including the factory READMEs), `tests/`, `benchmarks/`, notebooks in `examples/`; and `README.md`, `pyproject.toml` | `GPL-3.0-only` |
 | Other Markdown documentation: `AGENTS.md`, `tests/README.md`, `docs/` | `CC-BY-4.0` |
-| Other configuration: `.gitignore`, `REUSE.toml`, `uv.lock` | `CC0-1.0` |
+| Other configuration: `.gitignore`, `Makefile`, `REUSE.toml`, `uv.lock` | `CC0-1.0` |
 
 The test checks only that a header exists, not which license it names; this table is the rule. `LICENSE` holds the GPL text for GitHub. `LICENSES/` holds one text per identifier used in a header.
 

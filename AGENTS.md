@@ -12,7 +12,7 @@ Supplements `README.md`, which is the reference for the CLI, stages, output name
 
 - Never commit or push.
 - Never print environment variables, keys, tokens, or credentials.
-- Run Python only through `uv run` (no bare `python3` or `pip`). Add dependencies with `uv add [--dev]`; never edit `uv.lock`.
+- Run Python only through `uv run` or a `make` target (no bare `python3` or `pip`). Add dependencies with `uv add [--dev]`; never edit `uv.lock`.
 - Do not change `third_party/`.
 
 ## Running commands
@@ -34,14 +34,16 @@ uv run data-factory <factory> all --dry-run                                     
 
 ## After changing code
 
-1. `uv run pytest`
-2. `uv run basedpyright src tests benchmarks`
-3. `uv run black <files>` and `uv run isort <files>` on changed files only.
+1. `make test` (or `make test TESTS="<files or node ids>"` for specific tests)
+2. `make lint`
+3. `make format`
 4. One small `data-factory` run of the affected factory (Running commands).
 5. After adding, renaming, moving, or deleting a test, update `tests/README.md` (`tests/test_readme.py` checks it).
 6. If you changed anything the README documents (options, file names, shapes, dtypes, sidecar or record contents), update `README.md` in the same change.
 
-Benchmarks (`benchmarks/bench_states.py`) are not part of `pytest`. Run them only for work on `states` speed (`pool.py`, `generate_states`, a model's `simulate`): `uv run pytest benchmarks --benchmark-autosave` on the unchanged code, then `--benchmark-compare` on the change, on the same machine.
+Benchmarks (`benchmarks/bench_states.py`) are not part of `pytest`. Run them only for work on `states` speed (`pool.py`, `generate_states`, a model's `simulate`): `make bench PYTEST_FLAGS=--benchmark-autosave` on the unchanged code, then `make bench PYTEST_FLAGS=--benchmark-compare` on the change, on the same machine.
+
+Run `make help` for the other targets (`format-check`, `compile`, `license-check`, versioning, building, cleaning).
 
 ## Code rules
 
