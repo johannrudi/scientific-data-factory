@@ -75,7 +75,21 @@ def run(
         progress: Show PINTS's screen log.
 
     Returns:
-        The result with one chain per PINTS chain.
+        The result with one chain per PINTS chain. Its ``acceptance`` is the
+        ``acceptance_rate()`` of each chain's PINTS sampler where the method
+        has one (``MetropolisRandomWalkMCMC`` and the adaptive covariance
+        methods): the fraction of the ``n_steps`` iterations, the starting
+        point included, whose proposal was accepted. For the other methods it
+        is ``acceptance_fraction(chain)``, the fraction of steps in which the
+        chain moved, which also counts the exchanges of ``PopulationMCMC``
+        and is close to 1 for slice sampling. Its ``info`` holds:
+
+        - ``package``: ``"pints"``.
+        - ``version``: Version of PINTS.
+        - ``method``: Name of the PINTS method, one of ``PINTS_METHODS``.
+        - ``parallel``: Whether PINTS evaluated the log posterior in parallel.
+        - ``initial_phase_iterations``: Number of iterations of the initial
+          phase, only for methods that have one.
     """
     method = getattr(pints, config.method)
     initial = target.initial_points(config.n_chains, seed)
@@ -94,6 +108,12 @@ def run(
     # transpose (n_chains, n_steps, ...) to the common (n_steps, n_chains, ...)
     chain = np.asarray(chains, dtype=np.float64).transpose(1, 0, 2)
     log_posterior = np.asarray(controller.log_pdfs(), dtype=np.float64).T
+    # use PINTS's rate where the method keeps one, else the chain's moves
+    samplers = controller.samplers()
+    if all(hasattr(s, "acceptance_rate") for s in samplers):
+        acceptance = np.array([s.acceptance_rate() for s in samplers], dtype=np.float64)
+    else:
+        acceptance = acceptance_fraction(chain)
     info: dict[str, Any] = {
         "package": "pints",
         "version": pints.__version__,
@@ -106,6 +126,6 @@ def run(
     return SamplerResult(
         chain=chain,
         log_posterior=log_posterior,
-        acceptance=acceptance_fraction(chain),
+        acceptance=acceptance,
         info=info,
     )

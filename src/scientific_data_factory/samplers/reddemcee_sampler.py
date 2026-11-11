@@ -44,7 +44,23 @@ def run(
         progress: Show reddemcee's progress bar.
 
     Returns:
-        The result of the cold chain, with one chain per walker.
+        The result of the cold chain, with one chain per walker. Its
+        ``acceptance`` is reddemcee's ``acceptance_fraction`` at ``beta = 1``:
+        the fraction of the ``n_steps`` proposals of each walker's moves that
+        were accepted; temperature swaps are not counted. Its ``info`` holds:
+
+        - ``package``: ``"reddemcee"``.
+        - ``version``: Version of reddemcee.
+        - ``n_temps``: Number of temperatures.
+        - ``steps_per_sweep``: Steps per temperature between two swaps.
+        - ``betas``: Final inverse temperatures of the adapted ladder, from
+          ``1`` (the cold chain) down to the hottest.
+        - ``swap_acceptance``: Fraction of accepted swaps between each pair of
+          neighboring temperatures, averaged over the sweeps; ``n_temps - 1``
+          values.
+        - ``move_fraction``: Fraction of the ``n_steps`` steps, the first from
+          the starting point, in which each cold-chain walker's position
+          changed, either by an accepted move or by a temperature swap.
 
     Raises:
         RuntimeError: If index 0 of the temperature ladder is not ``beta = 1``.
@@ -52,7 +68,9 @@ def run(
     d = target.n_params
     n_temps, n_walkers = config.n_temps, config.n_walkers
     n_sweeps = n_steps // config.steps_per_sweep
-    initial = target.initial_points(n_temps * n_walkers, seed)
+    initial = target.initial_points(n_temps * n_walkers, seed).reshape(
+        n_temps, n_walkers, d
+    )
     s_moves, s_global = package_seeds(seed, 2)
     with process_pool(n_processes) as pool, seeded_global_numpy(s_global):
         sampler = reddemcee.PTSampler(
@@ -66,7 +84,7 @@ def run(
         # seed the private move stream, PTSampler has no public setter
         sampler._random = np.random.RandomState(s_moves)
         sampler.run_mcmc(
-            initial.reshape(n_temps, n_walkers, d),
+            initial,
             nsweeps=n_sweeps,
             nsteps=config.steps_per_sweep,
             progress=progress,
@@ -80,6 +98,10 @@ def run(
     chain = np.asarray(sampler.get_chain()[0], dtype=np.float64)
     log_posterior = np.asarray(sampler.get_log_prob()[0], dtype=np.float64)
     swap_acceptance = np.asarray(sampler.get_tsw(), dtype=np.float64).mean(axis=0)
+    # row 0 of the acceptance fraction is the temperature at beta = 1
+    acceptance = np.asarray(sampler.acceptance_fraction[0], dtype=np.float64)
+    # prepend the starting points, so the first step counts as well
+    move_fraction = acceptance_fraction(np.concatenate([initial[:1], chain]))
     info = {
         "package": "reddemcee",
         "version": reddemcee.__version__,
@@ -87,10 +109,11 @@ def run(
         "steps_per_sweep": config.steps_per_sweep,
         "betas": [float(b) for b in betas],
         "swap_acceptance": [float(a) for a in swap_acceptance],
+        "move_fraction": [float(a) for a in move_fraction],
     }
     return SamplerResult(
         chain=chain,
         log_posterior=log_posterior,
-        acceptance=acceptance_fraction(chain),
+        acceptance=acceptance,
         info=info,
     )

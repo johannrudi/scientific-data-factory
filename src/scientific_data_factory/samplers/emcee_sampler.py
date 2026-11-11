@@ -12,7 +12,6 @@ from scientific_data_factory.samplers.base import (
     EmceeConfig,
     SamplerResult,
     Target,
-    acceptance_fraction,
     package_seeds,
 )
 
@@ -43,6 +42,13 @@ def run(
 
     Returns:
         The result with one chain per walker; the pool gives the serial chain.
+        Its ``acceptance`` is emcee's ``acceptance_fraction``: the fraction of
+        the ``n_steps`` proposals of each walker that were accepted. Its
+        ``info`` holds:
+
+        - ``package``: ``"emcee"``.
+        - ``version``: Version of emcee.
+        - ``move``: Name of the move, one of ``EMCEE_MOVES``.
     """
     d = target.n_params
     initial = target.initial_points(config.n_walkers, seed)
@@ -59,6 +65,6 @@ def run(
     return SamplerResult(
         chain=chain,
         log_posterior=log_posterior,
-        acceptance=acceptance_fraction(chain),
+        acceptance=np.asarray(sampler.acceptance_fraction, dtype=np.float64),
         info=info,
     )

@@ -321,7 +321,9 @@ class SamplerResult:
     Attributes:
         chain: Float64 chain of shape ``(n_steps, n_chains, d)``.
         log_posterior: Float64 log posterior of shape ``(n_steps, n_chains)``.
-        acceptance: Float64 fraction of steps that moved, shape ``(n_chains,)``.
+        acceptance: Float64 acceptance rate per chain, shape ``(n_chains,)``:
+            the package's own rate of accepted proposals where it keeps one,
+            else ``acceptance_fraction(chain)``; see each adapter's ``run``.
         info: JSON values: ``package``, ``version``, and sampler-specific entries.
     """
 

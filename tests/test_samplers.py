@@ -52,8 +52,9 @@ class RecordingPTSampler(reddemcee.PTSampler):
 
     Attributes:
         records: One dict per instance, with the ``log_like`` and ``log_prior``
-            arguments and, once sampling starts, the ``move_state`` of the
-            stream the moves draw from and the ``global_state`` of NumPy.
+            arguments, the ``sampler`` itself, and, once sampling starts, the
+            ``move_state`` of the stream the moves draw from and the
+            ``global_state`` of NumPy.
     """
 
     records: list[dict[str, Any]] = []
@@ -75,7 +76,11 @@ class RecordingPTSampler(reddemcee.PTSampler):
             log_prior: Log prior.
             **kwargs: Further arguments of ``PTSampler``.
         """
-        self.record: dict[str, Any] = {"log_like": log_like, "log_prior": log_prior}
+        self.record: dict[str, Any] = {
+            "log_like": log_like,
+            "log_prior": log_prior,
+            "sampler": self,
+        }
         RecordingPTSampler.records.append(self.record)
         super().__init__(nwalkers, ndim, log_like, log_prior, **kwargs)
 
@@ -260,6 +265,42 @@ def test_reddemcee_keeps_cold_chain() -> None:
     )
     np.testing.assert_allclose(result.log_posterior, values, rtol=1e-12, atol=1e-12)
     assert result.info["betas"][0] == 1.0
+
+
+def test_reddemcee_acceptance_excludes_swaps(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The acceptance is reddemcee's cold rate; the move fraction adds swaps."""
+    monkeypatch.setattr(RecordingPTSampler, "records", [])
+    monkeypatch.setattr(reddemcee_sampler.reddemcee, "PTSampler", RecordingPTSampler)
+    result = run_small("reddemcee")
+    (record,) = RecordingPTSampler.records
+    _, n_steps = SMALL["reddemcee"]
+    np.testing.assert_array_equal(
+        result.acceptance, record["sampler"].backend.accepted[0] / n_steps
+    )
+    move_fraction = np.array(result.info["move_fraction"])
+    assert move_fraction.shape == result.acceptance.shape
+    assert move_fraction.mean() > result.acceptance.mean()
+
+
+@pytest.mark.parametrize("package", ["emcee", "pints"])
+def test_acceptance_is_package_rate(package: str) -> None:
+    """Without swaps, the package's rate counts the steps from the start that moved."""
+    config, n_steps = SMALL[package]
+    result = run_small(package, seed=2)
+    chain = result.chain
+    if isinstance(config, EmceeConfig):
+        # emcee's chain starts after the first step from the starting points
+        start = TARGET.initial_points(config.n_walkers, 2)
+        chain = np.concatenate([start[None], chain])
+    moved = np.any(chain[1:] != chain[:-1], axis=2).sum(axis=0)
+    np.testing.assert_allclose(result.acceptance, moved / n_steps, rtol=1e-12)
+
+
+def test_pints_without_rate_counts_moves() -> None:
+    """A PINTS method without an acceptance rate reports the chain's moves."""
+    config = PintsConfig(method="PopulationMCMC", n_chains=2)
+    result = run_sampler(TARGET, config, 50, seed=0, progress=False)
+    np.testing.assert_array_equal(result.acceptance, acceptance_fraction(result.chain))
 
 
 def test_package_seeds_are_distinct_and_reproducible() -> None:

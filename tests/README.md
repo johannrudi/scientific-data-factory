@@ -327,6 +327,9 @@ Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`
 | `test_result_layout` | Each package gives the shapes `(n_steps, n_chains, d)`, `(n_steps, n_chains)`, `(n_chains,)`, finite float64 values, and JSON info. |
 | `test_progress_false_is_quiet` | With `progress=False`, `capfd` captures no output for each package (it also replaces `sys.stdout` and `sys.stderr`). |
 | `test_reddemcee_keeps_cold_chain` | reddemcee's stored log posterior equals the target at every step, as only at `beta = 1`. |
+| `test_reddemcee_acceptance_excludes_swaps` | reddemcee's `acceptance` equals the accepted moves of its `beta = 1` row divided by `n_steps`, and the mean of `info["move_fraction"]`, which also counts swaps, is higher. |
+| `test_acceptance_is_package_rate` | For emcee and PINTS's `HaarioBardenetACMC`, the `acceptance` equals the number of steps that moved, counted from the starting point, divided by `n_steps`. |
+| `test_pints_without_rate_counts_moves` | A PINTS method without `acceptance_rate()` (`PopulationMCMC`) reports `acceptance_fraction(chain)`. |
 | `test_package_seeds_are_distinct_and_reproducible` | `package_seeds` gives distinct, reproducible seeds whose first entry equals the single seed. |
 | `test_reddemcee_streams_differ` | The stream reddemcee's moves draw from (recorded in `_create_model`) is seeded with the first package seed, the global state with the second, and their first draws differ. |
 | `test_reddemcee_gets_likelihood_and_prior` | reddemcee's `log_like` slot gets `TARGET.log_likelihood` and its `log_prior` slot `TARGET.log_prior`. |
@@ -335,7 +338,7 @@ Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`
 | `test_invalid_configs_raise` | Unknown moves or methods, `SliceRankShrinkingMCMC`, too few walkers for emcee, steps not a multiple of `steps_per_sweep`, and small counts raise. |
 | `test_configs_name_their_package` | Each key of `SAMPLER_CONFIGS` is its config's `package`, every config is a `SamplerConfig`, and `run_sampler` rejects an object that is no `SamplerConfig` with `TypeError`. |
 | `test_missing_package_names_extra` | A missing package raises `ImportError` naming the `mcmc` extra. |
-| `test_acceptance_fraction_counts_moves` | The acceptance fraction counts the steps in which any coordinate changed. |
+| `test_acceptance_fraction_counts_moves` | The acceptance fraction, the fallback for PINTS methods without a rate, counts the steps in which any coordinate changed. |
 
 ### `test_sidecar.py`
 
