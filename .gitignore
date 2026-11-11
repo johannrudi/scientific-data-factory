@@ -11,6 +11,9 @@
 # Agent logs of the impl-feature skill
 /logs/impl/
 
+# Runs (e.g., MCMC)
+/runs/
+
 # Temporary files
 /tmp/
 
