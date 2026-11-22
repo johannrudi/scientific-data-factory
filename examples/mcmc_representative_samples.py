@@ -4,8 +4,15 @@
 
 """Prepare and collect MCMC runs at the representative points of a data set subset.
 
+The script works for any factory whose data set has a record with a
+``representative`` index set for the subset. The factory is read from the
+record of the data set (its ``factory`` entry), so it always matches the data.
+The base config must have exactly one single-line ``theta_true = { ... }``,
+whose names are the parameter names of the data set; its values are replaced
+per point.
+
 The sampling itself runs outside this script, through
-``examples/mcmc_fhn_representative_run.sh``, which calls this script
+``examples/mcmc_representative_samples_run.sh``, which calls this script
 before and after the runs.
 
 Prepare (default):
@@ -13,6 +20,8 @@ Prepare (default):
 - read the representative points from the record of the data set
   (``index_sets[subset]["representative"]["rows"]``) and the params file of the
   split that holds the subset
+- check that the base config has one ``theta_true`` line with the parameter
+  names of the data set
 - write one config per point to ``<save-dir>/<factory>/configs/{run_prefix}{row}.toml``,
   the base TOML with only the ``theta_true`` line replaced; the config's stem is
   the run name, so every run's sidecar records the ``theta_true`` that it used
@@ -31,19 +40,26 @@ Collect (``--collect``):
 - write a plain text table of all runs to
   ``{factory}_mcmc_{run_prefix}_summary.txt`` in ``<save-dir>/<factory>/``
 
+Print (``--print factory`` or ``--print n_processes``):
+
+- print the factory of the data set, or ``sampler.n_processes`` of the base
+  config (1 if absent), for the shell script
+
 Run from the root directory:
 
-    uv run --no-sync python examples/mcmc_fhn_representative.py \\
+    uv run --no-sync python examples/mcmc_representative_samples.py \\
         --data-dir generated_data/fhn \\
         --base-config examples/mcmc_fhn_config.toml \\
         --save-dir runs
-    uv run --no-sync python examples/mcmc_fhn_representative.py \\
+    uv run --no-sync python examples/mcmc_representative_samples.py \\
+        --data-dir generated_data/fhn \\
         --save-dir runs --collect
 """
 
 import argparse
 import json
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -53,23 +69,32 @@ from scientific_data_factory.mcmc import RHAT_WARN
 
 THETA_TRUE_LINE = re.compile(r"^theta_true\s*=.*$", re.MULTILINE)
 
+# arguments required per mode, by their attribute names
+REQUIRED_ARGS = {
+    "prepare": ("data_dir", "base_config", "save_dir"),
+    "collect": ("data_dir", "save_dir"),
+    "factory": ("data_dir",),
+    "n_processes": ("base_config",),
+}
+
 
 def parse_args() -> argparse.Namespace:
     """Parse the command-line arguments.
 
     Returns:
-        The parsed arguments.
+        The parsed arguments, with ``mode`` set to ``prepare``, ``collect``,
+        ``factory``, or ``n_processes``.
     """
     parser = argparse.ArgumentParser(
         description="Prepare or collect MCMC runs at the representative points "
         "of a data set subset."
     )
-    parser.add_argument("--factory", default="fhn", help="factory name (default: fhn)")
     parser.add_argument(
         "--data-dir",
         type=Path,
-        help="directory of the generated data set, holding its record "
-        "(required to prepare)",
+        help="directory of the generated data set, holding its record; the "
+        "factory is read from the record (required except for "
+        "--print n_processes)",
     )
     parser.add_argument(
         "--subset",
@@ -80,59 +105,83 @@ def parse_args() -> argparse.Namespace:
         "--base-config",
         type=Path,
         help="base TOML config; its theta_true line is replaced per point "
-        "(required to prepare)",
+        "(required to prepare and for --print n_processes)",
     )
     parser.add_argument(
         "--save-dir",
         type=Path,
-        required=True,
-        help="save directory of the runs",
+        help="save directory of the runs (required to prepare and collect)",
     )
     parser.add_argument(
         "--run-prefix",
         default="rep",
         help="run name prefix (default: rep)",
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--collect",
         action="store_true",
         help="collect the runs into the index and the summary, instead of preparing",
     )
+    mode.add_argument(
+        "--print",
+        choices=("factory", "n_processes"),
+        help="print the factory of the data set or sampler.n_processes of the "
+        "base config, instead of preparing",
+    )
     args = parser.parse_args()
-    if not args.collect and (args.data_dir is None or args.base_config is None):
-        parser.error("--data-dir and --base-config are required to prepare")
+    args.mode = args.print or ("collect" if args.collect else "prepare")
+    missing = [
+        "--" + name.replace("_", "-")
+        for name in REQUIRED_ARGS[args.mode]
+        if getattr(args, name) is None
+    ]
+    if missing:
+        parser.error(f"{', '.join(missing)} required for mode {args.mode}")
     return args
 
 
-def find_record(data_dir: Path, factory: str) -> Path:
-    """Find the single record file of a factory in a data directory.
+def read_record(data_dir: Path) -> dict[str, Any]:
+    """Read the single record file in a data directory.
 
     Args:
         data_dir: Directory of the generated data set.
-        factory: Factory name.
 
     Returns:
-        Path of the record file.
+        The content of the record, whose ``factory`` entry names the factory.
 
     Raises:
         FileNotFoundError: If there is not exactly one record file.
     """
-    records = sorted(data_dir.glob(f"{factory}_record_*.json"))
+    records = sorted(data_dir.glob("*_record_*.json"))
     if len(records) != 1:
         raise FileNotFoundError(
-            f"expected one {factory}_record_*.json in {data_dir}, found {len(records)}"
+            f"expected one *_record_*.json in {data_dir}, found {len(records)}"
         )
-    return records[0]
+    return json.loads(records[0].read_text())
+
+
+def read_n_processes(base_config: Path) -> int:
+    """Read the number of sampler processes of a config.
+
+    Args:
+        base_config: Path of the TOML config.
+
+    Returns:
+        ``sampler.n_processes``, or 1 if absent, as ``data-factory mcmc`` does.
+    """
+    data = tomllib.loads(base_config.read_text())
+    return int(data.get("sampler", {}).get("n_processes", 1))
 
 
 def read_representative_points(
-    data_dir: Path, factory: str, subset: str
+    data_dir: Path, record: dict[str, Any], subset: str
 ) -> tuple[list[str], list[int], np.ndarray]:
     """Read the representative points of a subset.
 
     Args:
         data_dir: Directory of the generated data set.
-        factory: Factory name.
+        record: Content of the record of the data set.
         subset: Subset name of the record, such as ``test``.
 
     Returns:
@@ -143,7 +192,6 @@ def read_representative_points(
         KeyError: If the record has no such subset or no representative set.
         ValueError: If a parameter is not a scalar.
     """
-    record = json.loads(find_record(data_dir, factory).read_text())
     if subset not in record["subsets"]:
         raise KeyError(f"subset {subset!r} not in record: {sorted(record['subsets'])}")
     split = record["subsets"][subset]["split"]
@@ -181,21 +229,46 @@ def format_theta_true(names: list[str], theta: np.ndarray) -> str:
     return f"theta_true = {{ {entries} }}"
 
 
+def check_base_config(base_config: Path, base_text: str, names: list[str]) -> None:
+    """Check that the base config fits the parameters of the data set.
+
+    Args:
+        base_config: Path of the base config, for the messages.
+        base_text: Content of the base config file.
+        names: Parameter names of the data set.
+
+    Raises:
+        ValueError: If the base has not exactly one ``theta_true`` line, or its
+            ``observation.theta_true`` names differ from the parameter names.
+    """
+    n = len(THETA_TRUE_LINE.findall(base_text))
+    if n != 1:
+        raise ValueError(
+            f"{base_config}: needs exactly one single-line theta_true, found {n}"
+        )
+    theta = tomllib.loads(base_text).get("observation", {}).get("theta_true")
+    if not isinstance(theta, dict):
+        raise ValueError(f"{base_config}: observation.theta_true is no table")
+    if set(theta) != set(names):
+        raise ValueError(
+            f"{base_config}: observation.theta_true names {list(theta)} differ from "
+            f"the parameter names of the data set {names}"
+        )
+
+
 def write_point_config(base_text: str, theta_line: str, path: Path) -> None:
     """Write the config of one point, the base text with a new theta_true line.
 
     Args:
-        base_text: Content of the base config file.
+        base_text: Content of the base config file, checked by
+            ``check_base_config``.
         theta_line: The ``theta_true`` line of the point.
         path: Path of the config file to write.
 
     Raises:
-        ValueError: If the base has not exactly one theta_true line.
         FileExistsError: If the file exists with other content.
     """
-    text, n = THETA_TRUE_LINE.subn(theta_line, base_text)
-    if n != 1:
-        raise ValueError(f"base config needs exactly one theta_true line, found {n}")
+    text = THETA_TRUE_LINE.sub(theta_line, base_text, count=1)
     # keep an existing config, which earlier outputs may record
     if path.exists():
         if path.read_text() != text:
@@ -216,20 +289,25 @@ def write_index(path: Path, index: dict[str, Any]) -> None:
     path.write_text(json.dumps(index, indent=2) + "\n")
 
 
-def prepare(args: argparse.Namespace, run_dir: Path, index_path: Path) -> None:
+def prepare(
+    args: argparse.Namespace,
+    record: dict[str, Any],
+    run_dir: Path,
+    index_path: Path,
+) -> None:
     """Write one config per representative point, the list of configs, and the index.
 
     Args:
         args: The parsed arguments.
+        record: Content of the record of the data set.
         run_dir: Directory of the runs, ``<save-dir>/<factory>``.
         index_path: Path of the index file.
     """
+    names, rows, thetas = read_representative_points(args.data_dir, record, args.subset)
+    base_text = args.base_config.read_text()
+    check_base_config(args.base_config, base_text, names)
     config_dir = run_dir / "configs"
     config_dir.mkdir(parents=True, exist_ok=True)
-    names, rows, thetas = read_representative_points(
-        args.data_dir, args.factory, args.subset
-    )
-    base_text = args.base_config.read_text()
     points = []
     for row, theta in zip(rows, thetas):
         run_name = f"{args.run_prefix}{row}"
@@ -402,11 +480,14 @@ def format_summary(index: dict[str, Any]) -> str:
     )
 
 
-def collect(args: argparse.Namespace, run_dir: Path, index_path: Path) -> None:
+def collect(
+    args: argparse.Namespace, factory: str, run_dir: Path, index_path: Path
+) -> None:
     """Set the status and the diagnostics of every run, and write the summary.
 
     Args:
         args: The parsed arguments.
+        factory: Factory name.
         run_dir: Directory of the runs, ``<save-dir>/<factory>``.
         index_path: Path of the index file.
     """
@@ -415,12 +496,12 @@ def collect(args: argparse.Namespace, run_dir: Path, index_path: Path) -> None:
         # drop the results of an earlier collect, which may be outdated
         for key in ("status", "mean", "std", "diagnostics", "acceptance"):
             point.pop(key, None)
-        point["status"] = run_status(run_dir, args.factory, point["run_name"])
+        point["status"] = run_status(run_dir, factory, point["run_name"])
         if point["status"] == "complete":
-            sidecar = run_dir / f"{args.factory}_mcmc_{point['run_name']}_chain.json"
+            sidecar = run_dir / f"{factory}_mcmc_{point['run_name']}_chain.json"
             point.update(read_diagnostics(sidecar))
     write_index(index_path, index)
-    summary_path = run_dir / f"{args.factory}_mcmc_{args.run_prefix}_summary.txt"
+    summary_path = run_dir / f"{factory}_mcmc_{args.run_prefix}_summary.txt"
     summary = format_summary(index)
     summary_path.write_text(summary)
     print(summary, end="")
@@ -429,18 +510,33 @@ def collect(args: argparse.Namespace, run_dir: Path, index_path: Path) -> None:
 
 
 def main() -> int:
-    """Prepare or collect the runs.
+    """Prepare or collect the runs, or print a setting for the shell script.
 
     Returns:
         Exit status: 0 on success.
     """
+    # parse command line arguments
     args = parse_args()
-    run_dir = args.save_dir / args.factory
-    index_path = run_dir / f"{args.factory}_mcmc_{args.run_prefix}_index.json"
-    if args.collect:
-        collect(args, run_dir, index_path)
+
+    # print processes and exit
+    if args.mode == "n_processes":
+        print(read_n_processes(args.base_config))
+        return 0
+
+    # print factory name and exit
+    record = read_record(args.data_dir)
+    factory = record["factory"]
+    if args.mode == "factory":
+        print(factory)
+        return 0
+
+    # run prepare or collect
+    run_dir = args.save_dir / factory
+    index_path = run_dir / f"{factory}_mcmc_{args.run_prefix}_index.json"
+    if args.mode == "collect":
+        collect(args, factory, run_dir, index_path)
     else:
-        prepare(args, run_dir, index_path)
+        prepare(args, record, run_dir, index_path)
     return 0
 
 

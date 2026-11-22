@@ -6,7 +6,13 @@
 # MCMC sampling at every representative point of a subset of a generated data
 # set, with several independent runs at the same time.
 #
-# - prepare the runs with mcmc_fhn_representative.py: one config per
+# The script works for any factory: the factory comes from the record of the
+# data set, and the base config is the config of that factory, with one
+# single-line theta_true whose values are replaced per point.
+#
+# - read the factory from the data set and sampler.n_processes from the base
+#   config, both through mcmc_representative_samples.py
+# - prepare the runs with mcmc_representative_samples.py: one config per
 #   point, the list of configs, and the index
 # - check every point with a dry run, in parallel; if any point is rejected,
 #   no sampling starts
@@ -24,16 +30,16 @@
 #
 # Usage:
 #
-#   bash examples/mcmc_fhn_representative_run.sh \
+#   bash examples/mcmc_representative_samples_run.sh \
 #       --data-dir generated_data/fhn \
 #       --base-config examples/mcmc_fhn_config.toml \
 #       --save-dir runs \
-#       [--factory fhn] [--subset test] [--run-prefix rep] [--n-cpus N] [--allow-dirty]
+#       [--subset test] [--run-prefix rep] [--n-cpus N] [--allow-dirty]
 
 set -euo pipefail
 
 REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-PY_SCRIPT=$REPO_ROOT/examples/mcmc_fhn_representative.py
+PY_SCRIPT=$REPO_ROOT/examples/mcmc_representative_samples.py
 
 # usage prints the usage block of the header comment of this script.
 #
@@ -43,7 +49,6 @@ usage() {
 }
 
 # parse the options
-FACTORY=fhn
 SUBSET=test
 RUN_PREFIX=rep
 N_CPUS=$(nproc)
@@ -56,7 +61,6 @@ while (( $# > 0 )); do
     --data-dir)    DATA_DIR=${2:?"$1 needs a value"}; shift 2 ;;
     --base-config) BASE_CONFIG=${2:?"$1 needs a value"}; shift 2 ;;
     --save-dir)    SAVE_DIR=${2:?"$1 needs a value"}; shift 2 ;;
-    --factory)     FACTORY=${2:?"$1 needs a value"}; shift 2 ;;
     --subset)      SUBSET=${2:?"$1 needs a value"}; shift 2 ;;
     --run-prefix)  RUN_PREFIX=${2:?"$1 needs a value"}; shift 2 ;;
     --n-cpus)      N_CPUS=${2:?"$1 needs a value"}; shift 2 ;;
@@ -70,9 +74,6 @@ if [[ -z $DATA_DIR || -z $BASE_CONFIG || -z $SAVE_DIR ]]; then
   usage >&2
   exit 2
 fi
-RUN_DIR=$SAVE_DIR/$FACTORY
-LOG_DIR=$RUN_DIR/logs
-CONFIG_LIST=$RUN_DIR/configs/${RUN_PREFIX}_list.txt
 
 # py runs the python of the project with the given arguments. It works from
 # any directory, since it finds the project from REPO_ROOT.
@@ -81,6 +82,13 @@ CONFIG_LIST=$RUN_DIR/configs/${RUN_PREFIX}_list.txt
 py() {
   uv run --no-sync --project "$REPO_ROOT" python "$@"
 }
+
+# read the factory of the data set and the processes of one run
+FACTORY=$(py "$PY_SCRIPT" --data-dir "$DATA_DIR" --print factory)
+N_PROCESSES=$(py "$PY_SCRIPT" --base-config "$BASE_CONFIG" --print n_processes)
+RUN_DIR=$SAVE_DIR/$FACTORY
+LOG_DIR=$RUN_DIR/logs
+CONFIG_LIST=$RUN_DIR/configs/${RUN_PREFIX}_list.txt
 
 # mcmc runs one data-factory mcmc command of FACTORY with the config file and
 # SAVE_DIR. It adds --allow-dirty if ALLOW_DIRTY is true, and passes the flags
@@ -141,7 +149,6 @@ export REPO_ROOT FACTORY SAVE_DIR ALLOW_DIRTY RUN_DIR LOG_DIR
 export -f mcmc dry_run_one sample_one
 
 # fit the runs into the cpus, from the processes of one run
-N_PROCESSES=$(py -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("sampler", {}).get("n_processes", 1))' "$BASE_CONFIG")
 N_CONCURRENT_RUNS=$(( N_CPUS / N_PROCESSES ))
 if (( N_CONCURRENT_RUNS < 1 )); then
   echo "n_processes = $N_PROCESSES of $BASE_CONFIG exceeds --n-cpus $N_CPUS" >&2
@@ -158,7 +165,6 @@ fi
 
 # prepare the configs, the list of configs, and the index
 py "$PY_SCRIPT" \
-  --factory "$FACTORY" \
   --data-dir "$DATA_DIR" \
   --subset "$SUBSET" \
   --base-config "$BASE_CONFIG" \
@@ -180,7 +186,7 @@ xargs -d '\n' -n 1 -P "$N_CONCURRENT_RUNS" bash -c 'sample_one "$1"' _ \
 
 # collect the runs into the index and the summary
 py "$PY_SCRIPT" \
-  --factory "$FACTORY" \
+  --data-dir "$DATA_DIR" \
   --save-dir "$SAVE_DIR" \
   --run-prefix "$RUN_PREFIX" \
   --collect

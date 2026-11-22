@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-# MCMC sampling using the FHN spec and the Emcee sampler for MCMC.
+# MCMC sampling using the FHN spec.
 #
 # Run from the root directory:
 #   uv run data-factory fhn mcmc --config examples/mcmc_fhn_config.toml --run-name fhnreddemcee --save-dir runs
@@ -12,7 +12,7 @@ theta_true = { alpha = 0.4, beta = 0.4 }
 state_names = ["x"]
 stride = 10
 noise = "ar1"
-noise_level = 0.05
+noise_level = 0.1   # marginal noise std relative to the std of each clean observed variable
 rho = 0.7
 seed = 0
 
