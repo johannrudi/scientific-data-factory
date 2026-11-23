@@ -48,8 +48,8 @@ Print (``--print factory`` or ``--print n_processes``):
 Run from the root directory:
 
     uv run --no-sync python examples/mcmc_representative_samples.py \\
-        --data-dir generated_data/fhn \\
         --base-config examples/mcmc_fhn_config.toml \\
+        --data-dir generated_data/fhn \\
         --save-dir runs
     uv run --no-sync python examples/mcmc_representative_samples.py \\
         --data-dir generated_data/fhn \\
@@ -71,7 +71,7 @@ THETA_TRUE_LINE = re.compile(r"^theta_true\s*=.*$", re.MULTILINE)
 
 # arguments required per mode, by their attribute names
 REQUIRED_ARGS = {
-    "prepare": ("data_dir", "base_config", "save_dir"),
+    "prepare": ("base_config", "data_dir", "save_dir"),
     "collect": ("data_dir", "save_dir"),
     "factory": ("data_dir",),
     "n_processes": ("base_config",),
@@ -90,6 +90,12 @@ def parse_args() -> argparse.Namespace:
         "of a data set subset."
     )
     parser.add_argument(
+        "--base-config",
+        type=Path,
+        help="base TOML config; its theta_true line is replaced per point "
+        "(required to prepare and for --print n_processes)",
+    )
+    parser.add_argument(
         "--data-dir",
         type=Path,
         help="directory of the generated data set, holding its record; the "
@@ -97,20 +103,14 @@ def parse_args() -> argparse.Namespace:
         "--print n_processes)",
     )
     parser.add_argument(
-        "--subset",
-        default="test",
-        help="subset of the record (default: test)",
-    )
-    parser.add_argument(
-        "--base-config",
-        type=Path,
-        help="base TOML config; its theta_true line is replaced per point "
-        "(required to prepare and for --print n_processes)",
-    )
-    parser.add_argument(
         "--save-dir",
         type=Path,
         help="save directory of the runs (required to prepare and collect)",
+    )
+    parser.add_argument(
+        "--subset",
+        default="test",
+        help="subset of the record (default: test)",
     )
     parser.add_argument(
         "--run-prefix",
@@ -326,9 +326,9 @@ def prepare(
     write_index(
         index_path,
         {
+            "base_config": str(args.base_config),
             "data_dir": str(args.data_dir),
             "subset": args.subset,
-            "base_config": str(args.base_config),
             "points": points,
         },
     )
@@ -467,9 +467,9 @@ def format_summary(index: dict[str, Any]) -> str:
         counts[status] = counts.get(status, 0) + 1
     count_text = ", ".join(f"{n} {status}" for status, n in counts.items())
     return (
+        f"base_config: {index['base_config']}\n"
         f"data_dir: {index['data_dir']}\n"
         f"subset: {index['subset']}\n"
-        f"base_config: {index['base_config']}\n"
         f"runs: {len(points)} ({count_text})\n"
         "\n"
         "rhat: split R-hat, ess: effective sample size, tau: integrated "

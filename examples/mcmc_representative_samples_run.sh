@@ -31,8 +31,8 @@
 # Usage:
 #
 #   bash examples/mcmc_representative_samples_run.sh \
-#       --data-dir generated_data/fhn \
 #       --base-config examples/mcmc_fhn_config.toml \
+#       --data-dir generated_data/fhn \
 #       --save-dir runs \
 #       [--subset test] [--run-prefix rep] [--n-cpus N] [--allow-dirty]
 
@@ -53,13 +53,13 @@ SUBSET=test
 RUN_PREFIX=rep
 N_CPUS=$(nproc)
 ALLOW_DIRTY=false
-DATA_DIR=
 BASE_CONFIG=
+DATA_DIR=
 SAVE_DIR=
 while (( $# > 0 )); do
   case $1 in
-    --data-dir)    DATA_DIR=${2:?"$1 needs a value"}; shift 2 ;;
     --base-config) BASE_CONFIG=${2:?"$1 needs a value"}; shift 2 ;;
+    --data-dir)    DATA_DIR=${2:?"$1 needs a value"}; shift 2 ;;
     --save-dir)    SAVE_DIR=${2:?"$1 needs a value"}; shift 2 ;;
     --subset)      SUBSET=${2:?"$1 needs a value"}; shift 2 ;;
     --run-prefix)  RUN_PREFIX=${2:?"$1 needs a value"}; shift 2 ;;
@@ -69,8 +69,8 @@ while (( $# > 0 )); do
     *)             echo "unknown option: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
-if [[ -z $DATA_DIR || -z $BASE_CONFIG || -z $SAVE_DIR ]]; then
-  echo "--data-dir, --base-config, and --save-dir are required" >&2
+if [[ -z $BASE_CONFIG || -z $DATA_DIR || -z $SAVE_DIR ]]; then
+  echo "--base-config, --data-dir, and --save-dir are required" >&2
   usage >&2
   exit 2
 fi
@@ -165,10 +165,10 @@ fi
 
 # prepare the configs, the list of configs, and the index
 py "$PY_SCRIPT" \
-  --data-dir "$DATA_DIR" \
-  --subset "$SUBSET" \
   --base-config "$BASE_CONFIG" \
+  --data-dir "$DATA_DIR" \
   --save-dir "$SAVE_DIR" \
+  --subset "$SUBSET" \
   --run-prefix "$RUN_PREFIX"
 mkdir -p "$LOG_DIR"
 
