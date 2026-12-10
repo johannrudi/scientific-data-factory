@@ -62,15 +62,17 @@ Code under test: `factory.py` (`FactorySpec`, `embed`) and the registry in `fact
 
 ### `test_frozen.py`
 
-Code under test: `frozen.py` (`Frozen`), on a module-level interface `Shape` with an abstract method `area`, a `ClassVar` default `kind`, and a field-or-property annotation `name`; and the package's implementations of the interfaces.
+Code under test: `frozen.py` (`Frozen`), on two module-level interfaces: `Shape`, like `Model`, with an abstract property `name`, an abstract method `area`, and a `ClassVar` default `kind`; and `Polygon`, like `Grid`, a frozen dataclass that owns the field `n_sides`. Also the package's implementations of the interfaces.
 
 | Test | Checks that |
 |---|---|
-| `test_field_and_property_implementations` | An implementation providing `name` as a field and one providing it as a property both instantiate; only the field is a dataclass field, and a subclass overrides the `ClassVar`. |
+| `test_property_implementations_and_class_defaults` | Implementations providing `name` as a property instantiate, `name` is no dataclass field, and a subclass overrides the `ClassVar`. |
 | `test_intermediate_base_with_fields` | An implementation through an intermediate frozen base with fields instantiates, and the abstract intermediate base does not. |
-| `test_rejects_classes_that_are_no_frozen_dataclass` | A class without the decorator, a non-frozen dataclass, and an undecorated subclass of a frozen dataclass raise `TypeError` with `must be decorated with @dataclass(frozen=True)`. |
+| `test_shared_field_given_or_derived` | An implementation of `Polygon` takes `n_sides` in `__init__`, and another derives it as an `init=False` field that is left out of equality. |
+| `test_rejects_classes_that_are_no_frozen_dataclass` | A class without the decorator, a non-frozen dataclass, and undecorated subclasses of frozen dataclasses raise `TypeError` with `must be decorated with @dataclass(frozen=True)`. |
+| `test_rejects_non_frozen_implementation_of_a_dataclass_interface` | Python rejects a non-frozen dataclass derived from the frozen dataclass interface `Polygon`. |
 | `test_missing_abstract_member_raises` | An implementation missing an abstract method raises `TypeError`. |
-| `test_copies_and_replace_keep_type_and_equality` | `pickle` and `copy.deepcopy` round trips and `dataclasses.replace` keep type and equality, and the instance stays frozen. |
+| `test_copies_and_replace_keep_type_and_equality` | `pickle` and `copy.deepcopy` round trips and `dataclasses.replace` keep type and equality for both interfaces, and the instance stays frozen. |
 | `test_registered_components_subclass_their_interface` | Every registered factory's `model`, `grid`, `prior`, and `statistics` (if any) are instances of `Model`, `Grid`, `Prior`, and `Statistics`. |
 | `test_noise_and_sampler_configs_subclass_their_interface` | `GaussianNoise` and `AR1Noise` are `Noise`s, and the three sampler configs are `SamplerConfig`s. |
 
@@ -284,7 +286,7 @@ Code under test: `provenance.py` (`spec_to_dict`, `stage_spec_hashes`, `STAGE_SP
 | Test | Checks that |
 |---|---|
 | `test_spec_to_dict_is_json` | Every registry spec converts to strict JSON with types. |
-| `test_fhn_types_and_fhnsg_relative_paths` | The recorded classes are right and `fhnsg` keeps its relative paths. |
+| `test_fhn_types_and_fhnsg_relative_paths` | The recorded classes are right, the derived `TimeGrid.axes` is not recorded, and `fhnsg` keeps its relative paths. |
 | `test_numpy_values_and_mapping_keys` | Numpy scalars, arrays, and int keys convert; an unsupported type raises. |
 | `test_equal_fields_different_class_differ` | Two classes with equal fields give different hashes. |
 | `test_stable_callables_are_named` | A static method and a function are recorded as `module:qualname`. |

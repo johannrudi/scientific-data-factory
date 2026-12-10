@@ -94,7 +94,10 @@ class LineModel(Model):
 class MarkedNanStats(Statistics):
     """Statistics ``(a, 2 a)`` of a line, ``NaN`` for ``a`` in ``{1, 3}``."""
 
-    names: tuple[str, ...] = ("a", "twice")
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return the statistic names."""
+        return ("a", "twice")
 
     def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the statistics of one trajectory."""

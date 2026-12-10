@@ -15,7 +15,7 @@ import json
 import math
 from abc import abstractmethod
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -59,11 +59,12 @@ class Axis:
         object.__setattr__(self, "points", tuple(values.tolist()))
 
 
+@dataclass(frozen=True)
 class Grid(Frozen):
     """Tensor product of named axes.
 
-    Subclasses are frozen dataclasses and provide ``axes`` (a field or a
-    property), ``tag``, and ``to_dict``.
+    Subclasses provide `tag` and `to_dict`; a subclass that derives `axes` from
+    its other fields redeclares it with `field(init=False)`.
 
     Attributes:
         axes: The axes in order; the grid's shape is their sizes.
@@ -163,14 +164,16 @@ class TimeGrid(Grid):
         Nt: Number of time points.
         dt: Time step.
         t0: First time point.
+        axes: The single axis `timesteps`, derived from the other fields.
     """
 
     Nt: int
     dt: float
     t0: float = 0.0
+    axes: tuple[Axis, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Validate the grid.
+        """Validate the grid and derive its axis.
 
         Raises:
             ValueError: If ``Nt < 1`` or ``dt <= 0``.
@@ -179,6 +182,9 @@ class TimeGrid(Grid):
             raise ValueError(f"Nt must be at least 1, got {self.Nt}")
         if not self.dt > 0:
             raise ValueError(f"dt must be positive, got {self.dt}")
+        object.__setattr__(
+            self, "axes", (Axis("timesteps", tuple(self.timesteps().tolist())),)
+        )
 
     def timesteps(self) -> np.ndarray:
         """Return exactly Nt float64 points t0 + dt * arange(Nt).
@@ -187,11 +193,6 @@ class TimeGrid(Grid):
             The time points, shape ``(Nt,)``.
         """
         return self.t0 + self.dt * np.arange(self.Nt, dtype=np.float64)
-
-    @property
-    def axes(self) -> tuple[Axis, ...]:
-        """The single axis ``timesteps``."""
-        return (Axis("timesteps", tuple(self.timesteps().tolist())),)
 
     def points(self, name: str) -> np.ndarray:
         """Return the time points.
@@ -258,8 +259,6 @@ class RectilinearGrid(Grid):
     Attributes:
         axes: At least one axis, with unique names.
     """
-
-    axes: tuple[Axis, ...]
 
     def __post_init__(self) -> None:
         """Validate the axes and store them as a tuple.

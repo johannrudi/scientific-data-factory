@@ -13,13 +13,12 @@ from scientific_data_factory.grid import Grid
 
 
 class Statistics(Frozen):
-    """Summary statistics of the states of one row.
+    """Summary statistics of the states of one row."""
 
-    Attributes:
-        names: Names of the statistics; a field or a property.
-    """
-
-    names: tuple[str, ...]
+    @property
+    @abstractmethod
+    def names(self) -> tuple[str, ...]:
+        """Names of the statistics."""
 
     @property
     def n_stats(self) -> int:

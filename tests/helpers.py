@@ -176,7 +176,10 @@ class ToyStatistics(Statistics):
     Module-level and frozen, so it pickles into process pools.
     """
 
-    names: tuple[str, ...] = ("mean_u", "slope_q")
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return the statistic names."""
+        return ("mean_u", "slope_q")
 
     def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean of ``u`` and its slope along ``q`` at the first ``x``.

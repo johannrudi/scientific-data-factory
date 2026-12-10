@@ -10,13 +10,13 @@ arguments and results, because spawned workers import them afresh.
 """
 
 import multiprocessing
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from multiprocessing.pool import Pool
 
 
 @contextmanager
-def process_pool(n_processes: int) -> Iterator[Pool | None]:
+def process_pool(n_processes: int) -> Generator[Pool | None]:
     """Yield a spawned process pool, or ``None`` for a single process.
 
     The pool uses ``multiprocessing.get_context("spawn")``, so the work is

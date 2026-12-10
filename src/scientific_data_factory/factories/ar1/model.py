@@ -5,14 +5,13 @@
 """Autoregressive AR(1) noise model."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import ClassVar
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
 from scientific_data_factory.model import Model
-from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -20,13 +19,9 @@ class AR1(Model):
     """Auto-correlated noise from an AR(1) process, one series per variable.
 
     Attributes:
-        nominal: Nominal values of the full parameter vector, in model order.
         n_vars: Number of independent state variables.
     """
 
-    nominal: Mapping[str, float] = field(
-        default_factory=lambda: {"rho": 0.7, "sigma": 0.07}
-    )
     n_vars: int = 1
     cli_options: ClassVar[tuple[str, ...]] = ("n_vars",)
     stochastic: ClassVar[bool] = True
@@ -41,9 +36,9 @@ class AR1(Model):
             raise ValueError(f"n_vars must be at least 1, got {self.n_vars}")
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters ``rho`` and ``sigma``, in the order of ``nominal``."""
-        return tuple(Variable(n) for n in self.nominal)
+    def nominal(self) -> Mapping[str, float]:
+        """Nominal values of the scalar parameters `rho` and `sigma`."""
+        return {"rho": 0.7, "sigma": 0.07}
 
     @property
     def state_names(self) -> tuple[str, ...]:

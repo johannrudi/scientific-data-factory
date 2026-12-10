@@ -112,7 +112,10 @@ def _convert(value: Any, path: str) -> Any:
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         cls = type(value)
         result: dict[str, Any] = {"type": f"{cls.__module__}:{cls.__qualname__}"}
+        # skip fields derived in __post_init__: the other fields determine them
         for f in dataclasses.fields(value):
+            if not f.init:
+                continue
             result[f.name] = _convert(getattr(value, f.name), _child(path, f.name))
         return result
     if isinstance(value, Path):
@@ -131,8 +134,8 @@ def _convert(value: Any, path: str) -> Any:
 def spec_to_dict(spec: FactorySpec) -> dict[str, Any]:
     """Convert a spec to JSON-serializable data that records every class.
 
-    Every dataclass instance becomes ``{"type": "module:qualname", **fields}``,
-    tuples and lists become lists, mappings dicts with string keys, paths
+    Every dataclass instance becomes ``{"type": "module:qualname", **fields}``
+    without its `init=False` fields, tuples and lists become lists, mappings dicts with string keys, paths
     strings as written, numpy values Python values, and callables
     ``"module:qualname"``. ``dataclasses.asdict`` is not used, as it drops the
     classes of nested dataclasses.

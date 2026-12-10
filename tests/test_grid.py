@@ -127,8 +127,8 @@ def test_rectilinear_tag_pinned_hash() -> None:
 
 def test_rectilinear_tag_tells_apart_equal_size_tokens() -> None:
     """Check that axes x (110 points) and x1 (10 points) give different tags."""
-    a = RectilinearGrid(axes=(Axis("x", np.arange(110.0)),))  # pyright: ignore
-    b = RectilinearGrid(axes=(Axis("x1", np.arange(10.0)),))  # pyright: ignore
+    a = RectilinearGrid(axes=(Axis("x", np.arange(110.0)),))
+    b = RectilinearGrid(axes=(Axis("x1", np.arange(10.0)),))
     assert a.tag()[0] == b.tag()[0] == "x110"
     assert a.tag() != b.tag()
 

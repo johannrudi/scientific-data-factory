@@ -398,9 +398,7 @@ def test_configs_name_their_package() -> None:
         assert cls.package == package
         assert issubclass(cls, SamplerConfig)
     with pytest.raises(TypeError, match="unknown sampler config dict"):
-        run_sampler(
-            TARGET, {"n_walkers": 4}, 10, seed=0, progress=False  # pyright: ignore
-        )
+        run_sampler(TARGET, {"n_walkers": 4}, 10, seed=0, progress=False)
 
 
 def test_missing_package_names_extra(monkeypatch: pytest.MonkeyPatch) -> None:

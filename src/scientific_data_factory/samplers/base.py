@@ -13,7 +13,7 @@ Every adapter returns a ``SamplerResult`` with the chain of shape
 import importlib
 import importlib.util
 from abc import abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
@@ -184,6 +184,7 @@ class EmceeConfig(SamplerConfig):
         Raises:
             ValueError: If ``n_walkers < 2 * n_params`` (emcee's requirement).
         """
+        del n_steps  # unused
         if self.n_walkers < 2 * n_params:
             raise ValueError(
                 "n_walkers must be at least twice the number of sampled values, "
@@ -227,6 +228,7 @@ class ReddemceeConfig(SamplerConfig):
         Raises:
             ValueError: If ``n_steps`` is not a multiple of ``steps_per_sweep``.
         """
+        del n_params  # unused
         if n_steps % self.steps_per_sweep != 0:
             raise ValueError(
                 f"n_steps {n_steps} is not a multiple of steps_per_sweep "
@@ -405,7 +407,7 @@ def package_seeds(seed: int, n: int) -> tuple[int, ...]:
 
 
 @contextmanager
-def seeded_global_numpy(seed: int) -> Iterator[None]:
+def seeded_global_numpy(seed: int) -> Generator[None]:
     """Seed np.random's global state, and restore the previous state on exit.
 
     The previous state is restored also when the body raises.

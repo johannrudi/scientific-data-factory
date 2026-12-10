@@ -4,7 +4,7 @@
 
 """Shared fixtures: a tiny test-only factory with toy model and statistics."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
@@ -24,17 +24,14 @@ from scientific_data_factory.variable import Variable
 class ToyModel(Model):
     """Stochastic toy model: a noisy line per state variable."""
 
-    nominal: dict[str, float] = field(
-        default_factory=lambda: {"a": 1.0, "b": 2.0, "c": 3.0}
-    )
     n_vars: int = 1
     cli_options: ClassVar[tuple[str, ...]] = ("n_vars",)
     stochastic: ClassVar[bool] = True
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Return one scalar parameter per ``nominal`` key."""
-        return tuple(Variable(n) for n in self.nominal)
+    def nominal(self) -> dict[str, float]:
+        """Return the nominal parameters."""
+        return {"a": 1.0, "b": 2.0, "c": 3.0}
 
     @property
     def state_names(self) -> tuple[str, ...]:
@@ -73,7 +70,10 @@ class DeterministicToyModel(ToyModel):
 class ToyStats(Statistics):
     """Mean and standard deviation of a trajectory."""
 
-    names: tuple[str, ...] = ("mean", "std")
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return the statistic names."""
+        return ("mean", "std")
 
     def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""

@@ -12,7 +12,7 @@ theta_true = { alpha = 0.4, beta = 0.4 }
 state_names = ["x"]
 stride = 10
 noise = "ar1"
-noise_level = 0.1   # marginal noise std relative to the std of each clean observed variable
+noise_level = 0.1                        # marginal noise std relative to the std of each clean observed variable
 rho = 0.7
 seed = 0
 
@@ -21,8 +21,8 @@ Nt = 1000
 dt = 0.2
 
 [sampler]
-name = "reddemcee"  # "emcee", "reddemcee"
-n_temps = 4         # parallel tempering (reddemcee only)
+name = "reddemcee" # "emcee", "reddemcee"
+n_temps = 4        # parallel tempering (reddemcee only)
 #move = "de"        # "de" (emcee only)
 n_steps = 10000
 seed = 1

@@ -11,7 +11,7 @@ is their flat layout of length ``n_values`` (``variables.VariableLayout``).
 import math
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
 
@@ -29,15 +29,16 @@ from scientific_data_factory.variable import Variable, VariableLayout
 # --------------------------------------
 
 
+@dataclass(frozen=True)
 class Prior(Frozen):
     """Distribution of the sampled parameters.
 
-    ``stddev``, if present and not ``None``, is the per-variable scale for
-    nearest-parameter distances.
+    `stddev`, if present and not `None`, is the per-variable scale for
+    nearest-parameter distances. A subclass that derives `variables` from its
+    other fields redeclares it with `field(init=False)`.
 
     Attributes:
-        variables: Sampled variables, in the order of the flat layout; a field
-            or a property.
+        variables: Sampled variables, in the order of the flat layout.
     """
 
     variables: tuple[Variable, ...]
@@ -157,7 +158,6 @@ class _GaussianBase(DensityPrior):
         stddev: Standard deviation per variable, shared by its elements.
     """
 
-    variables: tuple[Variable, ...]
     mean: tuple[float, ...]
     stddev: tuple[float, ...]
 
@@ -385,6 +385,8 @@ class GaussianFieldPrior(DensityPrior):
         nu: Smoothness, one of ``MATERN_NU``.
         jitter: Relative nugget ``jitter * stddev**2`` added to the diagonal so
             the Cholesky factorization stays stable.
+        variables: The single variable `Variable(name, grid.shape)`, derived
+            from the other fields.
     """
 
     name: str
@@ -394,9 +396,10 @@ class GaussianFieldPrior(DensityPrior):
     length_scale: float = 1.0
     nu: float = 1.5
     jitter: float = 1e-10
+    variables: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Validate the settings.
+        """Validate the settings and derive the variable.
 
         Raises:
             ValueError: If the name is empty, ``stddev``, ``length_scale``, or
@@ -410,11 +413,7 @@ class GaussianFieldPrior(DensityPrior):
             )
         if self.nu not in MATERN_NU:
             raise ValueError(f"nu must be one of {MATERN_NU}, got {self.nu}")
-
-    @property
-    def variables(self) -> tuple[Variable, ...]:
-        """The single variable ``Variable(name, grid.shape)``."""
-        return (Variable(self.name, self.grid.shape),)
+        object.__setattr__(self, "variables", (Variable(self.name, self.grid.shape),))
 
     def coordinates(self) -> np.ndarray:
         """Return the coordinates of the grid points in C order.
@@ -561,6 +560,8 @@ class RBFFieldPrior(DensityPrior):
             weights (whose median is 1).
         weight_distribution: Distribution of the weights, one of
             ``RBF_WEIGHT_DISTRIBUTIONS``.
+        variables: The single variable `Variable(name, (n_total,))`, derived
+            from the other fields.
     """
 
     name: str
@@ -572,9 +573,10 @@ class RBFFieldPrior(DensityPrior):
     length_scale: float = 1.0
     stddev: float = 1.0
     weight_distribution: str = "gaussian"
+    variables: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Convert the sequences to tuples and validate the settings.
+        """Convert the sequences to tuples, validate the settings, and derive the variable.
 
         Raises:
             ValueError: If the name or an axis name is invalid, the axis names
@@ -625,16 +627,12 @@ class RBFFieldPrior(DensityPrior):
                 f"weight_distribution must be one of {RBF_WEIGHT_DISTRIBUTIONS}, "
                 f"got {self.weight_distribution!r}"
             )
+        object.__setattr__(self, "variables", (Variable(self.name, (self.n_total,)),))
 
     @property
     def n_total(self) -> int:
         """Number of centers and weights, the product of ``n_centers``."""
         return math.prod(self.n_centers)
-
-    @property
-    def variables(self) -> tuple[Variable, ...]:
-        """The single variable ``Variable(name, (n_total,))``."""
-        return (Variable(self.name, (self.n_total,)),)
 
     def centers(self) -> np.ndarray:
         """Return the lattice of centers in C order.
@@ -780,7 +778,6 @@ class LoadedParams(Prior):
             distances, shared by its elements.
     """
 
-    variables: tuple[Variable, ...]
     param_files: Mapping[str, Path]
     stddev: tuple[float, ...] | None = None
 

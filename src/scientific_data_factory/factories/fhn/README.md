@@ -9,7 +9,7 @@ SPDX-License-Identifier: GPL-3.0-only
 The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley model that produces spike trains. Both factories in this directory use the same model, time grid, statistics, and index selector; they differ only in where the parameters come from:
 
 - `fhn` draws `alpha` and `beta` from a truncated Gaussian prior.
-- `fhnsg` loads `alpha` and `beta` from a `.npy` file per split, for example sparse grid points from `third_party/SparseGridPoints/`.
+- `fhnsg` loads `alpha` and `beta` from a `.npy` file per split <!-- TODO: rename fhnsg -->
 
 | File            | Content                                                                                          |
 | --------------- | ------------------------------------------------------------------------------------------------ |
@@ -29,13 +29,15 @@ The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley
 | `alpha`   | excitation threshold |  0.4 | 0.3 | `[-0.2, 1.0]` |
 | `beta`    | recovery rate        |  0.4 | 0.4 | `[-0.4, 1.2]` |
 
-Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The box is the same as the domain of the sparse grid in `third_party/SparseGridPoints/config/config.py`. The third model parameter, `gamma`, is not sampled and keeps its nominal value 3.0.
+Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The third model parameter, `gamma`, is not sampled and keeps its nominal value 3.0.
 
 The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and checks the equilibrium conditions listed under [Model](#model), but it is not wired into `accept`, so the samples cover the whole box, including parameters that violate these conditions.
 
 ### `fhnsg`: loaded parameters
 
-`LoadedParams` reads the rows of a split, in file order, from one `.npy` file of shape `(n_samples, 2)` with columns `(alpha, beta)`. The spec defines the splits `test` (210 rows) and `train` (20100 rows), sizes of sparse grids at levels 20 and 200, with the default files `params/sg_2d_l20_n210.npy` and `params/sg_2d_l200_n20100.npy`. These files are placeholders and are not shipped, so pass the file with `--load-params` (only with `params` or `all`, and only together with `--split`). The `params` sidecar records the path and sha256 of the loaded file.
+<!-- TODO: revise this factory -->
+
+`LoadedParams` reads the rows of a split, in file order, from one `.npy` file of shape `(n_samples, 2)` with columns `(alpha, beta)`. The spec defines the splits `test` (210 rows) and `train` (20100 rows). Pass a file with `--load-params` (only with `params` or `all`, and only together with `--split`). The `params` sidecar records the path and sha256 of the loaded file.
 
 `LoadedParams` also carries `stddev = (0.3, 0.4)`, the standard deviations of the `fhn` prior. It does not affect the parameters; the index selector uses it as the scale of parameter distances (see [Index selector](#index-selector)).
 

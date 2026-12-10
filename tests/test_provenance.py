@@ -87,7 +87,11 @@ class ExtraStats(Statistics):
     weights: Any = None
     table: Any = None
     tags: Any = None
-    names: tuple[str, ...] = ("s",)
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return the statistic name."""
+        return ("s",)
 
     def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return one zero."""
@@ -122,13 +126,14 @@ def test_spec_to_dict_is_json(name: str) -> None:
 
 
 def test_fhn_types_and_fhnsg_relative_paths() -> None:
-    """Check recorded classes and that fhnsg keeps its relative paths."""
+    """Check recorded classes, skipped derived fields, and fhnsg's relative paths."""
     fhn = spec_to_dict(FACTORIES["fhn"])
     assert fhn["prior"]["type"] == (
         "scientific_data_factory.prior:TruncatedGaussianPrior"
     )
     assert fhn["prior"]["bounds"] == [[-0.2, 1.0], [-0.4, 1.2]]
     assert fhn["grid"]["type"] == "scientific_data_factory.grid:TimeGrid"
+    assert set(fhn["grid"]) == {"type", "Nt", "dt", "t0"}
     assert fhn["statistics"]["type"].endswith(":SpikeStatistics")
     fhnsg = spec_to_dict(FACTORIES["fhnsg"])
     assert fhnsg["prior"]["param_files"] == {
@@ -320,7 +325,10 @@ def test_finalize_fields_change_only_finalize_hash(
 class OtherToyStats(Statistics):
     """Toy statistics of another class, with the same number of values."""
 
-    names: tuple[str, ...] = ("mean", "std")
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Return the statistic names."""
+        return ("mean", "std")
 
     def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""

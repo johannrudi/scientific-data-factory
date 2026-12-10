@@ -5,14 +5,13 @@
 """FitzHugh-Nagumo neuron model."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -20,7 +19,6 @@ class FitzhughNagumo(Model):
     """FitzHugh-Nagumo model with voltage ``x`` and recovery variable ``y``.
 
     Attributes:
-        nominal: Nominal values of the full parameter vector, in model order.
         stimulus: External stimulus ``zeta``.
         initial_condition: Initial state ``(x, y)``.
         rtol: Relative tolerance of the ODE solver, default ``1e-6``.
@@ -29,9 +27,6 @@ class FitzhughNagumo(Model):
             across the prior (tolerance check of plan 2026.002 M2).
     """
 
-    nominal: Mapping[str, float] = field(
-        default_factory=lambda: {"alpha": 0.7, "beta": 0.8, "gamma": 3.0}
-    )
     stimulus: float = -0.4
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
@@ -49,9 +44,9 @@ class FitzhughNagumo(Model):
             )
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters ``alpha``, ``beta``, ``gamma``, in the order of ``nominal``."""
-        return tuple(Variable(n) for n in self.nominal)
+    def nominal(self) -> Mapping[str, float]:
+        """Nominal values of the scalar parameters `alpha`, `beta`, `gamma`."""
+        return {"alpha": 0.7, "beta": 0.8, "gamma": 3.0}
 
     @property
     def state_names(self) -> tuple[str, ...]:

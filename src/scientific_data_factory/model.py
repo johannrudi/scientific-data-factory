@@ -19,27 +19,33 @@ from scientific_data_factory.variable import Variable
 class Model(Frozen):
     """Forward model mapping a full parameter vector to states on a grid.
 
-    Models address grid axes by name (``grid.points("timesteps")``), never by
-    grid class. ``cli_options`` and ``stochastic`` describe the class's code:
+    Models address grid axes by name (`grid.points("timesteps")`), never by
+    grid class. `cli_options` and `stochastic` describe the class's code:
     they are read on the class, and a subclass changes them.
 
     Attributes:
         cli_options: Fields that are structural options: command-line flags,
-            file name tokens, and ``model_options`` in the sidecars.
-        stochastic: Whether ``simulate`` uses its ``rng``; only stochastic
-            models allow ``n_replicas > 1``.
-        nominal: Fill value per parameter, keys in the order of
-            ``parameters``; a field or a property.
+            file name tokens, and `model_options` in the sidecars.
+        stochastic: Whether `simulate` uses its `rng`; only stochastic
+            models allow `n_replicas > 1`.
     """
 
     cli_options: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
-    nominal: Mapping[str, float]
 
     @property
     @abstractmethod
+    def nominal(self) -> Mapping[str, float]:
+        """Fill value per parameter, keys in the order of `parameters`."""
+
+    @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Model parameters, in the order of the full flat parameter vector."""
+        """Model parameters, in the order of the full flat parameter vector.
+
+        By default one scalar parameter per `nominal` key; a model with array
+        parameters overrides this.
+        """
+        return tuple(Variable(n) for n in self.nominal)
 
     @property
     @abstractmethod

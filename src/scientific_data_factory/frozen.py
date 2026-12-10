@@ -10,13 +10,24 @@ from typing import Any, ClassVar, Self
 
 
 class Frozen(ABC):
-    """Base of every configuration interface; implementations are frozen dataclasses.
+    """Base of every configuration interface.
 
-    An implementation is recorded in the spec hash or a sidecar and pickled into
-    worker processes, so it must be immutable and serialize through its
-    dataclass fields. Interfaces derive from ``Frozen`` and are not dataclasses
-    themselves; each concrete class is decorated with
-    ``@dataclass(frozen=True)``, which ``__new__`` checks.
+    The configuration interfaces (e.g., `Model`, `Prior`) derive from `Frozen`.
+    Every concrete class that implements one of them must be decorated with
+    `@dataclass(frozen=True)`, and `__new__` checks this on each construction,
+    because an implementation is:
+
+    - recorded: the spec hash and the sidecars read its dataclass fields, so a
+      missing decorator would drop fields from the record;
+    - immutable: a spec must not change after it has been hashed;
+    - pickled: worker processes receive it as a copy.
+
+    An interface may itself be a frozen dataclass that owns the fields all its
+    implementations share (e.g., `Grid.axes`). Python then rejects a non-frozen
+    subclass, but not a subclass without the decorator; `__new__` catches that.
+    An implementation that derives a shared field from its other fields declares
+    it with `field(init=False)` and sets it in `__post_init__`; the spec hash
+    skips such fields.
     """
 
     # declared for the type checker: implementations are dataclass instances
@@ -36,6 +47,7 @@ class Frozen(ABC):
             TypeError: If ``cls`` itself is not decorated with
                 ``@dataclass(frozen=True)``.
         """
+        del args, kwargs  # unused
         params = cls.__dict__.get("__dataclass_params__")
         if params is None or not params.frozen:
             raise TypeError(

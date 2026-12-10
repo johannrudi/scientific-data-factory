@@ -5,14 +5,13 @@
 """Lorenz-63 model."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
 from scientific_data_factory.grid import Grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -20,7 +19,6 @@ class Lorenz63(Model):
     """Lorenz-63 system with state ``(x, y, z)``.
 
     Attributes:
-        nominal: Nominal values of the full parameter vector, in model order.
         initial_condition: Initial state ``(x, y, z)``.
         rtol: Relative tolerance of the ODE solver, default ``1e-6``.
         atol: Absolute tolerance of the ODE solver, default ``1e-9``. The
@@ -30,9 +28,6 @@ class Lorenz63(Model):
             factory README for longer horizons.
     """
 
-    nominal: Mapping[str, float] = field(
-        default_factory=lambda: {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
-    )
     initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
     rtol: float = 1e-6
     atol: float = 1e-9
@@ -49,9 +44,9 @@ class Lorenz63(Model):
             )
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters ``sigma``, ``rho``, ``beta``, in the order of ``nominal``."""
-        return tuple(Variable(n) for n in self.nominal)
+    def nominal(self) -> Mapping[str, float]:
+        """Nominal values of the scalar parameters `sigma`, `rho`, `beta`."""
+        return {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
 
     @property
     def state_names(self) -> tuple[str, ...]:

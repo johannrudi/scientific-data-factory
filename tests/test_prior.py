@@ -306,8 +306,9 @@ def test_field_on_time_grid() -> None:
 )
 def test_field_rejects(kwargs: dict[str, Any]) -> None:
     """Check that invalid field settings raise."""
+    params: dict[str, Any] = {"name": "f", "grid": FIELD_GRID, **kwargs}
     with pytest.raises(ValueError):
-        GaussianFieldPrior(**{"name": "f", "grid": FIELD_GRID, **kwargs})
+        GaussianFieldPrior(**params)
 
 
 RBF_AXES = ("x", "y", "z")
