@@ -542,7 +542,7 @@ class RBFFieldPrior(DensityPrior):
     for a lattice spacing ``h`` (and, for ``imq`` with two or more axes, with
     the size of the box). The design matrix of ``n_points * n_total`` float64
     values is stored dense. The ``split`` is ignored. See
-    ``docs/features/2026.007__rbf_prior__1-plan.md`` for the mathematics.
+    ``docs/dev/features/2026.007__rbf_prior__1-plan.md`` for the mathematics.
 
     Attributes:
         name: Name of the variable.
