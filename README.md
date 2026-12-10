@@ -15,16 +15,17 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 - `docs/`: notes and plans
 - `examples/`: examples and notebooks
 - `tests/`: unit tests
-- `third_party/`: sparse grid point generation (`SparseGridPoints`)
 - `AGENTS.md`: contribution guidelines for humans and AI agents
 
 ## Factories
+
+<!-- TODO: replace table by list -->
 
 | Factory    | Model                                                                                                  | Parameters                                                | Statistics                     |
 | ---------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------ |
 | `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `sigma` (Gaussian prior)                           | none                           |
 | `fhn`      | FitzHugh-Nagumo neuron spiking model                                                                   | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
-| `fhnsg`    | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` (e.g. sparse grid points) | `alpha`, `beta` (loaded)                                  | `spike_rate`, `spike_duration` |
+| `fhnsg`    | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` | `alpha`, `beta` (loaded)                                  | `spike_rate`, `spike_duration` |
 | `lorenz63` | Lorenz-63 system                                                                                       | `sigma`, `rho`, `beta` (truncated Gaussian prior)         | none                           |
 
 Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) and `train` (20000 samples), and `fhnsg` defines `test` (210) and `train` (20100); any other split name, such as `check`, needs `--n-samples`. The default parameter files of `fhnsg`, `params/sg_2d_l20_n210.npy` and `params/sg_2d_l200_n20100.npy`, are not shipped, so pass `--load-params`.
@@ -47,7 +48,7 @@ uv run data-factory fhn --help            # show all options and defaults
 uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir <tmp dir>
 ```
 
-The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/features/2026.002__mcmc_sampling__3-usage.md`; factories on other grids and with array parameters in `docs/features/2026.005__grid_variables__2-usage.md`.
+The `mcmc` command needs the sampler packages. `uv sync` installs them with the `dev` group; outside the development environment, run `uv sync --extra mcmc` (or `pip install "scientific-data-factory[mcmc]"`). The config file, the output files, and the diagnostics are described in `docs/dev/features/2026.002__mcmc_sampling__3-usage.md`; factories on other grids and with array parameters in `docs/dev/features/2026.005__grid_variables__2-usage.md`.
 
 ## Command line
 
@@ -102,7 +103,7 @@ Shapes, with `rows = n_samples * n_replicas`:
 - `stats`: `(rows, n_stats)`
 - axis files such as `timesteps`: `(n_axis_points,)`, float64
 
-Arrays are float32 except the axis files. The sidecar's `columns` lists `{"name", "shape"}` per parameter, state variable (with the grid's shape), or statistic, which is what you need to reshape; see `docs/features/2026.005__grid_variables__2-usage.md`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
+Arrays are float32 except the axis files. The sidecar's `columns` lists `{"name", "shape"}` per parameter, state variable (with the grid's shape), or statistic, which is what you need to reshape; see `docs/dev/features/2026.005__grid_variables__2-usage.md`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
 
 Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one record per factory and run configuration (replicas, model options, time grid) with the subsets, scales, and index sets; to use the data you only need the record (snippet below).
 
@@ -154,7 +155,7 @@ See `AGENTS.md` for the checks to run after changing code. All make targets run 
 - `make format-check`: check `isort` and `black` formatting without modifying files
 - `make lint`: run `basedpyright` on the same directories
 - `make compile`: run `python -m compileall -q` on the same directories
-- `make license-check`: run `tests/test_license.py`, which checks the SPDX copyright and license headers with `reuse lint`
+- `make license-check`: check the SPDX copyright and license headers with `reuse lint`
 - `make test`: run `pytest`
 - `make testq`: run `pytest --quiet`
 - `make testv`: run `pytest --verbose`

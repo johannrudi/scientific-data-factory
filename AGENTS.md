@@ -1,75 +1,83 @@
-<!--
-SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
-
-SPDX-License-Identifier: CC-BY-4.0
--->
-
 # AGENTS.md
 
-Supplements `README.md`, which is the reference for the CLI, stages, output names, shapes, dtypes, and sidecars; read it first. This file holds only rules and agent-specific notes. Further references: `tests/README.md` (test inventory) and `docs/features/*usage.md` (mcmc, grids and variables, process pool). The other files in `docs/features/` are history; read them only when asked.
+This codebase changes quickly: learn it from the source, the tests, and the plans in `docs/dev/features/`, not from this file. Favor clarity and simplicity over existing patterns; backward compatibility is not a concern.
 
-## Hard rules
+<!-- <only-project> -->
+Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars. `tests/README.md` lists the tests; the `*usage.md` docs in `docs/dev/features/` describe mcmc, grids and variables, and the process pool.
+<!-- </only-project> -->
 
-- Never commit or push.
-- Never print environment variables, keys, tokens, or credentials.
-- Run Python only through `uv run` or a `make` target (no bare `python3` or `pip`). Add dependencies with `uv add [--dev]`; never edit `uv.lock`.
-- Do not change `third_party/`.
+## Commands
 
-## Running commands
+- run `make help` to list the targets; prefer them over calling tools directly
+- before finishing, run the checks that fit the change; report what you ran and what failed or was skipped:
+  - code: `make lint-fix`, `make check`, and the affected tests with `make test TESTS="<files or node ids>"`; `make testq` for broad changes
+  - new files: `make license-check`
+  - docs: `make test TESTS=tests/test_doc_links.py`
+- **always** ask before running `make bench` or other long jobs
 
-Run from the repository root. Checks use a scratch `--save-dir`:
+<!-- <only-project> -->
+- after changing code, also run one small `data-factory` run of the affected factory, from the repository root with a scratch `--save-dir`:
+  - one split, no finalize: `uv run --no-sync data-factory <factory> all --split check --n-samples 10 --save-dir <tmp dir>`
+  - every split, with finalize: `uv run --no-sync data-factory <factory> all --n-samples 20 --save-dir <tmp dir>`
+  - mcmc, with a config written from `TINY_MCMC_CONFIG` in `tests/helpers.py`: `uv run --no-sync data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>`
+  - config and paths only: `uv run --no-sync data-factory <factory> all --dry-run`
+- delete the scratch dir, and any scratch under `./generated_data/`, when done
+- on a dirty tree, pass `--allow-dirty` (or set `DATA_FACTORY_ALLOW_DIRTY=1`) for that one command; never set it in a profile
+- after adding, renaming, moving, or deleting a test, update `tests/README.md`; `tests/test_readme.py` checks it
+- when a change touches what `README.md` documents (options, file names, shapes, dtypes, sidecar or record contents), update it in the same change
+- run `benchmarks/bench_states.py` only for work on `states` speed (`pool.py`, `generate_states`, a model's `simulate`): `make bench PYTEST_FLAGS=--benchmark-autosave` on the unchanged code, then `make bench PYTEST_FLAGS=--benchmark-compare` on the change, on the same machine
+<!-- </only-project> -->
 
-```bash
-uv run data-factory <factory> all --split check --n-samples 10 --save-dir <tmp dir>   # one split, no finalize
-uv run data-factory <factory> all --n-samples 20 --save-dir <tmp dir>                 # every split, with finalize
-uv run data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>
-uv run data-factory <factory> all --dry-run                                           # prints config and paths only
-```
+<!-- <only-python> -->
 
-- For the `mcmc` check, write the config from `TINY_MCMC_CONFIG` in `tests/helpers.py` into the scratch dir.
-- Delete the scratch dir, and any scratch under `./generated_data/`, when done.
-- For a check on a dirty tree, pass `--allow-dirty` (or set `DATA_FACTORY_ALLOW_DIRTY=1`) for that one command; never set it in a profile.
-- Other options (`--n-processes`, `--n-vars`, `--load-params`): README or `--help`.
-- The shell may be zsh: it does not split quoted or unquoted `$var` strings and errors on unmatched globs. Write arguments out in full or as arrays, quote globs meant for the program, and put loops in a script run with `bash <script>`.
+### Python environment
 
-## After changing code
+- **never** run `uv sync`, `uv add`, `uv remove`, `uv lock`, or `pip`; `.venv` belongs to the user, so ask if a dependency must change
+- run commands without a `make` target with `uv run --no-sync`; plain `uv run` re-syncs `.venv`
 
-1. `make test` (or `make test TESTS="<files or node ids>"` for specific tests)
-2. `make lint`
-3. `make format`
-4. One small `data-factory` run of the affected factory (Running commands).
-5. After adding, renaming, moving, or deleting a test, update `tests/README.md` (`tests/test_readme.py` checks it).
-6. If you changed anything the README documents (options, file names, shapes, dtypes, sidecar or record contents), update `README.md` in the same change.
+<!-- </only-python> -->
 
-Benchmarks (`benchmarks/bench_states.py`) are not part of `pytest`. Run them only for work on `states` speed (`pool.py`, `generate_states`, a model's `simulate`): `make bench PYTEST_FLAGS=--benchmark-autosave` on the unchanged code, then `make bench PYTEST_FLAGS=--benchmark-compare` on the change, on the same machine.
+## Git
 
-Run `make help` for the other targets (`format-check`, `compile`, `license-check`, versioning, building, cleaning).
+- **never** commit, stash, or use worktrees without the user's explicit permission
 
 ## Code rules
 
-### Style
+- name variables after the domain: math symbols in numerical code (e.g. `n1d`, `D`), descriptive names in APIs (e.g. `input_size`)
+- label each block of code with a short phrase that starts with a lowercase verb and has no final period, e.g. `sweep over message sizes`; capitalize a comment that starts with a noun
+- keep comments short: say what the code does and why, not how
+- add an SPDX header to each new file as `docs/dev/guides/reuse.md` describes
 
-- Google style docstrings (`Args:`, `Returns:`, `Raises:`) on public functions, scripts, and modules.
-- Type annotations on all parameters and return values you write or edit.
-- Comments are short and start with a lowercase verb (`# solve the ode`).
-- Use `pathlib.Path` with relative paths or CLI arguments; no absolute paths.
-- Import from submodules (`scientific_data_factory.factory`), never from the package root.
-- Every new file starts with the SPDX copyright and license header (`uv run reuse annotate ...`, see `docs/guides/dev/reuse.md`); `tests/test_license.py` fails until it does.
+<!-- <only-python> -->
+
+### Python
+
+- reject invalid arguments with `ValueError` or `TypeError`; name the bad value and the valid choices
+- check expected properties (e.g. tensor shapes, positive values) with `assert` and a message `expected ..., got ...`
+- write docstrings in Google style and Markdown: single backticks for code, never double
+- write explanatory bullets in docstrings tersely: subject, colon, reason, in one line
+
+<!-- </only-python> -->
+
+<!-- <only-project> -->
 
 ### Architecture
 
-- A new factory is one spec file, one model file (plus a statistics file if needed), and one registry line in `factories/__init__.py`. No per-factory argparse, file names, sample loops, seeding, or save code.
-- Models, statistics, priors, grids, noise models, and sampler configs subclass their interface (`Model`, `Statistics`, ...) and are frozen dataclasses; selectors are module-level functions (static methods are fine). No lambdas, nested functions, or functions defined in `factory.py`.
-- Models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class. `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape.
-- Specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`).
-- Run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results. Only the main process writes files.
-- Assign a new `FactorySpec` field to a stage in `provenance.STAGE_SPEC_FIELDS` (and every later stage) or to `RUN_DEFAULT_FIELDS`; a test fails until you do.
+- a new factory is one spec file, one model file (plus a statistics file if needed), and one registry line in `factories/__init__.py`; no per-factory argparse, file names, sample loops, seeding, or save code
+- models, statistics, priors, grids, noise models, and sampler configs subclass their interface (`Model`, `Statistics`, ...) and are frozen dataclasses; selectors are module-level functions (static methods are fine); no lambdas, nested functions, or functions defined in `factory.py`
+- models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class; `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape
+- specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`)
+- run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results; only the main process writes files
+- assign a new `FactorySpec` field to a stage in `provenance.STAGE_SPEC_FIELDS` (and every later stage) or to `RUN_DEFAULT_FIELDS`; a test fails until you do
 
 ### Output files
 
-- Write arrays only through the stages or `mcmc.execute_mcmc`, using an `ArrayStore` (`NpyStore`). Write metadata as JSON through `sidecar.write_sidecar` or `sidecar.write_json`, never from the store.
-- Keep the array shapes, dtypes, and flat C-order layout documented in the README ("Outputs"); change them only on request.
+- write arrays only through the stages or `mcmc.execute_mcmc`, using an `ArrayStore` (`NpyStore`); write metadata as JSON through `sidecar.write_sidecar` or `sidecar.write_json`, never from the store
+- keep the array shapes, dtypes, and flat C-order layout documented in the README ("Outputs"); change them only on request
+
+<!-- </only-project> -->
 
 ## Docs
 
-Do not hard-wrap prose in Markdown: one paragraph or list item per line. Code blocks and tables keep their own line structure.
+- **never** wrap lines in `.md` files
+- follow `docs/AGENTS.md` when writing docs

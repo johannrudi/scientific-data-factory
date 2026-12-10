@@ -593,16 +593,6 @@ Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `
 | `test_record_scales_per_variable` | The record scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its config, and one artifact per axis. |
 | `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `theta_true.w` as file and sha256. |
 
-## Licensing
-
-### `test_license.py`
-
-Code under test: the SPDX headers of all tracked files, `REUSE.toml`, and `LICENSES/`, checked with `reuse lint`. Files under `third_party/` are skipped.
-
-| Test | Checks that |
-|---|---|
-| `test_every_file_is_licensed` | `reuse lint` reports no file without copyright or license information and no missing, unused, or invalid license. |
-
 ## Test documentation
 
 ### `test_readme.py`
@@ -612,3 +602,11 @@ Code under test: `tests/README.md` itself. The file also runs as a script that c
 | Test | Checks that |
 |---|---|
 | `test_readme_lists_every_test` | This README has a section per test file and lists each of its tests exactly once. |
+
+### `test_doc_links.py`
+
+Code under test: the paths cited in `README.md`, the `AGENTS.md` files, the guides in `docs/`, and `src/`. Plans and release notes are snapshots and are not checked. The file is shared across repositories through the agent setup.
+
+| Test | Checks that |
+|---|---|
+| `test_doc_links` | Each maintained doc cites only relative links and backticked `docs/` paths that exist; it runs once per doc. |

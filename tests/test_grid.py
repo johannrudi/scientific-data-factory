@@ -43,7 +43,7 @@ def test_timegrid_rejects(kwargs: dict) -> None:
 
 def test_axis_stores_floats() -> None:
     """Check that an axis converts array points to a tuple of floats."""
-    axis = Axis("x", np.array([1, 2, 4]))  # pyright: ignore[reportArgumentType]
+    axis = Axis("x", np.array([1, 2, 4]))
     assert axis.points == (1.0, 2.0, 4.0)
     assert all(type(p) is float for p in axis.points)
 

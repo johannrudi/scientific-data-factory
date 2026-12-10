@@ -129,7 +129,7 @@ def test_intermediate_base_with_fields() -> None:
     assert shape.area() == 36.0
     assert [f.name for f in dataclasses.fields(shape)] == ["scale", "name", "side"]
     with pytest.raises(TypeError, match="abstract"):
-        _Scaled()  # pyright: ignore[reportAbstractUsage]
+        _Scaled()
 
 
 @pytest.mark.parametrize("cls", [Forgotten, NotFrozen, UndecoratedSquare])
@@ -145,7 +145,7 @@ def test_rejects_classes_that_are_no_frozen_dataclass(cls: type[Shape]) -> None:
 def test_missing_abstract_member_raises() -> None:
     """Check that an implementation missing an abstract method cannot be built."""
     with pytest.raises(TypeError, match="abstract method '?area'?"):
-        NoArea()  # pyright: ignore[reportAbstractUsage]
+        NoArea()
 
 
 @pytest.mark.parametrize(

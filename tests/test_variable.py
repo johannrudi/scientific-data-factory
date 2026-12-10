@@ -20,7 +20,7 @@ def test_variable_size_and_shape() -> None:
     assert Variable("a").size == 1
     assert Variable("w", (2, 3)).size == 6
     assert Variable("e", (0, 4)).size == 0
-    v = Variable("w", [np.int64(2), 3])  # pyright: ignore[reportArgumentType]
+    v = Variable("w", [np.int64(2), 3])
     assert v.shape == (2, 3)
     assert all(type(n) is int for n in v.shape)
 
@@ -59,7 +59,7 @@ def test_variable_layout_rejects() -> None:
 def test_variable_layout_names_sizes_and_slices() -> None:
     """Check the names, sizes, flat length, and each variable's slice."""
     as_list = list(VARIABLES)
-    variable_layout = VariableLayout(as_list)  # pyright: ignore[reportArgumentType]
+    variable_layout = VariableLayout(as_list)
     assert variable_layout == VARIABLE_LAYOUT
     assert variable_layout.variables == VARIABLES
     assert VARIABLE_LAYOUT.names == ("a", "w", "b")
@@ -107,7 +107,7 @@ def test_unflatten_rejects_wrong_length() -> None:
         VARIABLE_LAYOUT.unflatten(np.zeros(7))
     with pytest.raises(ValueError, match="8 values"):
         scalar = np.float64(0.0)
-        VARIABLE_LAYOUT.unflatten(scalar)  # pyright: ignore[reportArgumentType]
+        VARIABLE_LAYOUT.unflatten(scalar)
 
 
 @pytest.mark.parametrize(
