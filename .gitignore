@@ -3,19 +3,15 @@
 # SPDX-License-Identifier: CC0-1.0
 
 # Generated files
-/generated_data/
-
-# Saved runs of the benchmarks (machine-specific)
 /.benchmarks/
-
-# Agent logs of the impl-feature skill
-/logs/impl/
-
-# Runs (e.g., MCMC)
+/generated_data/
 /runs/
 
 # Temporary files
-/tmp/
+/SCRATCH/
+
+# Agent logs
+/.agents/logs/
 
 #
 # OS and Editors
