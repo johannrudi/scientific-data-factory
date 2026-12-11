@@ -391,14 +391,10 @@ def test_invalid_configs_raise() -> None:
         run_sampler(TARGET, EmceeConfig(), 10, seed=0, n_processes=0, progress=False)
 
 
-def test_configs_name_their_package() -> None:
-    """The registry keys are the packages, and a non-config is rejected."""
-    assert list(SAMPLER_CONFIGS) == ["emcee", "reddemcee", "pints"]
+def test_registry_keys_are_the_packages() -> None:
+    """Each registry key, the config name users write, is its config's package."""
     for package, cls in SAMPLER_CONFIGS.items():
         assert cls.package == package
-        assert issubclass(cls, SamplerConfig)
-    with pytest.raises(TypeError, match="unknown sampler config dict"):
-        run_sampler(TARGET, {"n_walkers": 4}, 10, seed=0, progress=False)
 
 
 def test_missing_package_names_extra(monkeypatch: pytest.MonkeyPatch) -> None:

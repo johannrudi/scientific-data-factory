@@ -338,7 +338,7 @@ Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`
 | `test_seeded_global_numpy_restores_on_error` | `seeded_global_numpy` restores the global state when its body raises. |
 | `test_reddemcee_rejects_hot_chain` | A ladder whose index 0 does not end at `beta = 1` raises `RuntimeError`. |
 | `test_invalid_configs_raise` | Unknown moves or methods, `SliceRankShrinkingMCMC`, too few walkers for emcee, steps not a multiple of `steps_per_sweep`, and small counts raise. |
-| `test_configs_name_their_package` | Each key of `SAMPLER_CONFIGS` is its config's `package`, every config is a `SamplerConfig`, and `run_sampler` rejects an object that is no `SamplerConfig` with `TypeError`. |
+| `test_registry_keys_are_the_packages` | Each key of `SAMPLER_CONFIGS` is its config's `package`. |
 | `test_missing_package_names_extra` | A missing package raises `ImportError` naming the `mcmc` extra. |
 | `test_acceptance_fraction_counts_moves` | The acceptance fraction, the fallback for PINTS methods without a rate, counts the steps in which any coordinate changed. |
 
@@ -433,7 +433,7 @@ Code under test: `variable.py` (`Variable`, `VariableLayout`), on the layout of 
 | `test_variable_rejects` | An empty name or a negative dimension raises `ValueError`, a non-integer dimension `TypeError`. |
 | `test_variable_to_dict` | `to_dict` gives the JSON form of variables and of state variables with the shape of a rectilinear and a time grid. |
 | `test_variable_layout_rejects` | A variable layout with duplicate names or without variables raises. |
-| `test_variable_layout_names_sizes_and_slices` | A list of variables is stored as a tuple, and `names`, `sizes`, `n_values`, and `slices` are right. |
+| `test_variable_layout_names_sizes_and_slices` | `names`, `sizes`, `n_values`, and `slices` are right. |
 | `test_unflatten_single_row` | `unflatten` splits one row into views of each variable's shape. |
 | `test_flatten_unflatten_round_trip_with_batch` | `flatten` inverts `unflatten` exactly on leading batch axes. |
 | `test_flatten_from_nested_lists` | `flatten` takes floats and nested lists in any key order. |

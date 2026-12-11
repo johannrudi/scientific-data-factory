@@ -14,42 +14,48 @@ of length ``n_values``. The ``params`` file, the full parameter vector,
 
 import math
 import operator
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, SupportsIndex
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Variable:
-    """Named array of fixed shape; the default shape ``()`` is a scalar.
+    """Named array of fixed shape; the default shape `()` is a scalar.
 
     Attributes:
         name: Variable name.
-        shape: Array shape; any sequence of non-negative integers is converted
-            to a tuple of ints.
+        shape: Array shape as a tuple of Python ints.
     """
 
     name: str
-    shape: tuple[int, ...] = ()
+    shape: tuple[int, ...]
 
-    def __post_init__(self) -> None:
+    def __init__(self, name: str, shape: Iterable[SupportsIndex] = ()) -> None:
         """Validate the name and the shape, and store the shape as a tuple.
+
+        Args:
+            name: Variable name.
+            shape: Any sequence of non-negative integers, numpy integers
+                included; converted to a tuple of Python ints, so the record
+                and the spec hash see no numpy types.
 
         Raises:
             ValueError: If the name is empty or a dimension is negative.
             TypeError: If a dimension is not an integer.
         """
-        if not self.name:
+        if not name:
             raise ValueError("variable name must not be empty")
-        shape = tuple(operator.index(n) for n in self.shape)
-        if any(n < 0 for n in shape):
+        dims = tuple(operator.index(n) for n in shape)
+        if any(n < 0 for n in dims):
             raise ValueError(
-                f"shape of variable {self.name!r} must be non-negative, got {shape}"
+                f"shape of variable {name!r} must be non-negative, got {dims}"
             )
-        object.__setattr__(self, "shape", shape)
+        object.__setattr__(self, "name", name)
+        object.__setattr__(self, "shape", dims)
 
     @property
     def size(self) -> int:
@@ -70,25 +76,22 @@ class VariableLayout:
     """Layout of variables in a flat vector, in order, each flattened in C order.
 
     Attributes:
-        variables: At least one variable, with unique names; any sequence is
-            converted to a tuple.
+        variables: At least one variable, with unique names.
     """
 
     variables: tuple[Variable, ...]
 
     def __post_init__(self) -> None:
-        """Validate the variables and store them as a tuple.
+        """Validate the variables.
 
         Raises:
             ValueError: If there is no variable or two variables share a name.
         """
-        variables = tuple(self.variables)
-        if not variables:
+        if not self.variables:
             raise ValueError("a variable layout needs at least one variable")
-        names = [v.name for v in variables]
+        names = [v.name for v in self.variables]
         if len(set(names)) != len(names):
             raise ValueError(f"duplicate variable names: {names}")
-        object.__setattr__(self, "variables", variables)
 
     @property
     def names(self) -> tuple[str, ...]:

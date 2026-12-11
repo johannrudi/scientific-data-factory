@@ -279,19 +279,6 @@ SAMPLER_CONFIGS: Mapping[str, type[SamplerConfig]] = {
 }
 
 
-def _check_config(config: object) -> None:
-    """Check that an object is a sampler config.
-
-    Args:
-        config: Object passed as a sampler config.
-
-    Raises:
-        TypeError: If ``config`` is no ``SamplerConfig``.
-    """
-    if not isinstance(config, SamplerConfig):
-        raise TypeError(f"unknown sampler config {type(config).__name__}")
-
-
 def require_package(config: SamplerConfig) -> None:
     """Check that the package of a config is installed, without importing it.
 
@@ -301,9 +288,7 @@ def require_package(config: SamplerConfig) -> None:
     Raises:
         ImportError: If ``importlib.util.find_spec`` finds no package; the
             message names the extra to install.
-        TypeError: If ``config`` is no sampler config.
     """
-    _check_config(config)
     package = type(config).package
     if importlib.util.find_spec(package) is None:
         raise ImportError(f"{package} is not installed; {_EXTRA_HINT}")
@@ -373,9 +358,7 @@ def run_sampler(
         ImportError: If the package is missing; the message names the extra
             (``uv sync --extra mcmc`` or
             ``pip install scientific-data-factory[mcmc]``).
-        TypeError: If ``config`` is no sampler config.
     """
-    _check_config(config)
     _check_at_least(n_steps, 1, "n_steps")
     _check_at_least(n_processes, 1, "n_processes")
     config.validate(target.n_params, n_steps)

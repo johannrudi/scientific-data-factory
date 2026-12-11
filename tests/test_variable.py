@@ -58,10 +58,6 @@ def test_variable_layout_rejects() -> None:
 
 def test_variable_layout_names_sizes_and_slices() -> None:
     """Check the names, sizes, flat length, and each variable's slice."""
-    as_list = list(VARIABLES)
-    variable_layout = VariableLayout(as_list)
-    assert variable_layout == VARIABLE_LAYOUT
-    assert variable_layout.variables == VARIABLES
     assert VARIABLE_LAYOUT.names == ("a", "w", "b")
     assert VARIABLE_LAYOUT.sizes == (1, 6, 1)
     assert VARIABLE_LAYOUT.n_values == 8
@@ -106,8 +102,7 @@ def test_unflatten_rejects_wrong_length() -> None:
     with pytest.raises(ValueError, match="8 values"):
         VARIABLE_LAYOUT.unflatten(np.zeros(7))
     with pytest.raises(ValueError, match="8 values"):
-        scalar = np.float64(0.0)
-        VARIABLE_LAYOUT.unflatten(scalar)
+        VARIABLE_LAYOUT.unflatten(np.zeros(()))
 
 
 @pytest.mark.parametrize(

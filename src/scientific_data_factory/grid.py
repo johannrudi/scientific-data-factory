@@ -19,43 +19,50 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from scientific_data_factory.frozen import Frozen
 from scientific_data_factory.naming import check_axis_name
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, init=False)
 class Axis:
     """Named coordinate with explicit, strictly increasing points.
 
     Attributes:
         name: Axis name; also the datatype of its coordinate file.
-        points: The coordinates; any 1-D sequence of numbers is converted to a
-            tuple of Python floats.
+        points: The coordinates as a tuple of Python floats.
     """
 
     name: str
     points: tuple[float, ...]
 
-    def __post_init__(self) -> None:
+    def __init__(self, name: str, points: ArrayLike) -> None:
         """Validate the name and the points, and store the points as floats.
+
+        Args:
+            name: Axis name.
+            points: Any 1-D sequence or array of numbers; converted to a tuple
+                of Python floats, so the record and the spec hash see no numpy
+                types.
 
         Raises:
             ValueError: If the name is not a valid axis name
-                (``naming.check_axis_name``), or the points are not 1-D, empty,
+                (`naming.check_axis_name`), or the points are not 1-D, empty,
                 not finite, or not strictly increasing.
         """
-        check_axis_name(self.name)
-        values = np.asarray(self.points, dtype=np.float64)
+        check_axis_name(name)
+        values = np.asarray(points, dtype=np.float64)
         if values.ndim != 1 or values.size < 1:
             raise ValueError(
-                f"axis {self.name!r} needs a 1-D sequence of at least 1 point, "
+                f"axis {name!r} needs a 1-D sequence of at least 1 point, "
                 f"got shape {values.shape}"
             )
         if not np.all(np.isfinite(values)):
-            raise ValueError(f"axis {self.name!r} has non-finite points")
+            raise ValueError(f"axis {name!r} has non-finite points")
         if not np.all(np.diff(values) > 0):
-            raise ValueError(f"axis {self.name!r} points must be strictly increasing")
+            raise ValueError(f"axis {name!r} points must be strictly increasing")
+        object.__setattr__(self, "name", name)
         object.__setattr__(self, "points", tuple(values.tolist()))
 
 
