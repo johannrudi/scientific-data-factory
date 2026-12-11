@@ -33,7 +33,7 @@ def test_timegrid_has_exactly_nt_points(grid: TimeGrid, last: float) -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [dict(Nt=0, dt=0.1), dict(Nt=5, dt=0.0), dict(Nt=5, dt=-1.0)]
+    "kwargs", [{"Nt": 0, "dt": 0.1}, {"Nt": 5, "dt": 0.0}, {"Nt": 5, "dt": -1.0}]
 )
 def test_timegrid_rejects(kwargs: dict) -> None:
     """Check that an invalid grid raises."""

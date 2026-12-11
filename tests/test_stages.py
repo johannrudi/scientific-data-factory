@@ -34,14 +34,14 @@ from scientific_data_factory.variable import Variable
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
     """Return a run config for the test split with spec defaults."""
-    base: dict[str, Any] = dict(
-        split="test",
-        n_samples=spec.splits["test"],
-        n_replicas=spec.n_replicas,
-        grid=spec.grid,
-        seed=spec.seed,
-        save_dir=save_dir,
-    )
+    base: dict[str, Any] = {
+        "split": "test",
+        "n_samples": spec.splits["test"],
+        "n_replicas": spec.n_replicas,
+        "grid": spec.grid,
+        "seed": spec.seed,
+        "save_dir": save_dir,
+    }
     return RunConfig(**{**base, **kwargs})
 
 
@@ -311,7 +311,7 @@ def test_states_without_params_names_command(
 
 @pytest.mark.parametrize(
     "kwargs",
-    [dict(n_samples=0), dict(n_replicas=0), dict(block_rows=0), dict(n_processes=0)],
+    [{"n_samples": 0}, {"n_replicas": 0}, {"block_rows": 0}, {"n_processes": 0}],
 )
 def test_run_config_reject(toy_spec: FactorySpec, tmp_path: Path, kwargs: dict) -> None:
     """Check that an invalid run config raises."""

@@ -61,10 +61,12 @@ def test_incomplete_write_leaves_nothing(tmp_path: Path, how: str) -> None:
         writer.write(slice(0, 1), block)
         writer.abort()
     else:
-        with pytest.raises(RuntimeError, match="boom"):
-            with writing(NpyStore(), path, (2, 2), np.float32) as w:
-                w.write(slice(0, 1), block)
-                raise RuntimeError("boom")
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            writing(NpyStore(), path, (2, 2), np.float32) as w,
+        ):
+            w.write(slice(0, 1), block)
+            raise RuntimeError("boom")
     assert leftovers(tmp_path / "out") == []
 
 
@@ -117,9 +119,11 @@ def test_failing_close_leaves_nothing(tmp_path: Path) -> None:
             """Raise an error, as the store is never read."""
             raise NotImplementedError
 
-    with pytest.raises(OSError, match="disk full"):
-        with writing(FailingStore(), tmp_path / "a.npy", (1,), np.float32):
-            pass
+    with (
+        pytest.raises(OSError, match="disk full"),
+        writing(FailingStore(), tmp_path / "a.npy", (1,), np.float32),
+    ):
+        pass
     assert leftovers(tmp_path) == []
 
 
@@ -162,11 +166,11 @@ def test_summary_sees_stored_values(tmp_path: Path) -> None:
     """Check that the summary describes the values after the cast to the file dtype."""
     fed = SummaryAccumulator(VariableLayout((Variable("a"), Variable("b"))))
     block = np.array([[1.0, 1e300], [3.0, 2.0]], dtype=np.float64)
-    with np.errstate(over="ignore"):
-        with writing(
-            NpyStore(), tmp_path / "a.npy", (2, 2), np.float32, summary=fed
-        ) as w:
-            w.write(slice(0, 2), block)
+    with (
+        np.errstate(over="ignore"),
+        writing(NpyStore(), tmp_path / "a.npy", (2, 2), np.float32, summary=fed) as w,
+    ):
+        w.write(slice(0, 2), block)
     result = fed.result()
     assert result["count_nan"] == [0, 1]
     assert result["max"] == [3.0, 2.0]
@@ -191,9 +195,11 @@ def test_info_raises_before_close_and_after_abort(tmp_path: Path) -> None:
         with pytest.raises(RuntimeError, match="not finished"):
             _ = w.info
         w.write(slice(0, 1), np.ones((1, 2), dtype=np.float32))
-    with pytest.raises(ValueError, match="boom"):
-        with writing(NpyStore(), tmp_path / "b.npy", (1, 2), np.float32) as w:
-            raise ValueError("boom")
+    with (
+        pytest.raises(ValueError, match="boom"),
+        writing(NpyStore(), tmp_path / "b.npy", (1, 2), np.float32) as w,
+    ):
+        raise ValueError("boom")
     with pytest.raises(RuntimeError, match="not finished"):
         _ = w.info
 
@@ -209,7 +215,9 @@ def test_failing_hash_leaves_nothing(
 
     monkeypatch.setattr("scientific_data_factory.io.sha256_file", fail)
     path = tmp_path / "out" / "a.npy"
-    with pytest.raises(OSError, match="read error"):
-        with writing(NpyStore(), path, (1, 2), np.float32) as w:
-            w.write(slice(0, 1), np.ones((1, 2), dtype=np.float32))
+    with (
+        pytest.raises(OSError, match="read error"),
+        writing(NpyStore(), path, (1, 2), np.float32) as w,
+    ):
+        w.write(slice(0, 1), np.ones((1, 2), dtype=np.float32))
     assert leftovers(tmp_path / "out") == []

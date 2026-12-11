@@ -1095,8 +1095,7 @@ def _report_diagnostics(
         acceptance: Acceptance fraction per chain, ``None`` where not finite.
     """
     print(
-        f"diagnostics (discard {diagnostics['discard']}, kept "
-        f"{diagnostics['n_kept']}):"
+        f"diagnostics (discard {diagnostics['discard']}, kept {diagnostics['n_kept']}):"
     )
     rhat = diagnostics["split_rhat"]
     tau = diagnostics["autocorr_time"]

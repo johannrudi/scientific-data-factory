@@ -12,6 +12,7 @@ import subprocess
 import sys
 import types
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -246,8 +247,7 @@ def test_stage_fields_cover_the_spec() -> None:
     finalize = STAGE_SPEC_FIELDS["finalize"]
     for f in dataclasses.fields(FactorySpec):
         assert (f.name in finalize) != (f.name in RUN_DEFAULT_FIELDS), f.name
-    stages = list(STAGE_SPEC_FIELDS.values())
-    for previous, current in zip(stages, stages[1:]):
+    for previous, current in pairwise(STAGE_SPEC_FIELDS.values()):
         assert current[: len(previous)] == previous
 
 

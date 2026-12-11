@@ -297,11 +297,11 @@ def test_field_on_time_grid() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(nu=1.0),
-        dict(stddev=0.0),
-        dict(length_scale=-1.0),
-        dict(jitter=-1.0),
-        dict(name=""),
+        {"nu": 1.0},
+        {"stddev": 0.0},
+        {"length_scale": -1.0},
+        {"jitter": -1.0},
+        {"name": ""},
     ],
 )
 def test_field_rejects(kwargs: dict[str, Any]) -> None:
@@ -483,30 +483,30 @@ def test_rbf_log_density_matches_scipy() -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(axis_names=()),
-        dict(axis_names=("x", "x")),
-        dict(axis_names=("1x", "y")),
-        dict(lower=(0.0,)),
-        dict(n_centers=(2, 2, 2)),
-        dict(n_centers=(2, 0)),
-        dict(upper=(0.0, 1.0)),
-        dict(lower=(1.0, 0.0), upper=(0.0, 1.0), n_centers=(1, 2)),
-        dict(stddev=0.0),
-        dict(length_scale=-1.0),
-        dict(kernel="matern"),
-        dict(weight_distribution="uniform"),
-        dict(name=""),
+        {"axis_names": ()},
+        {"axis_names": ("x", "x")},
+        {"axis_names": ("1x", "y")},
+        {"lower": (0.0,)},
+        {"n_centers": (2, 2, 2)},
+        {"n_centers": (2, 0)},
+        {"upper": (0.0, 1.0)},
+        {"lower": (1.0, 0.0), "upper": (0.0, 1.0), "n_centers": (1, 2)},
+        {"stddev": 0.0},
+        {"length_scale": -1.0},
+        {"kernel": "matern"},
+        {"weight_distribution": "uniform"},
+        {"name": ""},
     ],
 )
 def test_rbf_rejects(kwargs: dict[str, Any]) -> None:
     """Check that invalid RBF settings raise."""
-    base: dict[str, Any] = dict(
-        name="w",
-        axis_names=("x", "y"),
-        lower=(0.0, 0.0),
-        upper=(1.0, 1.0),
-        n_centers=(2, 2),
-    )
+    base: dict[str, Any] = {
+        "name": "w",
+        "axis_names": ("x", "y"),
+        "lower": (0.0, 0.0),
+        "upper": (1.0, 1.0),
+        "n_centers": (2, 2),
+    }
     with pytest.raises(ValueError):
         RBFFieldPrior(**{**base, **kwargs})
 
@@ -559,9 +559,13 @@ def test_rbf_gaussian_covariance_is_squared_exponential() -> None:
 
 def test_rbf_halfnormal_sample_is_abs_of_gaussian() -> None:
     """Check that half-normal weights are the absolute Gaussian draws, with their moments."""
-    kwargs: dict[str, Any] = dict(
-        name="w", axis_names=("x",), lower=(0.0,), upper=(1.0,), n_centers=(6,)
-    )
+    kwargs: dict[str, Any] = {
+        "name": "w",
+        "axis_names": ("x",),
+        "lower": (0.0,),
+        "upper": (1.0,),
+        "n_centers": (6,),
+    }
     gaussian = RBFFieldPrior(**kwargs, stddev=2.0)
     halfnormal = RBFFieldPrior(**kwargs, stddev=2.0, weight_distribution="halfnormal")
     s = halfnormal.sample(20000, np.random.default_rng(1), "train")
@@ -618,9 +622,13 @@ def test_rbf_positive_weights_give_positive_field(
 
 def test_rbf_lognormal_sample_is_exp_of_gaussian() -> None:
     """Check that log-normal weights are the exponentials of the Gaussian draws."""
-    kwargs: dict[str, Any] = dict(
-        name="w", axis_names=("x",), lower=(0.0,), upper=(1.0,), n_centers=(6,)
-    )
+    kwargs: dict[str, Any] = {
+        "name": "w",
+        "axis_names": ("x",),
+        "lower": (0.0,),
+        "upper": (1.0,),
+        "n_centers": (6,),
+    }
     gaussian = RBFFieldPrior(**kwargs, stddev=0.5)
     lognormal = RBFFieldPrior(**kwargs, stddev=0.5, weight_distribution="lognormal")
     s = lognormal.sample(20000, np.random.default_rng(1), "train")

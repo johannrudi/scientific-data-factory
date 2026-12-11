@@ -56,10 +56,9 @@ def test_workers_are_spawned(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_exit_terminates_workers() -> None:
     """Check that an exception inside the block stops running workers at once."""
     start = time.monotonic()
-    with pytest.raises(RuntimeError, match="leave"):
-        with process_pool(2) as pool:
-            assert pool is not None
-            pool.map_async(sleep_long, range(2))
-            raise RuntimeError("leave the block")
+    with pytest.raises(RuntimeError, match="leave"), process_pool(2) as pool:
+        assert pool is not None
+        pool.map_async(sleep_long, range(2))
+        raise RuntimeError("leave the block")
     assert time.monotonic() - start < 20
     assert multiprocessing.active_children() == []

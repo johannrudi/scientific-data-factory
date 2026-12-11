@@ -7,7 +7,7 @@
 import json
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
@@ -57,7 +57,7 @@ class RecordingPTSampler(reddemcee.PTSampler):
             ``global_state`` of NumPy.
     """
 
-    records: list[dict[str, Any]] = []
+    records: ClassVar[list[dict[str, Any]]] = []
 
     def __init__(
         self,
@@ -345,10 +345,9 @@ def test_seeded_global_numpy_restores_on_error() -> None:
     """``seeded_global_numpy`` restores the global state when its body raises."""
     np.random.seed(321)
     before = np.random.get_state()
-    with pytest.raises(RuntimeError, match="inside"):
-        with seeded_global_numpy(1):
-            np.random.uniform(size=3)
-            raise RuntimeError("inside")
+    with pytest.raises(RuntimeError, match="inside"), seeded_global_numpy(1):
+        np.random.uniform(size=3)
+        raise RuntimeError("inside")
     assert_same_state(np.random.get_state(), before)
 
 

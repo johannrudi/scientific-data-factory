@@ -12,32 +12,47 @@ from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 
 
+def ar1_mvn_logpdf(
+    predicted: np.ndarray, observed: np.ndarray, sigma: np.ndarray, rho: float
+) -> float:
+    """Return the summed multivariate normal log density of the AR(1) residual.
+
+    Args:
+        predicted: Predicted states, shape `(n_vars, nt)`.
+        observed: Observed states, shape `(n_vars, nt)`.
+        sigma: Noise standard deviation per variable, shape `(n_vars,)`.
+        rho: AR(1) coefficient; the covariance is `sigma**2 * rho**|i - j|`.
+
+    Returns:
+        The log density, summed over the variables.
+    """
+    n_vars, nt = observed.shape
+    lags = np.abs(np.subtract.outer(np.arange(nt), np.arange(nt)))
+    return sum(
+        float(
+            scipy.stats.multivariate_normal.logpdf(
+                predicted[k] - observed[k],
+                mean=np.zeros(nt),
+                cov=sigma[k] ** 2 * rho**lags,
+            )
+        )
+        for k in range(n_vars)
+    )
+
+
 def test_ar1_log_likelihood_matches_multivariate_normal() -> None:
     """Check that AR(1) log-likelihood differences equal the multivariate normal ones."""
     rng = np.random.default_rng(42)
     n_vars, nt = 3, 12
-    lags = np.abs(np.subtract.outer(np.arange(nt), np.arange(nt)))
     for rho in (-0.8, 0.0, 0.3, 0.95):
         noise = AR1Noise(noise_level=0.1, rho=rho)
         sigma = rng.uniform(0.2, 2.0, n_vars)
         observed = rng.normal(size=(n_vars, nt))
         pred_a = observed + rng.normal(size=(n_vars, nt))
         pred_b = observed + rng.normal(size=(n_vars, nt))
-
-        def mvn_logpdf(predicted: np.ndarray) -> float:
-            """Return the summed multivariate normal log density of the residual."""
-            return sum(
-                float(
-                    scipy.stats.multivariate_normal.logpdf(
-                        predicted[k] - observed[k],
-                        mean=np.zeros(nt),
-                        cov=sigma[k] ** 2 * rho**lags,
-                    )
-                )
-                for k in range(n_vars)
-            )
-
-        expected = mvn_logpdf(pred_a) - mvn_logpdf(pred_b)
+        expected = ar1_mvn_logpdf(pred_a, observed, sigma, rho) - ar1_mvn_logpdf(
+            pred_b, observed, sigma, rho
+        )
         actual = noise.log_likelihood(pred_a, observed, sigma) - noise.log_likelihood(
             pred_b, observed, sigma
         )

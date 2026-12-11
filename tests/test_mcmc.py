@@ -194,8 +194,10 @@ REDDEMCEE_SWEEP = [
         (
             [("n_walkers = 4", "n_walkers = 3")],
             "sampler",
-            "2 * 2 = 4, for emcee; got 3 (the prior's flat layout has 2 values: "
-            "alpha, beta)",
+            (
+                "2 * 2 = 4, for emcee; got 3 (the prior's flat layout has 2 values: "
+                "alpha, beta)"
+            ),
         ),
         (REDDEMCEE_SWEEP, "sampler", "not a multiple of steps_per_sweep 3"),
     ],

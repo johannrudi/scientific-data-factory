@@ -24,7 +24,6 @@ from tqdm import tqdm
 from scientific_data_factory.factory import FactorySpec, embed
 from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import (
-    ArrayInfo,
     ArrayStore,
     NpyStore,
     factory_dir,

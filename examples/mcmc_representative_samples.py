@@ -20,8 +20,9 @@ Prepare (default):
 - read the representative points from the record of the data set
   (``index_sets[subset]["representative"]["rows"]``) and the params file of the
   split that holds the subset
-- check that the base config has one ``theta_true`` line with the parameter
-  names of the data set
+- check that the base config has one ``theta_true`` line, that it is a valid
+  config of the factory (as ``data-factory <factory> mcmc`` reads it), and that
+  the factory's prior has the parameter names of the data set
 - write one config per point to ``<save-dir>/<factory>/configs/{run_prefix}{row}.toml``,
   the base TOML with only the ``theta_true`` line replaced; the config's stem is
   the run name, so every run's sidecar records the ``theta_true`` that it used
@@ -65,7 +66,10 @@ from typing import Any
 
 import numpy as np
 
-from scientific_data_factory.mcmc import RHAT_WARN
+from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.factory import FactorySpec
+from scientific_data_factory.mcmc import RHAT_WARN, load_mcmc_config
+from scientific_data_factory.variable import VariableLayout
 
 THETA_TRUE_LINE = re.compile(r"^theta_true\s*=.*$", re.MULTILINE)
 
@@ -229,30 +233,38 @@ def format_theta_true(names: list[str], theta: np.ndarray) -> str:
     return f"theta_true = {{ {entries} }}"
 
 
-def check_base_config(base_config: Path, base_text: str, names: list[str]) -> None:
-    """Check that the base config fits the parameters of the data set.
+def check_base_config(
+    base_config: Path, base_text: str, spec: FactorySpec, names: list[str]
+) -> None:
+    """Check that the base config is valid and fits the parameters of the data set.
 
     Args:
-        base_config: Path of the base config, for the messages.
+        base_config: Path of the base config.
         base_text: Content of the base config file.
+        spec: Factory spec of the data set, as `data-factory <factory> mcmc`
+            uses it.
         names: Parameter names of the data set.
 
     Raises:
-        ValueError: If the base has not exactly one ``theta_true`` line, or its
-            ``observation.theta_true`` names differ from the parameter names.
+        ValueError: If the base has not exactly one `theta_true` line,
+            `load_mcmc_config` rejects it, or the prior's variables differ from
+            the parameter names of the data set.
     """
     n = len(THETA_TRUE_LINE.findall(base_text))
     if n != 1:
         raise ValueError(
             f"{base_config}: needs exactly one single-line theta_true, found {n}"
         )
-    theta = tomllib.loads(base_text).get("observation", {}).get("theta_true")
-    if not isinstance(theta, dict):
-        raise ValueError(f"{base_config}: observation.theta_true is no table")
-    if set(theta) != set(names):
+
+    # check the whole config as every run does, theta_true names included
+    load_mcmc_config(base_config, spec)
+
+    # check that the data set was generated with the prior of the spec
+    prior_names = list(VariableLayout(spec.prior.variables).names)
+    if prior_names != names:
         raise ValueError(
-            f"{base_config}: observation.theta_true names {list(theta)} differ from "
-            f"the parameter names of the data set {names}"
+            f"the parameter names of the data set {names} differ from the "
+            f"variables of the {spec.name} prior {prior_names}"
         )
 
 
@@ -305,7 +317,8 @@ def prepare(
     """
     names, rows, thetas = read_representative_points(args.data_dir, record, args.subset)
     base_text = args.base_config.read_text()
-    check_base_config(args.base_config, base_text, names)
+    spec = FACTORIES[record["factory"]]
+    check_base_config(args.base_config, base_text, spec, names)
     config_dir = run_dir / "configs"
     config_dir.mkdir(parents=True, exist_ok=True)
     points = []

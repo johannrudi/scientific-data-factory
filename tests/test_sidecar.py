@@ -43,14 +43,14 @@ from scientific_data_factory.variable import Variable
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
     """Return a run config for the test split with spec defaults."""
-    base: dict[str, Any] = dict(
-        split="test",
-        n_samples=spec.splits["test"],
-        n_replicas=spec.n_replicas,
-        grid=spec.grid,
-        seed=spec.seed,
-        save_dir=save_dir,
-    )
+    base: dict[str, Any] = {
+        "split": "test",
+        "n_samples": spec.splits["test"],
+        "n_replicas": spec.n_replicas,
+        "grid": spec.grid,
+        "seed": spec.seed,
+        "save_dir": save_dir,
+    }
     return RunConfig(**{**base, **kwargs})
 
 
@@ -344,14 +344,14 @@ def test_provenance_sidecar_uses_hash_stage(
     with writing(NpyStore(), path, (2, 1), np.float32) as w:
         w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
     prov = Provenance.start(toy_spec, {"params": "hp", "states": "hs"})
-    common: dict[str, Any] = dict(
-        store_format="npy",
-        columns=(Variable("a"),),
-        summary=None,
-        inputs=[],
-        config={},
-        seed=None,
-    )
+    common: dict[str, Any] = {
+        "store_format": "npy",
+        "columns": (Variable("a"),),
+        "summary": None,
+        "inputs": [],
+        "config": {},
+        "seed": None,
+    }
     prov.sidecar(w.info, stage="mcmc", hash_stage="states", **common)
     data = read_sidecar(path)
     assert data["spec_sha256"] == "hs"

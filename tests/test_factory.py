@@ -90,9 +90,12 @@ GRID = TimeGrid(Nt=10, dt=0.1)
 
 def make_spec(**kwargs: Any) -> FactorySpec:
     """Build a valid dummy spec with overridden fields."""
-    base: dict[str, Any] = dict(
-        name="dummy", prior=PRIOR, model=DummyModel(), grid=GRID
-    )
+    base: dict[str, Any] = {
+        "name": "dummy",
+        "prior": PRIOR,
+        "model": DummyModel(),
+        "grid": GRID,
+    }
     return FactorySpec(**{**base, **kwargs})
 
 
@@ -134,42 +137,42 @@ def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) 
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
-        (dict(name="Bad_Name"), "factory name"),
+        ({"name": "Bad_Name"}, "factory name"),
         (
-            dict(
-                prior=GaussianPrior(
+            {
+                "prior": GaussianPrior(
                     variables=(Variable("zz"),), mean=(0.0,), stddev=(1.0,)
                 )
-            ),
+            },
             "prior variable 'zz' is no model parameter",
         ),
         (
-            dict(
-                prior=GaussianPrior(
+            {
+                "prior": GaussianPrior(
                     variables=(Variable("a", (2,)),), mean=(0.0,), stddev=(1.0,)
                 )
-            ),
+            },
             r"prior variable 'a' has shape \(2,\)",
         ),
-        (dict(model=MisorderedDummy()), "nominal keys"),
+        ({"model": MisorderedDummy()}, "nominal keys"),
         (
-            dict(
-                accept=lambda p: np.ones(len(p), dtype=bool),
-                prior=LoadedParams((Variable("a"),), {}),
-            ),
+            {
+                "accept": lambda p: np.ones(len(p), dtype=bool),
+                "prior": LoadedParams((Variable("a"),), {}),
+            },
             "accept",
         ),
-        (dict(splits={"Bad_Split": 5}), "split"),
-        (dict(splits={"train": 0}), "split"),
-        (dict(splits={"train": 2.5}), "split"),
-        (dict(splits={"train": True}), "split"),
-        (dict(n_replicas=0), "n_replicas"),
-        (dict(validation_fraction=1.0), "validation_fraction"),
-        (dict(validation_fraction=-0.1), "validation_fraction"),
-        (dict(scaling={"params": "minmax"}), "scaling method"),
-        (dict(scaling={"inputs": "none"}), "scaling key"),
-        (dict(splits={"test": 5}), "'train'"),
-        (dict(splits={"train": 5, "validation": 2}), "'validation' is reserved"),
+        ({"splits": {"Bad_Split": 5}}, "split"),
+        ({"splits": {"train": 0}}, "split"),
+        ({"splits": {"train": 2.5}}, "split"),
+        ({"splits": {"train": True}}, "split"),
+        ({"n_replicas": 0}, "n_replicas"),
+        ({"validation_fraction": 1.0}, "validation_fraction"),
+        ({"validation_fraction": -0.1}, "validation_fraction"),
+        ({"scaling": {"params": "minmax"}}, "scaling method"),
+        ({"scaling": {"inputs": "none"}}, "scaling key"),
+        ({"splits": {"test": 5}}, "'train'"),
+        ({"splits": {"train": 5, "validation": 2}}, "'validation' is reserved"),
     ],
 )
 def test_spec_rejects(kwargs: dict, match: str) -> None:
@@ -181,13 +184,13 @@ def test_spec_rejects(kwargs: dict, match: str) -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(model=StochasticDummy(), n_replicas=3),
-        dict(prior=LoadedParams((Variable("a"),), {"train": Path("x.npy")})),
-        dict(splits={"train": np.int64(5)}),
-        dict(
-            model=ArrayDummy(),
-            prior=GaussianPrior((Variable("w", (2, 3)),), (0.0,), (1.0,)),
-        ),
+        {"model": StochasticDummy(), "n_replicas": 3},
+        {"prior": LoadedParams((Variable("a"),), {"train": Path("x.npy")})},
+        {"splits": {"train": np.int64(5)}},
+        {
+            "model": ArrayDummy(),
+            "prior": GaussianPrior((Variable("w", (2, 3)),), (0.0,), (1.0,)),
+        },
     ],
 )
 def test_spec_accepts(kwargs: dict) -> None:
@@ -217,12 +220,14 @@ class DuckModel:
     ("kwargs", "match"),
     [
         (
-            dict(model=DuckModel()),
-            r"^factory 'dummy': model DuckModel is no Model; subclass "
-            r"scientific_data_factory\.model\.Model$",
+            {"model": DuckModel()},
+            (
+                r"^factory 'dummy': model DuckModel is no Model; subclass "
+                r"scientific_data_factory\.model\.Model$"
+            ),
         ),
-        (dict(grid=(0.0, 0.1)), "grid tuple is no Grid"),
-        (dict(statistics=("mean",)), "statistics tuple is no Statistics"),
+        ({"grid": (0.0, 0.1)}, "grid tuple is no Grid"),
+        ({"statistics": ("mean",)}, "statistics tuple is no Statistics"),
     ],
 )
 def test_spec_rejects_components_without_interface(kwargs: dict, match: str) -> None:

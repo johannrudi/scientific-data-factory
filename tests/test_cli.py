@@ -93,7 +93,9 @@ def test_help_shows_spec_defaults(
         ("--save-dir", "generated_data"),
     ]:
         # find the first default after the option, possibly on the next line
-        match = re.search(rf"^\s+{flag}\b.*?\(default: ([^)]*)\)", out, re.M | re.S)
+        match = re.search(
+            rf"^\s+{flag}\b.*?\(default: ([^)]*)\)", out, re.MULTILINE | re.DOTALL
+        )
         assert match is not None
         assert match.group(1) == default
     assert "test=4, train=6" in out

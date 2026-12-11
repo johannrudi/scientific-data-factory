@@ -135,14 +135,14 @@ lo, hi = record["subsets"]["validation"]["rows"]
 param_val = param[lo:hi]
 s = record["scales"]["params"]
 param_val_scaled = (param_val + np.array(s["add"])) * np.array(s["mult"])
-rep = record["index_sets"]["validation"]["representative"]["rows"]   # absolute rows
+rep = record["index_sets"]["validation"]["representative"]["rows"]  # absolute rows
 
 # with replicas, the same fields are row ranges and absolute rows; to group replicas, reshape
 files = Path("generated_data/ar1")
 record = json.loads((files / "ar1_record_R10_nvars2_Nt2000_dt0.2.json").read_text())
 R = record["config"]["n_replicas"]
 state = np.load(files / "ar1_train_N2000_R10_states_nvars2_Nt2000_dt0.2.npy")
-state_by_sample = state.reshape(-1, R, *state.shape[1:])   # (n_samples, R, n_vars, Nt)
+state_by_sample = state.reshape(-1, R, *state.shape[1:])  # (n_samples, R, n_vars, Nt)
 ```
 
 `finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--n-samples`, `--n-replicas`, `--Nt`/`--dt`, model options, `--seed`, `--save-dir`). Each stage hashes only the spec fields its output depends on (see `provenance.STAGE_SPEC_FIELDS`), so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. The record name has no split sizes, so a check run into the default directory would overwrite the real record: run checks with `--save-dir`.

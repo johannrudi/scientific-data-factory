@@ -73,7 +73,7 @@ def test_same_seed_is_bitwise_equal(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "kwargs", [dict(split="train"), dict(seed=1)], ids=["split", "seed"]
+    "kwargs", [{"split": "train"}, {"seed": 1}], ids=["split", "seed"]
 )
 def test_variant_differs(tmp_path: Path, kwargs: dict[str, Any]) -> None:
     """Check that another split or another --seed gives different rows."""
