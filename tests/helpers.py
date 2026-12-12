@@ -4,14 +4,15 @@
 
 """Shared helpers for the tests that are not fixtures."""
 
-from dataclasses import dataclass
+import dataclasses
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NoReturn
 
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Axis, Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.grid import Axis, Grid, time_grid, uniform_axis
 from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
@@ -115,11 +116,41 @@ class GaussianTarget:
         return rng.uniform(mean - half, mean + half, size=(n, 2)).astype(np.float64)
 
 
+def shaped(name: str, *shape: int) -> Variable:
+    """Return a variable on a grid of index axes ``i0, i1, ...``.
+
+    Args:
+        name: Variable name.
+        *shape: Number of points per axis, each at least 1.
+
+    Returns:
+        ``Variable(name, grid)`` with `grid.shape == shape`; equal shapes give
+        equal grids.
+    """
+    axes = tuple(uniform_axis(f"i{k}", 0.0, 1.0, n) for k, n in enumerate(shape))
+    return Variable(name, Grid(axes))
+
+
+def column_shape(column: dict[str, Any]) -> tuple[int, ...]:
+    """Return the shape of a sidecar column from the record of its grid.
+
+    Args:
+        column: Column entry ``{"name", "grid"}`` of a sidecar.
+
+    Returns:
+        ``n`` of each uniform axis, else the number of its points.
+    """
+    return tuple(
+        axis["n"] if "n" in axis else len(axis["points"])
+        for axis in column["grid"]["axes"]
+    )
+
+
 # toy grid with two irregular axes of 4 and 5 points
-TOY_GRID = RectilinearGrid(
+TOY_GRID = Grid(
     (Axis("q", (0.0, 0.5, 2.0, 3.0)), Axis("x", (-1.0, 0.1, 0.25, 0.7, 4.0)))
 )
-TOY_PARAMETERS = (Variable("a"), Variable("w", (2, 3)))
+TOY_PARAMETERS = (Variable("a"), shaped("w", 2, 3))
 
 
 @dataclass(frozen=True)
@@ -130,6 +161,8 @@ class ToyModel(Model):
     element of ``w`` changes the output. The model has no solver tolerances.
     Module-level and frozen, so it pickles into process pools.
     """
+
+    grid: Grid = field(default=TOY_GRID, kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -146,14 +179,11 @@ class ToyModel(Model):
         """Return the state names."""
         return ("u",)
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the field of shape ``(1, len(q), len(x))``.
 
         Args:
             param: Full parameter vector in the flat layout of ``parameters``.
-            grid: Grid with the axes ``q`` and ``x``.
             rng: Random number generator (unused).
 
         Returns:
@@ -162,8 +192,8 @@ class ToyModel(Model):
         del rng  # unused
         values = VariableLayout(self.parameters).unflatten(np.asarray(param))
         weight = float(np.sum(values["w"] * np.arange(1.0, 7.0).reshape(2, 3)))
-        q = grid.points("q")[:, np.newaxis]
-        x = grid.points("x")[np.newaxis, :]
+        q = self.grid.points("q")[:, np.newaxis]
+        x = self.grid.points("x")[np.newaxis, :]
         return (float(values["a"]) * q + weight * x**2)[np.newaxis]
 
 
@@ -181,7 +211,7 @@ class ToyStatistics(Statistics):
         """Return the statistic names."""
         return ("mean_u", "slope_q")
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean of ``u`` and its slope along ``q`` at the first ``x``.
 
         Args:
@@ -205,9 +235,10 @@ class ToyStatistics(Statistics):
 
 TOY_SPEC = FactorySpec(
     name="toy",
-    prior=GaussianPrior(TOY_PARAMETERS, mean=(1.0, 0.0), stddev=(0.2, 1.0)),
+    prior=GaussianPrior(
+        TOY_PARAMETERS, mean={"a": 1.0, "w": 0.0}, stddev={"a": 0.2, "w": 1.0}
+    ),
     model=ToyModel(),
-    grid=TOY_GRID,
     statistics=ToyStatistics(),
     splits={"test": 4, "train": 6},
 )
@@ -224,7 +255,7 @@ rho = 0.7
 seed = 0
 
 [simulation]
-Nt = 200
+nt = 200
 dt = 0.2
 
 [sampler]
@@ -234,6 +265,19 @@ seed = 1
 n_walkers = 4
 move = "de"
 """
+
+
+def with_nt(spec: FactorySpec, nt: int) -> FactorySpec:
+    """Return a spec whose model runs on `nt` time points.
+
+    Args:
+        spec: Factory spec of a time model.
+        nt: Number of time points.
+
+    Returns:
+        The spec with `model.with_settings({"nt": nt})`.
+    """
+    return dataclasses.replace(spec, model=spec.model.with_settings({"nt": nt}))
 
 
 def fail_if_called(*args: Any, **kwargs: Any) -> NoReturn:
@@ -296,23 +340,6 @@ def dataset_slice(
         params=params,
         states=np.zeros((n, 1, n_state_vars, n_timesteps)),
         stats=None,
-        grid=TimeGrid(Nt=n_timesteps, dt=1.0),
+        grid=time_grid(n_timesteps, 1.0),
         prior=prior,
     )
-
-
-def time_grid(spec: FactorySpec) -> TimeGrid:
-    """Return the grid of a spec as a time grid.
-
-    Args:
-        spec: Factory spec on a time grid.
-
-    Returns:
-        ``spec.grid``.
-
-    Raises:
-        TypeError: If the spec has another grid.
-    """
-    if not isinstance(spec.grid, TimeGrid):
-        raise TypeError(f"factory {spec.name!r} has no time grid: {spec.grid}")
-    return spec.grid

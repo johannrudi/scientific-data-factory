@@ -22,11 +22,10 @@ import numpy as np
 import pytest
 import scipy
 
-from helpers import time_grid
+from helpers import with_nt
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.mcmc import (
     McmcRun,
     load_mcmc_config,
@@ -63,7 +62,7 @@ rho = 0.7
 seed = 0
 
 [simulation]
-Nt = 200
+nt = 200
 dt = 0.2
 
 [sampler]
@@ -78,32 +77,33 @@ LOGPOST_THETAS = ((0.7, 0.8), (0.5, 0.6))
 # freeze values generated with SciPy 1.17.1 and NumPy 2.4.6; regenerate them with
 # ``uv run python tests/test_outputs_baseline.py`` on the code before plan 2026.005;
 # float32 values are frozen as their float64 conversion
+# the file names follow plan 2026.009: the model's settings and its grid tag
 FROZEN_FILE_NAMES: dict[str, list[str]] = {
     "ar1": [
         "ar1_test_N4_R2_params.json",
         "ar1_test_N4_R2_params.npy",
-        "ar1_test_N4_R2_states_nvars1_Nt100_dt0.2.json",
-        "ar1_test_N4_R2_states_nvars1_Nt100_dt0.2.npy",
-        "ar1_timesteps_Nt100_dt0.2.json",
-        "ar1_timesteps_Nt100_dt0.2.npy",
+        "ar1_test_N4_R2_states_nvars1_nt100_dt0.2_g79f59248.json",
+        "ar1_test_N4_R2_states_nvars1_nt100_dt0.2_g79f59248.npy",
+        "ar1_timesteps_g79f59248.json",
+        "ar1_timesteps_g79f59248.npy",
     ],
     "fhn": [
         "fhn_test_N4_params.json",
         "fhn_test_N4_params.npy",
-        "fhn_test_N4_states_Nt100_dt0.2.json",
-        "fhn_test_N4_states_Nt100_dt0.2.npy",
-        "fhn_test_N4_stats_Nt100_dt0.2.json",
-        "fhn_test_N4_stats_Nt100_dt0.2.npy",
-        "fhn_timesteps_Nt100_dt0.2.json",
-        "fhn_timesteps_Nt100_dt0.2.npy",
+        "fhn_test_N4_states_nt100_dt0.2_g79f59248.json",
+        "fhn_test_N4_states_nt100_dt0.2_g79f59248.npy",
+        "fhn_test_N4_stats_nt100_dt0.2_g79f59248.json",
+        "fhn_test_N4_stats_nt100_dt0.2_g79f59248.npy",
+        "fhn_timesteps_g79f59248.json",
+        "fhn_timesteps_g79f59248.npy",
     ],
     "lorenz63": [
         "lorenz63_test_N4_params.json",
         "lorenz63_test_N4_params.npy",
-        "lorenz63_test_N4_states_Nt100_dt0.025.json",
-        "lorenz63_test_N4_states_Nt100_dt0.025.npy",
-        "lorenz63_timesteps_Nt100_dt0.025.json",
-        "lorenz63_timesteps_Nt100_dt0.025.npy",
+        "lorenz63_test_N4_states_nt100_dt0.025_gaa80981a.json",
+        "lorenz63_test_N4_states_nt100_dt0.025_gaa80981a.npy",
+        "lorenz63_timesteps_gaa80981a.json",
+        "lorenz63_timesteps_gaa80981a.npy",
     ],
 }
 FROZEN_PARAMS: dict[str, dict[int, list[float]]] = {
@@ -226,18 +226,18 @@ def run_stages(spec: FactorySpec, save_dir: Path) -> StagePaths:
     """Run the ``params``, ``states``, and ``stats`` stages of the baseline.
 
     Args:
-        spec: Factory spec.
+        spec: Factory spec; its model runs on ``NT`` time points.
         save_dir: Root directory of the generated files.
 
     Returns:
         The path written by each stage; ``stats`` is ``None`` for a factory
         without statistics.
     """
+    spec = with_nt(spec, NT)
     runconfig = RunConfig(
         split=SPLIT,
         n_samples=N_SAMPLES,
         n_replicas=N_REPLICAS[spec.name],
-        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
     )
@@ -270,8 +270,8 @@ def load_timesteps(paths: StagePaths, name: str) -> np.ndarray:
     Returns:
         The time points.
     """
-    dt = time_grid(FACTORIES[name]).dt
-    return np.load(paths.params.parent / f"{name}_timesteps_Nt{NT}_dt{dt:g}.npy")
+    (path,) = paths.params.parent.glob(f"{name}_timesteps_g*.npy")
+    return np.load(path)
 
 
 def prepare_fhn_mcmc(directory: Path) -> McmcRun:
@@ -386,7 +386,9 @@ def test_observation_matches_frozen(mcmc_run: McmcRun) -> None:
 def test_log_posterior_matches_frozen(mcmc_run: McmcRun) -> None:
     """Check that the log posterior at two points equals the frozen values."""
     assert len(FROZEN_LOGPOST) == len(LOGPOST_THETAS)
-    np.testing.assert_allclose(log_posteriors(mcmc_run), FROZEN_LOGPOST, rtol=1e-8)
+    # the posterior simulates on the model's whole grid since plan 2026.009, so
+    # the solver ends at another time; the model's rtol=1e-6 bounds the change
+    np.testing.assert_allclose(log_posteriors(mcmc_run), FROZEN_LOGPOST, rtol=1e-6)
 
 
 def floats(values: np.ndarray) -> list[float]:

@@ -23,11 +23,10 @@ from pathlib import Path
 from typing import Any
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import LoadedParams
-from scientific_data_factory.provenance import confirm_clean_tree, stage_spec_hashes
+from scientific_data_factory.provenance import confirm_clean_tree
 from scientific_data_factory.record import generate_record
 from scientific_data_factory.stages import (
     RunConfig,
@@ -106,7 +105,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         The parser.
 
     Raises:
-        TypeError: If a model option is not an ``int``, ``float``, or ``str``.
+        TypeError: If a model setting is not an ``int``, ``float``, or ``str``.
     """
     parser = argparse.ArgumentParser(
         prog=f"data-factory {spec.name}",
@@ -136,20 +135,6 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         default=spec.n_replicas,
         help="replicas per sample; above 1 only for stochastic models",
     )
-    # only a time grid can be overridden from the command line
-    if isinstance(spec.grid, TimeGrid):
-        parser.add_argument(
-            "--Nt",
-            type=int,
-            default=spec.grid.Nt,
-            help="number of time points",
-        )
-        parser.add_argument(
-            "--dt",
-            type=float,
-            default=spec.grid.dt,
-            help="time step",
-        )
     parser.add_argument(
         "--seed",
         type=int,
@@ -186,26 +171,23 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         action="store_true",
         help="run on a dirty git tree without asking; also DATA_FACTORY_ALLOW_DIRTY=1",
     )
-    model = spec.model
-    for opt in type(model).cli_options:
-        value = getattr(model, opt)
-        kind = type(value)
-        if kind not in (int, float, str):
-            raise TypeError(
-                f"factory {spec.name!r}: model option {opt!r} has type "
-                f"{kind.__name__}, expected int, float, or str"
-            )
+    # add one flag per model setting
+    try:
+        settings = spec.model.settings()
+    except TypeError as exc:
+        raise TypeError(f"factory {spec.name!r}: {exc}") from exc
+    for name, setting in settings.items():
         parser.add_argument(
-            f"--{opt.replace('_', '-')}",
-            type=kind,
-            default=value,
-            help=f"model option {opt}",
+            f"--{name.replace('_', '-')}",
+            type=setting.type,
+            default=setting.default,
+            help=setting.help,
         )
     return parser
 
 
 def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> FactorySpec:
-    """Return the spec with the model options, loaded file, and replicas applied.
+    """Return the spec with the model settings, loaded file, and replicas applied.
 
     Args:
         spec: Factory spec.
@@ -218,10 +200,10 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
         ValueError: If the resulting spec is invalid.
     """
     changes: dict[str, Any] = {"n_replicas": args.n_replicas}
-    options = type(spec.model).cli_options
-    if options:
-        changes["model"] = dataclasses.replace(
-            spec.model, **{opt: getattr(args, opt) for opt in options}
+    settings = spec.model.settings()
+    if settings:
+        changes["model"] = spec.model.with_settings(
+            {name: getattr(args, name) for name in settings}
         )
     load_params = getattr(args, "load_params", None)
     if isinstance(spec.prior, LoadedParams) and load_params is not None:
@@ -396,27 +378,17 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
             )
         sizes[split] = n_samples
 
-    # hash the spec as defined in code, before the overrides
-    registry_hashes = stage_spec_hashes(spec)
-
     # create the target runs
     try:
         effective_spec = _apply_cli_overrides(spec, args)
-        grid = (
-            TimeGrid(Nt=args.Nt, dt=args.dt, t0=spec.grid.t0)
-            if isinstance(spec.grid, TimeGrid)
-            else spec.grid
-        )
         runs = [
             RunConfig(
                 split=split,
                 n_samples=n_samples,
                 n_replicas=effective_spec.n_replicas,
-                grid=grid,
                 seed=args.seed,
                 save_dir=args.save_dir,
                 dry_run=args.dry_run,
-                spec_hashes=registry_hashes,
                 n_processes=args.n_processes,
             )
             for split, n_samples in sizes.items()

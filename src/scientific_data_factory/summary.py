@@ -16,9 +16,9 @@ class SummaryAccumulator:
     """Accumulate mean, std, min, max, count_nan per variable, block by block.
 
     A block is a stack of flat vectors in the variable layout: its trailing axes hold
-    ``n_values`` entries, e.g. ``(rows, n_values)`` for ``params``,
+    ``flat_size`` entries, e.g. ``(rows, flat_size)`` for ``params``,
     ``(rows, n_state_vars, n_points)`` for ``states`` with one
-    ``Variable(name, grid.shape)`` per state, or ``(steps, chains, n_values)``
+    ``Variable(name, model.grid)`` per state, or ``(steps, chains, flat_size)``
     for a chain. Each variable is pooled over its elements and the leading axes.
 
     Each block is cast to float64 and merged into the running state with
@@ -51,21 +51,21 @@ class SummaryAccumulator:
 
         Args:
             block: Flat vectors of the variable layout, shape ``(rows, ..., *trailing)``
-                where the trailing axes hold ``n_values`` entries. A block
+                where the trailing axes hold ``flat_size`` entries. A block
                 without rows changes nothing.
 
         Raises:
             ValueError: If no trailing axes after the first hold exactly
-                ``n_values`` entries.
+                ``flat_size`` entries.
         """
-        n_values = self.variable_layout.n_values
+        flat_size = self.variable_layout.flat_size
         trailing = [math.prod(block.shape[k:]) for k in range(1, block.ndim)]
-        if n_values not in trailing:
+        if flat_size not in trailing:
             raise ValueError(
                 f"block of shape {block.shape} has no trailing axes of "
-                f"{n_values} values"
+                f"{flat_size} values"
             )
-        x = np.asarray(block, dtype=np.float64).reshape(-1, n_values)
+        x = np.asarray(block, dtype=np.float64).reshape(-1, flat_size)
         if x.shape[0] == 0:
             return
         # pool each variable over its elements

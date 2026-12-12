@@ -9,13 +9,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from scientific_data_factory.grid import Grid
-from scientific_data_factory.model import Model
+from scientific_data_factory.model import TimeModel
 from scientific_data_factory.ode import solve_ode
 
 
 @dataclass(frozen=True)
-class Lorenz63(Model):
+class Lorenz63(TimeModel):
     """Lorenz-63 system with state ``(x, y, z)``.
 
     Attributes:
@@ -33,11 +32,13 @@ class Lorenz63(Model):
     atol: float = 1e-9
 
     def __post_init__(self) -> None:
-        """Validate the solver tolerances.
+        """Validate the grid and the solver tolerances.
 
         Raises:
-            ValueError: If ``rtol`` or ``atol`` is not positive.
+            ValueError: If the grid is no time grid or ``rtol`` or ``atol`` is
+                not positive.
         """
+        super().__post_init__()
         if not (self.rtol > 0 and self.atol > 0):
             raise ValueError(
                 f"rtol and atol must be positive, got {self.rtol} and {self.atol}"
@@ -86,28 +87,24 @@ class Lorenz63(Model):
         z_dt = y[0] * y[1] - param[2] * y[2]
         return np.array([x_dt, y_dt, z_dt])
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Solve the ODE for one full parameter vector.
 
         Args:
             param: Full parameter vector ``[sigma, rho, beta]``.
-            grid: Grid with the axis ``timesteps``, shape ``(Nt,)``.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
-            Trajectory of shape ``(3, Nt)``.
+            Trajectory of shape ``(3, nt)`` on the axis ``timesteps``.
 
         Raises:
-            KeyError: If the grid has no axis ``timesteps``.
             SimulationError: If the solver fails.
         """
         del rng  # unused
         return solve_ode(
             rhs=lambda t, y: self.rhs(t, y, param),
             y0=np.array(self.initial_condition, dtype=np.float64),
-            timesteps_eval=grid.points("timesteps"),
+            timesteps_eval=self.grid.points("timesteps"),
             method="BDF",
             rtol=self.rtol,
             atol=self.atol,

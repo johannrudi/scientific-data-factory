@@ -11,8 +11,10 @@ import numpy as np
 import pytest
 from scipy.stats import chi2
 
-from helpers import dataset_slice
+from helpers import dataset_slice, shaped
+from scientific_data_factory.grid import time_grid
 from scientific_data_factory.prior import (
+    GaussianFieldPrior,
     GaussianPrior,
     LoadedParams,
     Prior,
@@ -106,7 +108,7 @@ def test_pooled_axes_of_states() -> None:
     """Check that states pool rows and time into one column per variable."""
     rng = np.random.default_rng(0)
     states = rng.normal(size=(5, 2, 7)).astype(np.float32)
-    variable_layout = VariableLayout((Variable("x", (7,)), Variable("y", (7,))))
+    variable_layout = VariableLayout((shaped("x", 7), shaped("y", 7)))
     scale = compute_scale(states, (1, 5), variable_layout, "standardize")
     assert scale["columns"] == ["x", "y"]
     pooled = np.moveaxis(states[1:5].astype(np.float64), 1, -1).reshape(-1, 2)
@@ -137,7 +139,7 @@ def test_scaling_none_and_unknown() -> None:
     ],
     ids=["loaded-without-stddev", "no-attribute"],
 )
-def test_get_prior_stddev_raises(prior: LoadedParams | NoScalePrior, name: str) -> None:
+def test_get_prior_stddev_raises(prior: Prior, name: str) -> None:
     """Check that a prior without a stddev raises naming its class."""
     with pytest.raises(ValueError, match=name):
         get_prior_stddev(prior)
@@ -146,11 +148,14 @@ def test_get_prior_stddev_raises(prior: LoadedParams | NoScalePrior, name: str) 
 @pytest.mark.parametrize(
     "prior",
     [
-        GaussianPrior(AB.variables, (0.0, 0.0), (0.3, 0.4)),
+        GaussianPrior(AB.variables, {"a": 0.0, "b": 0.0}, {"a": 0.3, "b": 0.4}),
         TruncatedGaussianPrior(
-            AB.variables, (0.0, 0.0), (0.3, 0.4), ((-1, 1), (-1, 1))
+            AB.variables,
+            {"a": 0.0, "b": 0.0},
+            {"a": 0.3, "b": 0.4},
+            {"a": (-1, 1), "b": (-1, 1)},
         ),
-        LoadedParams(AB.variables, FILES, stddev=(0.3, 0.4)),
+        LoadedParams(AB.variables, FILES, stddev={"a": 0.3, "b": 0.4}),
     ],
     ids=["gaussian", "truncated", "loaded"],
 )
@@ -163,14 +168,14 @@ def test_get_prior_stddev(
     assert result.tolist() == [0.3, 0.4]
 
 
-A_W = (Variable("a"), Variable("w", (2,)))
+A_W = (Variable("a"), shaped("w", 2))
 
 
 @pytest.mark.parametrize(
     "prior",
     [
-        GaussianPrior(A_W, (0.0, 0.0), (0.3, 2.0)),
-        LoadedParams(A_W, FILES, stddev=(0.3, 2.0)),
+        GaussianPrior(A_W, {"a": 0.0, "w": 0.0}, {"a": 0.3, "w": 2.0}),
+        LoadedParams(A_W, FILES, stddev={"a": 0.3, "w": 2.0}),
     ],
     ids=["gaussian", "loaded"],
 )
@@ -179,6 +184,12 @@ def test_get_prior_stddev_repeats_per_element(
 ) -> None:
     """Check that an array variable's stddev is repeated over its elements."""
     assert get_prior_stddev(prior).tolist() == [0.3, 2.0, 2.0]
+
+
+def test_get_prior_stddev_rejects_field_prior() -> None:
+    """Check that the scalar stddev of a field prior raises naming its class."""
+    with pytest.raises(TypeError, match="GaussianFieldPrior"):
+        get_prior_stddev(GaussianFieldPrior("f", time_grid(3, 1.0)))
 
 
 def test_nearest_in_stddev_units() -> None:
@@ -215,7 +226,7 @@ def test_bad_shapes_raise() -> None:
 
 def test_index_set_info() -> None:
     """Check the info of the wrapped index set."""
-    prior = LoadedParams(AB.variables, FILES, stddev=(1.0, 1.0))
+    prior = LoadedParams(AB.variables, FILES, stddev={"a": 1.0, "b": 1.0})
     data = dataset_slice(prior, [[0.0, 0.0], [3.0, 4.0]], "test")
     index_set = nearest_param_index_set(data, np.array([[3.0, 3.0]]))
     assert index_set.samples.tolist() == [1]
@@ -228,15 +239,20 @@ def test_index_set_info() -> None:
 
 def make_slice(prior: Prior) -> DatasetSlice:
     """Return a dataset slice with the given prior and one zero parameter row."""
-    return dataset_slice(prior, np.zeros((1, VariableLayout(prior.variables).n_values)))
+    return dataset_slice(prior, np.zeros((1, prior.variable_layout.flat_size)))
 
 
 def gaussian_slice(mean: np.ndarray, std: np.ndarray) -> DatasetSlice:
     """Return a minimal dataset slice with a Gaussian prior of the given moments."""
     mean_list = np.asarray(mean, dtype=np.float64).tolist()
     std_list = np.asarray(std, dtype=np.float64).tolist()
-    variables = tuple(Variable(f"p{j}") for j in range(len(mean_list)))
-    return make_slice(GaussianPrior(variables, tuple(mean_list), tuple(std_list)))
+    names = [f"p{j}" for j in range(len(mean_list))]
+    variables = tuple(Variable(n) for n in names)
+    return make_slice(
+        GaussianPrior(
+            variables, dict(zip(names, mean_list)), dict(zip(names, std_list))
+        )
+    )
 
 
 def shell_directions(
@@ -401,8 +417,9 @@ def test_shell_points_invalid_inputs(
 def test_shell_points_accept_truncated_gaussian_prior() -> None:
     """Check that a truncated Gaussian prior gives the same points as a Gaussian."""
     variables = (Variable("a"), Variable("b"), Variable("c"))
-    mean, std = (1.0, 2.0, 3.0), (0.5, 1.0, 1.5)
-    bounds = ((0.0, 2.0), (0.0, 4.0), (0.0, 6.0))
+    mean = {"a": 1.0, "b": 2.0, "c": 3.0}
+    std = {"a": 0.5, "b": 1.0, "c": 1.5}
+    bounds = {"a": (0.0, 2.0), "b": (0.0, 4.0), "c": (0.0, 6.0)}
     truncated = make_slice(TruncatedGaussianPrior(variables, mean, std, bounds))
     plain = make_slice(GaussianPrior(variables, mean, std))
     assert representative_gaussian_quantile_shell_points(
@@ -412,7 +429,7 @@ def test_shell_points_accept_truncated_gaussian_prior() -> None:
 
 def test_shell_points_repeat_array_variable() -> None:
     """Check that an array variable gives one dimension per element."""
-    array = make_slice(GaussianPrior(A_W, (1.0, 2.0), (0.5, 1.5)))
+    array = make_slice(GaussianPrior(A_W, {"a": 1.0, "w": 2.0}, {"a": 0.5, "w": 1.5}))
     scalars = gaussian_slice(np.array([1.0, 2.0, 2.0]), np.array([0.5, 1.5, 1.5]))
     points = representative_gaussian_quantile_shell_points(array, [0.5], 4)
     assert points.shape == (5, 3)
@@ -424,6 +441,6 @@ def test_shell_points_repeat_array_variable() -> None:
 
 def test_shell_points_reject_non_gaussian_prior() -> None:
     """Check that a prior other than the two Gaussians raises TypeError."""
-    data = make_slice(LoadedParams(AB.variables, {}, stddev=(1.0, 1.0)))
+    data = make_slice(LoadedParams(AB.variables, {}, stddev={"a": 1.0, "b": 1.0}))
     with pytest.raises(TypeError, match="LoadedParams"):
         representative_gaussian_quantile_shell_points(data, [0.5], 3)

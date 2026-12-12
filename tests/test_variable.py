@@ -7,65 +7,65 @@
 import numpy as np
 import pytest
 
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
+from helpers import shaped
+from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.variable import Variable, VariableLayout
 
-VARIABLES = (Variable("a"), Variable("w", (2, 3)), Variable("b"))
+VARIABLES = (Variable("a"), shaped("w", 2, 3), Variable("b"))
 VARIABLE_LAYOUT = VariableLayout(VARIABLES)
 
 
-def test_variable_size_and_shape() -> None:
-    """Check sizes, the scalar default, and that the shape is a tuple of ints."""
-    assert Variable("a").shape == ()
-    assert Variable("a").size == 1
-    assert Variable("w", (2, 3)).size == 6
-    assert Variable("e", (0, 4)).size == 0
-    v = Variable("w", [np.int64(2), 3])
-    assert v.shape == (2, 3)
-    assert all(type(n) is int for n in v.shape)
+def test_variable_is_scalar_by_default() -> None:
+    """Check that a variable without a grid lives on the empty grid, one value."""
+    grid = Variable("a").grid
+    assert grid == Grid()
+    assert (grid.shape, grid.n_points) == ((), 1)
 
 
-@pytest.mark.parametrize(
-    ("name", "shape", "error"),
-    [("", (), ValueError), ("w", (2, -1), ValueError), ("w", (2.0,), TypeError)],
-)
-def test_variable_rejects(name: str, shape: tuple, error: type[Exception]) -> None:
-    """Check that an empty name, a negative, or a non-integer dimension raises."""
-    with pytest.raises(error):
-        Variable(name, shape)
+def test_variable_rejects_empty_name() -> None:
+    """Check that an empty name raises."""
+    with pytest.raises(ValueError):
+        Variable("")
 
 
-def test_variable_to_dict() -> None:
-    """Check the JSON form of variables and of state variables on a grid."""
-    assert [v.to_dict() for v in VARIABLES] == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-        {"name": "b", "shape": []},
-    ]
-    grid = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
-    assert Variable("u", grid.shape).to_dict() == {"name": "u", "shape": [2, 3]}
-    time_grid = TimeGrid(Nt=5, dt=0.1)
-    assert Variable("x", time_grid.shape).to_dict() == {"name": "x", "shape": [5]}
+def test_variable_record() -> None:
+    """Check the record of a scalar and of a variable on a grid."""
+    assert Variable("a").record() == {"name": "a", "grid": {"axes": []}}
+    grid = time_grid(2, 0.5)
+    assert Variable("x", grid).record() == {"name": "x", "grid": grid.record()}
+
+
+def test_variables_compare_by_name_and_grid() -> None:
+    """Check that equal names and grids give equal variables."""
+    assert Variable("x", time_grid(5, 0.1)) == Variable("x", time_grid(5, 0.1))
+    assert Variable("x", time_grid(5, 0.1)) != Variable("x", time_grid(5, 0.2))
+    assert shaped("w", 2, 3) == shaped("w", 2, 3)
 
 
 def test_variable_layout_rejects() -> None:
     """Check that duplicate names and an empty sequence raise."""
     with pytest.raises(ValueError, match="duplicate"):
-        VariableLayout((Variable("a"), Variable("a", (2,))))
+        VariableLayout((Variable("a"), shaped("a", 2)))
     with pytest.raises(ValueError, match="at least one"):
         VariableLayout(())
 
 
-def test_variable_layout_names_sizes_and_slices() -> None:
-    """Check the names, sizes, flat length, and each variable's slice."""
+def test_variable_layout_names_flat_size_and_slices() -> None:
+    """Check the names, the flat length, and each variable's slice."""
     assert VARIABLE_LAYOUT.names == ("a", "w", "b")
-    assert VARIABLE_LAYOUT.sizes == (1, 6, 1)
-    assert VARIABLE_LAYOUT.n_values == 8
+    assert VARIABLE_LAYOUT.flat_size == 8
     assert VARIABLE_LAYOUT.slices == {
         "a": slice(0, 1),
         "w": slice(1, 7),
         "b": slice(7, 8),
     }
+
+
+def test_check_keys_names_the_label() -> None:
+    """Check that check_keys accepts the variable names in any order and names the label otherwise."""
+    VARIABLE_LAYOUT.check_keys({"b": 0, "a": 0, "w": 0}, "mean")
+    with pytest.raises(ValueError, match=r"mean must have the keys \['a', 'w', 'b'\]"):
+        VARIABLE_LAYOUT.check_keys({"a": 0, "w": 0}, "mean")
 
 
 def test_unflatten_single_row() -> None:
@@ -119,3 +119,29 @@ def test_flatten_rejects(values: dict, match: str) -> None:
     """Check that flatten rejects wrong keys, shapes, and leading axes."""
     with pytest.raises(ValueError, match=match):
         VARIABLE_LAYOUT.flatten(values)
+
+
+def test_broadcast_gives_each_element_its_variables_value() -> None:
+    """Check that broadcast repeats a scalar per variable over its elements."""
+    flat = VARIABLE_LAYOUT.broadcast({"b": 3.0, "a": 1.0, "w": 2.0})
+    np.testing.assert_array_equal(flat, [1.0, 2, 2, 2, 2, 2, 2, 3])
+
+
+def test_broadcast_keeps_leading_axes() -> None:
+    """Check that a pair per variable gives two flat vectors, one per entry."""
+    lo, hi = VARIABLE_LAYOUT.broadcast({"a": (0, 1), "w": (2, 3), "b": (4, 5)})
+    np.testing.assert_array_equal(lo, [0, 2, 2, 2, 2, 2, 2, 4])
+    np.testing.assert_array_equal(hi, [1, 3, 3, 3, 3, 3, 3, 5])
+
+
+@pytest.mark.parametrize(
+    ("values", "match"),
+    [
+        ({"a": 0.0, "w": 0.0}, "keys"),
+        ({"a": (0.0, 1.0), "w": 0.0, "b": 0.0}, "leading"),
+    ],
+)
+def test_broadcast_rejects(values: dict, match: str) -> None:
+    """Check that broadcast rejects wrong keys and differing leading axes."""
+    with pytest.raises(ValueError, match=match):
+        VARIABLE_LAYOUT.broadcast(values)

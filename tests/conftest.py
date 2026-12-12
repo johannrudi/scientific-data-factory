@@ -4,7 +4,7 @@
 
 """Shared fixtures: a tiny test-only factory with toy model and statistics."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
@@ -13,19 +13,22 @@ import pytest
 
 from scientific_data_factory import factories
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, TimeGrid
-from scientific_data_factory.model import Model
+from scientific_data_factory.grid import Grid, time_grid
+from scientific_data_factory.model import TimeModel
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variable import Variable
 
+TOY_GRID = time_grid(20, 0.5)
+
 
 @dataclass(frozen=True)
-class ToyModel(Model):
+class ToyModel(TimeModel):
     """Stochastic toy model: a noisy line per state variable."""
 
     n_vars: int = 1
-    cli_options: ClassVar[tuple[str, ...]] = ("n_vars",)
+    grid: Grid = field(default=TOY_GRID, kw_only=True)
+    setting_fields: ClassVar[tuple[str, ...]] = ("n_vars",)
     stochastic: ClassVar[bool] = True
 
     @property
@@ -38,11 +41,9 @@ class ToyModel(Model):
         """Return one name per state variable."""
         return tuple(f"v{i}" for i in range(self.n_vars))
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return ``a + b * t`` plus standard normal noise per state variable."""
-        timesteps = grid.points("timesteps")
+        timesteps = self.grid.points("timesteps")
         return (
             param[0]
             + param[1] * timesteps
@@ -52,16 +53,14 @@ class ToyModel(Model):
 
 @dataclass(frozen=True)
 class DeterministicToyModel(ToyModel):
-    """Toy model without noise and without options."""
+    """Toy model without noise and without settings besides the time grid."""
 
-    cli_options: ClassVar[tuple[str, ...]] = ()
+    setting_fields: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return ``a + b * t`` per state variable."""
-        timesteps = grid.points("timesteps")
+        timesteps = self.grid.points("timesteps")
         line = param[0] + param[1] * timesteps
         return np.broadcast_to(line, (self.n_vars, len(timesteps))).copy()
 
@@ -75,7 +74,7 @@ class ToyStats(Statistics):
         """Return the statistic names."""
         return ("mean", "std")
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""
         return np.array([state.mean(), state.std()])
 
@@ -89,8 +88,9 @@ def allow_dirty_tree(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DATA_FACTORY_ALLOW_DIRTY", "1")
 
 
-TOY_PRIOR = GaussianPrior((Variable("a"), Variable("b")), (1.0, 2.0), (0.1, 0.1))
-TOY_GRID = TimeGrid(Nt=20, dt=0.5)
+TOY_PRIOR = GaussianPrior(
+    (Variable("a"), Variable("b")), {"a": 1.0, "b": 2.0}, {"a": 0.1, "b": 0.1}
+)
 
 
 @pytest.fixture
@@ -100,7 +100,6 @@ def toy_spec() -> FactorySpec:
         name="toy",
         prior=TOY_PRIOR,
         model=ToyModel(),
-        grid=TOY_GRID,
         statistics=ToyStats(),
         splits={"test": 4, "train": 6},
     )
@@ -113,7 +112,6 @@ def det_spec() -> FactorySpec:
         name="det",
         prior=TOY_PRIOR,
         model=DeterministicToyModel(),
-        grid=TOY_GRID,
         splits={"test": 4, "train": 6},
     )
 
@@ -127,7 +125,6 @@ def loaded_spec() -> FactorySpec:
             (Variable("a"), Variable("b")), {"test": Path("missing.npy")}
         ),
         model=ToyModel(),
-        grid=TOY_GRID,
         statistics=ToyStats(),
         splits={"test": 3, "train": 3},
     )

@@ -15,13 +15,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec, embed
-from scientific_data_factory.grid import Grid, RectilinearGrid
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.prior import DensityPrior, rejection_sample
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variable import Variable
 
 # --------------------------------------
 # Prior
@@ -116,47 +116,57 @@ class ObservationOperator:
                     f"stride of axis {axis!r} must be at least 1, got {stride}"
                 )
 
-    def grid(self, grid: Grid) -> RectilinearGrid:
-        """Return the observed subgrid, its points copied bit for bit.
+    def check(self, model: Model) -> Grid:
+        """Check the operator against a model, before any solve.
 
         Args:
-            grid: Grid of the simulation.
+            model: Model whose state names and grid are observed.
 
         Returns:
-            ``grid.subgrid(dict(strides))``.
+            The observed grid ``model.grid.subgrid(dict(strides))``, its
+            points copied bit for bit.
 
         Raises:
-            ValueError: If a stride names an axis the grid does not have, or
-                fewer than 2 points remain.
+            ValueError: If a name is not a state variable of the model, a
+                stride names an axis the grid does not have, or fewer than 2
+                points remain.
         """
+        grid = model.grid
         observed = grid.subgrid(dict(self.strides))
         if observed.n_points < 2:
             raise ValueError(
                 f"the grid ({grid.describe()}) with strides {dict(self.strides)} "
                 f"leaves {observed.n_points} observed point, need at least 2"
             )
-        return observed
-
-    def apply(self, model: Model, state: np.ndarray) -> np.ndarray:
-        """Return the observed rows of a trajectory, the grid points flattened.
-
-        Args:
-            model: Model whose ``state_names`` label the rows of ``state``.
-            state: Trajectory of shape ``(n_state_vars, *grid.shape)`` on the
-                observed grid.
-
-        Returns:
-            The rows for ``state_names``, shape ``(n_obs_vars, n_obs_points)``.
-
-        Raises:
-            ValueError: If a name is not a state variable of the model.
-        """
         known = model.state_names
         unknown = [n for n in self.state_names if n not in known]
         if unknown:
             raise ValueError(f"unknown state names {unknown}; known: {list(known)}")
-        rows = [known.index(n) for n in self.state_names]
-        return state[rows].reshape(len(rows), -1)
+        return observed
+
+    def observe(self, model: Model, state: np.ndarray) -> tuple[np.ndarray, Grid]:
+        """Return the observed rows of a trajectory on the observed subgrid.
+
+        Args:
+            model: Model whose ``state_names`` label the rows of ``state`` and
+                whose grid carries it.
+            state: Trajectory of shape ``(n_state_vars, *model.grid.shape)``.
+
+        Returns:
+            The rows for ``state_names`` at every ``k``-th point per axis, the
+            grid points flattened, shape ``(n_obs_vars, n_obs_points)``; and
+            the observed grid of `check`.
+
+        Raises:
+            ValueError: If `check` rejects the model.
+        """
+        grid = model.grid
+        observed = self.check(model)
+        rows = [model.state_names.index(n) for n in self.state_names]
+        strides = dict(self.strides)
+        points = tuple(slice(None, None, strides.get(n, 1)) for n in grid.axis_names)
+        data = state[rows][(slice(None), *points)]
+        return data.reshape(len(rows), -1), observed
 
 
 @dataclass(frozen=True, eq=False)
@@ -166,7 +176,8 @@ class Observation:
     Attributes:
         data: Noisy observation, float64, shape ``(n_obs_vars, n_obs_points)``.
         sigma: Noise standard deviation per variable, shape ``(n_obs_vars,)``.
-        grid: Observed grid, ``n_points == n_obs_points``.
+        grid: Observed grid, the coordinates of ``data``, with
+            ``n_points == n_obs_points``.
         theta_true: Parameters of the clean trajectory, shape ``(n_params,)``.
         operator: Observation operator that made ``data``.
         noise: Noise model that made ``data``.
@@ -179,7 +190,7 @@ class Observation:
 
     data: np.ndarray
     sigma: np.ndarray
-    grid: RectilinearGrid
+    grid: Grid
     theta_true: np.ndarray
     operator: ObservationOperator
     noise: Noise
@@ -236,7 +247,7 @@ def manufacture_observation(
         SimulationError: If the solver fails at ``theta_true``.
     """
     prior = _check_spec(spec)
-    grid = observation_operator.grid(spec.grid)
+    observation_operator.check(spec.model)
     theta_true = np.array(theta_true, dtype=np.float64)
     if not np.isfinite(_log_prior(spec, theta_true)):
         raise ValueError(
@@ -250,18 +261,17 @@ def manufacture_observation(
         tolerances = (rtol, atol)
     state = np.asarray(
         model.simulate(
-            embed(spec.model, prior.variables, theta_true),
-            grid,
-            np.random.default_rng(0),
+            embed(spec.model, prior.variables, theta_true), np.random.default_rng(0)
         )
     )
-    expected = (model.n_states, *grid.shape)
+    expected = (model.n_states, *model.grid.shape)
     if state.shape != expected:
         raise ValueError(
             f"factory {spec.name!r}: model output has shape {state.shape}, "
-            f"expected {expected} on the observed grid"
+            f"expected {expected} on the model's grid"
         )
-    clean = np.asarray(observation_operator.apply(model, state), dtype=np.float64)
+    clean, grid = observation_operator.observe(model, state)
+    clean = np.asarray(clean, dtype=np.float64)
     sigma = np.asarray(noise.sigma(clean), dtype=np.float64)
     data = noise.sample(
         clean, sigma, grid, rng_for(seed, "observation", POSTERIOR_STAGE)
@@ -333,8 +343,8 @@ class LogPosterior:
                 f"observation sigma has shape {obs.sigma.shape}, expected "
                 f"{(n_obs_vars,)}"
             )
-        variable_layout = VariableLayout(prior.variables)
-        expected_theta = (variable_layout.n_values,)
+        variable_layout = prior.variable_layout
+        expected_theta = (variable_layout.flat_size,)
         if obs.theta_true.shape != expected_theta:
             raise ValueError(
                 f"observation theta_true has shape {obs.theta_true.shape}, expected "
@@ -349,7 +359,7 @@ class LogPosterior:
     @property
     def n_params(self) -> int:
         """Number of sampled values, the length of the flat parameter vector."""
-        return VariableLayout(self.variables).n_values
+        return self.spec.prior.variable_layout.flat_size
 
     def log_prior(self, theta: np.ndarray) -> float:
         """Return the log prior density, ``-inf`` outside the support.
@@ -377,10 +387,10 @@ class LogPosterior:
         obs = self.observation
         param = embed(spec.model, spec.prior.variables, theta)
         try:
-            state = spec.model.simulate(param, obs.grid, np.random.default_rng(0))
+            state = spec.model.simulate(param, np.random.default_rng(0))
         except SimulationError:
             return -np.inf
-        predicted = self.observation_operator.apply(spec.model, state)
+        predicted, _ = self.observation_operator.observe(spec.model, state)
         if not np.all(np.isfinite(predicted)):
             return -np.inf
         return float(self.noise.log_likelihood(predicted, obs.data, obs.sigma))

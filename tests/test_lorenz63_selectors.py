@@ -34,6 +34,9 @@ def truncated_prior() -> TruncatedGaussianPrior:
 
 
 PRIOR = truncated_prior()
+MEAN = PRIOR.variable_layout.broadcast(PRIOR.mean)
+STDDEV = PRIOR.variable_layout.broadcast(PRIOR.stddev)
+LOWER, UPPER = PRIOR.variable_layout.broadcast(PRIOR.bounds)
 
 
 def expected_targets(subset: str) -> np.ndarray:
@@ -63,9 +66,8 @@ def test_selector_wired_into_spec() -> None:
 def test_targets_inside_prior_support(subset: str) -> None:
     """Check that every target is a valid parameter inside the truncation bounds."""
     targets = selector_targets(subset)
-    bounds = np.array(PRIOR.bounds)
-    assert np.all(targets > bounds[:, 0])
-    assert np.all(targets < bounds[:, 1])
+    assert np.all(targets > LOWER)
+    assert np.all(targets < UPPER)
     assert np.all(Lorenz63.parameters_valid(targets))
     assert len(np.unique(targets, axis=0)) == len(targets)
 
@@ -74,7 +76,7 @@ def test_subsets_share_only_the_mean() -> None:
     """Check that the offsets give each subset its own shell points."""
     targets = {subset: selector_targets(subset) for subset in SUBSETS}
     for subset in SUBSETS:
-        assert targets[subset][0] == pytest.approx(PRIOR.mean)
+        assert targets[subset][0] == pytest.approx(MEAN)
     for i, first in enumerate(SUBSETS):
         for second in SUBSETS[i + 1 :]:
             a, b = targets[first][1:], targets[second][1:]
@@ -88,9 +90,7 @@ def test_selector_picks_rows_at_the_targets(subset: str) -> None:
     targets = expected_targets(subset)
     rng = np.random.default_rng(1)
     # place far-away distractors and the shuffled targets in one slice
-    distractors = PRIOR.mean + rng.uniform(5.0, 6.0, size=(20, 3)) * np.array(
-        PRIOR.stddev
-    )
+    distractors = MEAN + rng.uniform(5.0, 6.0, size=(20, 3)) * STDDEV
     rows = np.concatenate([distractors, targets[rng.permutation(len(targets))]])
     perm = rng.permutation(len(rows))
     params = rows[perm]
@@ -111,7 +111,7 @@ def test_selector_picks_rows_at_the_targets(subset: str) -> None:
 
 def test_selector_ignores_rng() -> None:
     """Check that the selection does not depend on the random number generator."""
-    params = np.random.default_rng(2).normal(PRIOR.mean, PRIOR.stddev, size=(500, 3))
+    params = np.random.default_rng(2).normal(MEAN, STDDEV, size=(500, 3))
     data = dataset_slice(PRIOR, params, "test")
     first = select_indices(data, np.random.default_rng(0))["representative"]
     second = select_indices(data, np.random.default_rng(99))["representative"]
@@ -141,7 +141,7 @@ def test_selector_warns_on_duplicate_selection(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Check that a slice too small for distinct samples warns and selects nothing."""
-    data = dataset_slice(PRIOR, [list(PRIOR.mean), list(PRIOR.mean)])
+    data = dataset_slice(PRIOR, np.stack([MEAN, MEAN]))
     assert select_indices(data, np.random.default_rng(0)) == {}
     err = capsys.readouterr().err
     assert "warning: subset train:" in err
@@ -151,13 +151,13 @@ def test_selector_warns_on_duplicate_selection(
 
 def test_selector_skips_unknown_subset() -> None:
     """Check that a subset without settings gets no index sets."""
-    data = dataset_slice(PRIOR, [list(PRIOR.mean)], "extra")
+    data = dataset_slice(PRIOR, MEAN[None], "extra")
     assert select_indices(data, np.random.default_rng(0)) == {}
 
 
 def test_selector_rejects_non_gaussian_prior() -> None:
     """Check that a prior other than the two Gaussians raises TypeError."""
-    prior = LoadedParams(SPEC.prior.variables, {}, stddev=(3.0, 8.4, 0.8))
+    prior = LoadedParams(SPEC.prior.variables, {}, stddev=dict(PRIOR.stddev))
     data = dataset_slice(prior, [[10.0, 28.0, 2.0]])
     with pytest.raises(TypeError, match="LoadedParams"):
         select_indices(data, np.random.default_rng(0))

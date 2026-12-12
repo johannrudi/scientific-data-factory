@@ -20,7 +20,7 @@ from typing import Any, ClassVar, Protocol
 
 import numpy as np
 
-from scientific_data_factory.frozen import Frozen
+from scientific_data_factory.components import Component
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 
 # --------------------------------------
@@ -122,7 +122,7 @@ def _check_at_least(value: int, minimum: int, field: str) -> None:
         raise ValueError(f"{field} must be at least {minimum}, got {value}")
 
 
-class SamplerConfig(Frozen):
+class SamplerConfig(Component):
     """Settings of one sampler package.
 
     Attributes:

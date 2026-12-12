@@ -39,7 +39,7 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 
 `LoadedParams` reads the rows of a split, in file order, from one `.npy` file of shape `(n_samples, 2)` with columns `(alpha, beta)`. The spec defines the splits `test` (210 rows) and `train` (20100 rows). Pass a file with `--load-params` (only with `params` or `all`, and only together with `--split`). The `params` sidecar records the path and sha256 of the loaded file.
 
-`LoadedParams` also carries `stddev = (0.3, 0.4)`, the standard deviations of the `fhn` prior. It does not affect the parameters; the index selector uses it as the scale of parameter distances (see [Index selector](#index-selector)).
+`LoadedParams` also carries `stddev = {"alpha": 0.3, "beta": 0.4}`, the standard deviations of the `fhn` prior. It does not affect the parameters; the index selector uses it as the scale of parameter distances (see [Index selector](#index-selector)).
 
 ## Model
 
@@ -69,7 +69,7 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 | Solver | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |
 | Model options | none |
 | Stochastic | no, so `n_replicas` must be 1 |
-| Time grid | `Nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8 |
+| Time grid | `nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8 |
 | States shape | `(n_samples, 2, 2000)` |
 
 `solve_ode` raises `SimulationError` if the solver fails or the right-hand side is not finite. The `states` stage simulates every row, collects the failed ones, and then aborts with the list of failed rows; it does not write a states file with gaps.

@@ -58,10 +58,15 @@ def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> N
     assert cli.run(spec, ["all", "--save-dir", str(tmp_path)]) == 0
     directory = tmp_path / "det"
     assert not list(directory.glob("*stats*"))
-    record = json.loads((directory / "det_record_Nt20_dt0.5.json").read_text())
-    assert list(record["artifacts"]) == ["test", "train", "grid"]
-    assert list(record["artifacts"]["grid"]) == ["timesteps"]
-    assert record["config"]["grid"] == {"type": "time", "Nt": 20, "dt": 0.5, "t0": 0.0}
+    record = json.loads(
+        (directory / "det_record_nt20_dt0.5_g4b28ba67.json").read_text()
+    )
+    assert list(record["artifacts"]) == ["test", "train", "axes"]
+    assert list(record["artifacts"]["axes"]) == ["det_timesteps_g4b28ba67.npy"]
+    assert record["config"]["components"] == {
+        "prior": spec.prior.record(),
+        "model": spec.model.record(),
+    }
     for split in ("test", "train"):
         assert list(record["artifacts"][split]) == ["params", "states"]
     assert "stats" not in record["scales"]
@@ -81,7 +86,7 @@ def test_bare_array_is_wrapped(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that a bare array becomes an index set without info."""
     spec = dataclasses.replace(toy_spec, index_selector=bare_first)
     assert cli.run(spec, ["all", "--save-dir", str(tmp_path)]) == 0
-    path = tmp_path / "toy" / "toy_record_nvars1_Nt20_dt0.5.json"
+    path = tmp_path / "toy" / "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json"
     index_sets = json.loads(path.read_text())["index_sets"]
     assert index_sets["train"]["first"] == {
         "relative_samples": [0],
@@ -105,7 +110,7 @@ def test_replicas_give_sample_level_slices(
     assert cli.run(spec, argv) == 0
     directory = tmp_path / "toy"
     record = json.loads(
-        (directory / "toy_record_R3_nvars1_Nt20_dt0.5.json").read_text()
+        (directory / "toy_record_R3_nvars1_nt20_dt0.5_g4b28ba67.json").read_text()
     )
     assert record["spec"]["n_replicas"] == 3
     train = SEEN_SLICES[0]
@@ -116,7 +121,9 @@ def test_replicas_give_sample_level_slices(
     assert train.stats is not None and train.stats.shape == (5, 3, 2)
     params = np.load(directory / "toy_train_N6_R3_params.npy")
     np.testing.assert_array_equal(train.params, params[:15:3])
-    states = np.load(directory / "toy_train_N6_R3_states_nvars1_Nt20_dt0.5.npy")
+    states = np.load(
+        directory / "toy_train_N6_R3_states_nvars1_nt20_dt0.5_g4b28ba67.npy"
+    )
     np.testing.assert_array_equal(train.states[1, 2], states[5])
     j = 1
     assert record["index_sets"]["train"]["second"]["relative_samples"] == [j]

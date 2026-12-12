@@ -22,7 +22,7 @@ from numpy.typing import DTypeLike
 from tqdm import tqdm
 
 from scientific_data_factory.factory import FactorySpec, embed
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.io import (
     ArrayStore,
     NpyStore,
@@ -30,11 +30,12 @@ from scientific_data_factory.io import (
     sha256_file,
     writing,
 )
-from scientific_data_factory.model import Model, model_options, model_tag
+from scientific_data_factory.model import Model
 from scientific_data_factory.naming import axis_file_name, check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.pool import process_pool
 from scientific_data_factory.prior import LoadedParams, rejection_sample
+from scientific_data_factory.provenance import stage_records, stage_tag
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.sidecar import (
     Provenance,
@@ -59,7 +60,6 @@ class RunConfig:
         n_samples: Number of distinct parameter samples.
         n_replicas: Replicas per sample; the files have
             ``n_samples * n_replicas`` rows.
-        grid: Grid of the states.
         seed: Base seed.
         save_dir: Root directory of the generated files.
         dtype: Dtype of the saved ``params``, ``states``, and ``stats``.
@@ -68,15 +68,11 @@ class RunConfig:
         block_rows: Number of rows per written block.
         n_processes: Number of processes of the ``states`` stage; with one,
             the stage runs in the calling process.
-        spec_hashes: Per-stage hashes of the spec as defined in code, before
-            the command line overrides, set by ``cli.run``; ``None`` means the
-            stage computes ``stage_spec_hashes(spec)`` of the spec it receives.
     """
 
     split: str
     n_samples: int
     n_replicas: int
-    grid: Grid
     seed: int
     save_dir: Path
     dtype: DTypeLike = np.float32
@@ -84,7 +80,6 @@ class RunConfig:
     store: ArrayStore = field(default_factory=NpyStore)
     block_rows: int = 256
     n_processes: int = 1
-    spec_hashes: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         """Validate the config.
@@ -138,12 +133,13 @@ def params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path; the name carries no model tag and no time grid.
+        The path; the name carries the tags of the ``params`` stage.
     """
     return _path(
         spec,
         runconfig,
         "params",
+        tag=stage_tag(spec, "params"),
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
@@ -158,34 +154,60 @@ def states_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the model tag and the grid tag.
+        The path; the name carries the tags of the ``states`` stage.
     """
     return _path(
         spec,
         runconfig,
         "states",
-        tag=model_tag(spec.model),
+        tag=stage_tag(spec, "states"),
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.grid.tag(),
     )
 
 
-def axis_paths(spec: FactorySpec, runconfig: RunConfig) -> dict[str, Path]:
-    """Return the path of the coordinate file of every grid axis.
+def stage_grids(spec: FactorySpec, stage: str) -> tuple[Grid, ...]:
+    """Return the grids whose axis files a stage writes.
+
+    Args:
+        spec: Factory spec.
+        stage: ``params`` (the grids of the prior's variables) or ``states``
+            (the model's grid).
+
+    Returns:
+        The distinct grids with at least one axis, in order of appearance.
+
+    Raises:
+        ValueError: If the stage is neither ``params`` nor ``states``.
+    """
+    if stage == "params":
+        candidates = [v.grid for v in spec.prior.variables]
+    elif stage == "states":
+        candidates = [spec.model.grid]
+    else:
+        raise ValueError(f"stage {stage!r} writes no axis files")
+    grids: list[Grid] = []
+    for grid in candidates:
+        if grid.axes and grid not in grids:
+            grids.append(grid)
+    return tuple(grids)
+
+
+def axis_paths(spec: FactorySpec, runconfig: RunConfig, grid: Grid) -> dict[str, Path]:
+    """Return the path of the coordinate file of every axis of a grid.
 
     The files are shared by all splits.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
+        grid: Grid of the axes.
 
     Returns:
         Path per axis name, in axis order; each name carries only the grid tag,
-        e.g. ``fhn_timesteps_Nt2000_dt0.2.npy``.
+        e.g. ``fhn_timesteps_g1a2b3c4d.npy``.
     """
-    grid = runconfig.grid
     directory = factory_dir(runconfig.save_dir, spec)
     return {
         axis: directory
@@ -202,17 +224,16 @@ def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the model tag and the grid tag.
+        The path; the name carries the tags of the ``stats`` stage.
     """
     return _path(
         spec,
         runconfig,
         "stats",
-        tag=model_tag(spec.model),
+        tag=stage_tag(spec, "stats"),
         split=runconfig.split,
         n_samples=runconfig.n_samples,
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.grid.tag(),
     )
 
 
@@ -239,7 +260,7 @@ def _print_config(
         "n_samples": runconfig.n_samples,
         "n_replicas": runconfig.n_replicas,
         "rows": runconfig.n_rows,
-        "grid": runconfig.grid.describe(),
+        "grid": spec.model.grid.describe(),
         "seed": runconfig.seed,
         "dtype": np.dtype(runconfig.dtype).name,
         "save_dir": runconfig.save_dir,
@@ -304,18 +325,10 @@ def _create_command(spec: FactorySpec, runconfig: RunConfig, stage: str) -> str:
     if runconfig.seed != spec.seed:
         command += f" --seed {runconfig.seed}"
     command += f" --save-dir {shlex.quote(str(runconfig.save_dir))}"
-    # only a time grid can be overridden from the command line
-    grid = runconfig.grid
-    if (
-        stage in ("states", "stats")
-        and isinstance(grid, TimeGrid)
-        and isinstance(spec.grid, TimeGrid)
-        and (grid.Nt != spec.grid.Nt or grid.dt != spec.grid.dt)
-    ):
-        command += f" --Nt {grid.Nt} --dt {grid.dt:g}"
-    for opt in type(spec.model).cli_options:
-        value = shlex.quote(str(getattr(spec.model, opt)))
-        command += f" --{opt.replace('_', '-')} {value}"
+    for name, setting in spec.model.settings().items():
+        value = setting.default
+        text = f"{value:g}" if isinstance(value, float) else str(value)
+        command += f" --{name.replace('_', '-')} {shlex.quote(text)}"
     prior = spec.prior
     if (
         stage == "params"
@@ -420,7 +433,7 @@ def _expected(
 
     Args:
         spec_hash: Hash of the spec fields the input's stage depends on
-            (``provenance.stage_spec_sha256``), of the spec as defined in code.
+            (``provenance.stage_spec_sha256``), of the spec of the run.
         config: Config of the current run, as written to its sidecars.
         keys: Config keys to compare.
 
@@ -447,23 +460,65 @@ def _sidecar_split_config(runconfig: RunConfig) -> dict[str, Any]:
     }
 
 
-def _sidecar_simulation_config(
-    spec: FactorySpec, runconfig: RunConfig
+def _sidecar_config(
+    spec: FactorySpec, runconfig: RunConfig, stage: str
 ) -> dict[str, Any]:
-    """Return the sidecar config of a ``states`` or ``stats`` file.
+    """Return the sidecar config of a per-split file of a stage.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
+        stage: Stage that writes the file.
 
     Returns:
-        The split config plus ``grid`` (``Grid.to_dict()``) and ``model_options``.
+        The split config plus ``components``, the records of the stage's
+        components (``provenance.stage_records``).
     """
     return {
         **_sidecar_split_config(runconfig),
-        "grid": runconfig.grid.to_dict(),
-        "model_options": model_options(spec.model),
+        "components": stage_records(spec, stage),
     }
+
+
+def _write_axis_files(
+    spec: FactorySpec,
+    runconfig: RunConfig,
+    grid: Grid,
+    prov: Provenance,
+    stage: str,
+    duration_s: float,
+) -> None:
+    """Write the coordinate file of every axis of a grid, with its sidecar.
+
+    The files are shared by all splits; their sidecars have no split data and
+    record the grid as ``config.grid``.
+
+    Args:
+        spec: Factory spec.
+        runconfig: Run config.
+        grid: Grid of the axes.
+        prov: Provenance of the current run.
+        stage: Stage that writes the files.
+        duration_s: Duration to record.
+    """
+    for axis, axis_path in axis_paths(spec, runconfig, grid).items():
+        points = grid.points(axis)
+        with writing(
+            runconfig.store, axis_path, points.shape, np.float64
+        ) as axis_writer:
+            axis_writer.write(slice(0, points.shape[0]), points)
+        prov.sidecar(
+            axis_writer.info,
+            store_format=runconfig.store.format,
+            stage=stage,
+            columns=(),
+            summary=None,
+            inputs=(),
+            config={"grid": grid.record()},
+            seed=None,
+            shared=True,
+            duration_s=duration_s,
+        )
 
 
 def _seed_info(runconfig: RunConfig, stage: int, rule: str) -> dict[str, Any]:
@@ -496,6 +551,8 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         spec: Factory spec.
         runconfig: Run config.
 
+    The coordinate files of the axes of the prior's grids are written too.
+
     Returns:
         The path of the ``params`` file.
 
@@ -505,16 +562,18 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
     stage_desc = f"{spec.name} {runconfig.split} params"
 
     out_path = params_path(spec, runconfig)
+    grids = stage_grids(spec, "params")
+    axis_out = [p for g in grids for p in axis_paths(spec, runconfig, g).values()]
     inputs: list[Path] = []
     if (
         isinstance(spec.prior, LoadedParams)
         and runconfig.split in spec.prior.param_files
     ):
         inputs.append(spec.prior.param_files[runconfig.split])
-    _print_config(spec, runconfig, "params", inputs, [out_path])
+    _print_config(spec, runconfig, "params", inputs, [out_path, *axis_out])
     if runconfig.dry_run:
         return out_path
-    prov = Provenance.start(spec, runconfig.spec_hashes)
+    prov = Provenance.start(spec)
 
     rng = rng_for(runconfig.seed, runconfig.split, PARAMS_STAGE)
     prior = spec.prior
@@ -538,8 +597,8 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
                 runconfig.n_samples,
             )
 
-    variable_layout = VariableLayout(prior.variables)
-    expected = (runconfig.n_samples, variable_layout.n_values)
+    variable_layout = prior.variable_layout
+    expected = (runconfig.n_samples, variable_layout.flat_size)
     if param.shape != expected:
         raise ValueError(
             f"factory {spec.name!r}: prior returned shape {param.shape}, "
@@ -547,7 +606,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         )
     out = np.repeat(param, runconfig.n_replicas, axis=0).astype(runconfig.dtype)
 
-    sidecar_config = _sidecar_split_config(runconfig)
+    sidecar_config = _sidecar_config(spec, runconfig, "params")
     sources: list[dict[str, str]] = []
     if isinstance(prior, LoadedParams):
         # record the loaded file, the only input of this stage
@@ -571,17 +630,19 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
         config=sidecar_config,
         seed=_seed_info(runconfig, PARAMS_STAGE, "per-split: [base, split_key, stage]"),
     )
+    duration_s = prov.elapsed()
+    for grid in grids:
+        _write_axis_files(spec, runconfig, grid, prov, "params", duration_s)
     return out_path
 
 
 def _try_simulate(
-    model: Model, grid: Grid, task: tuple[np.ndarray, np.random.Generator]
+    model: Model, task: tuple[np.ndarray, np.random.Generator]
 ) -> np.ndarray | None:
     """Simulate one trajectory, in a worker or in the calling process.
 
     Args:
         model: Forward model.
-        grid: Grid of the states.
         task: Full parameter row and the random generator of the row.
 
     Returns:
@@ -589,7 +650,7 @@ def _try_simulate(
     """
     params, rng = task
     try:
-        return np.asarray(model.simulate(params, grid, rng))
+        return np.asarray(model.simulate(params, rng))
     except SimulationError:
         return None
 
@@ -624,12 +685,13 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     in_path = params_path(spec, runconfig)
     out_path = states_path(spec, runconfig)
-    axis_out = axis_paths(spec, runconfig)
-    _print_config(spec, runconfig, "states", [in_path], [out_path, *axis_out.values()])
+    grids = stage_grids(spec, "states")
+    axis_out = [p for g in grids for p in axis_paths(spec, runconfig, g).values()]
+    _print_config(spec, runconfig, "states", [in_path], [out_path, *axis_out])
     if runconfig.dry_run:
         return out_path
-    prov = Provenance.start(spec, runconfig.spec_hashes)
-    sidecar_config = _sidecar_simulation_config(spec, runconfig)
+    prov = Provenance.start(spec)
+    sidecar_config = _sidecar_config(spec, runconfig, "states")
 
     params = _open_input(spec, runconfig, in_path, "params", n_rows=runconfig.n_rows)
     params_sidecar = _checked_input(
@@ -641,14 +703,14 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         prov,
     )
     params_input = _input_entry(in_path, params_sidecar)
-    n_values = VariableLayout(spec.prior.variables).n_values
-    if params.ndim != 2 or params.shape[1] != n_values:
+    flat_size = spec.prior.variable_layout.flat_size
+    if params.ndim != 2 or params.shape[1] != flat_size:
         raise ValueError(
             f"params file {in_path} has shape {params.shape}, expected "
-            f"({runconfig.n_rows}, {n_values})"
+            f"({runconfig.n_rows}, {flat_size})"
         )
     params_full = embed(spec.model, spec.prior.variables, params)
-    grid = runconfig.grid
+    grid = spec.model.grid
     n_rows = runconfig.n_rows
     n_state_vars = spec.model.n_states
     # the model returns (n_state_vars, *grid.shape), the file holds flat points
@@ -658,7 +720,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         (min(runconfig.block_rows, n_rows), *state_shape), dtype=runconfig.dtype
     )
     failed: list[int] = []
-    columns = tuple(Variable(n, grid.shape) for n in spec.model.state_names)
+    columns = spec.model.state_variables
     acc = SummaryAccumulator(VariableLayout(columns))
 
     rngs = (
@@ -671,7 +733,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         for i_glo in range(n_rows)
     )
     tasks = zip(params_full, rngs)
-    simulate = partial(_try_simulate, spec.model, grid)
+    simulate = partial(_try_simulate, spec.model)
 
     with (
         writing(
@@ -732,26 +794,8 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         ),
         duration_s=duration_s,
     )
-
-    # the axis files are shared by all splits; their sidecars have no split data
-    for axis, axis_path in axis_out.items():
-        points = grid.points(axis)
-        with writing(
-            runconfig.store, axis_path, points.shape, np.float64
-        ) as axis_writer:
-            axis_writer.write(slice(0, points.shape[0]), points)
-        prov.sidecar(
-            axis_writer.info,
-            store_format=runconfig.store.format,
-            stage="states",
-            columns=(),
-            summary=None,
-            inputs=(),
-            config={"grid": sidecar_config["grid"]},
-            seed=None,
-            shared=True,
-            duration_s=duration_s,
-        )
+    for axis_grid in grids:
+        _write_axis_files(spec, runconfig, axis_grid, prov, "states", duration_s)
     return out_path
 
 
@@ -772,8 +816,8 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         FileNotFoundError: If the ``states`` file or an axis file is missing.
         ProvenanceError: If an input sidecar is missing, an input changed after
             it was written, or a recorded field differs from this run: the
-            ``states`` spec hash, seed, ``n_replicas``, grid, and model
-            options for ``states``; only the grid for an axis file.
+            ``states`` spec hash, seed, and ``n_replicas`` for ``states``;
+            only the grid for an axis file.
         ValueError: If an axis file or a statistics vector has the wrong shape.
     """
     stage_desc = f"{spec.name} {runconfig.split} stats"
@@ -783,15 +827,15 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         return None
 
     statistics = spec.statistics
-    grid = runconfig.grid
+    grid = spec.model.grid
     states_in = states_path(spec, runconfig)
-    axis_in = axis_paths(spec, runconfig)
+    axis_in = axis_paths(spec, runconfig, grid)
     out_path = stats_path(spec, runconfig)
     _print_config(spec, runconfig, "stats", [states_in, *axis_in.values()], [out_path])
     if runconfig.dry_run:
         return out_path
-    prov = Provenance.start(spec, runconfig.spec_hashes)
-    sidecar_config = _sidecar_simulation_config(spec, runconfig)
+    prov = Provenance.start(spec)
+    sidecar_config = _sidecar_config(spec, runconfig, "stats")
 
     states = _open_input(
         spec, runconfig, states_in, "states", n_rows=runconfig.n_rows, mmap=True
@@ -801,11 +845,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
         runconfig,
         states_in,
         "states",
-        _expected(
-            prov.spec_hashes["states"],
-            sidecar_config,
-            ("seed", "n_replicas", "grid", "model_options"),
-        ),
+        _expected(prov.spec_hashes["states"], sidecar_config, ("seed", "n_replicas")),
         prov,
     )
     states_input = _input_entry(states_in, states_sidecar)
@@ -819,7 +859,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
             runconfig,
             axis_path,
             "states",
-            {"config.grid": sidecar_config["grid"]},
+            {"config.grid": grid.record()},
             prov,
         )
         axis_inputs.append(_input_entry(axis_path, axis_sidecar))
@@ -851,7 +891,7 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
             stop = min(start + runconfig.block_rows, n_rows)
             for i in range(start, stop):
                 stats = np.asarray(
-                    statistics.compute(states[i].reshape(model_shape), grid),
+                    statistics.summarize(states[i].reshape(model_shape), grid),
                     dtype=np.float64,
                 )
                 if stats.shape != stats_shape:

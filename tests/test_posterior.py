@@ -11,13 +11,13 @@ from dataclasses import dataclass
 import numpy as np
 import pytest
 
-from helpers import TOY_GRID, TOY_SPEC, ToyModel
+from helpers import TOY_GRID, TOY_SPEC, ToyModel, shaped, with_nt
 from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC as FHNSG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.lorenz63.factory import SPEC as LORENZ_SPEC
-from scientific_data_factory.grid import Grid, RectilinearGrid, TimeGrid
+from scientific_data_factory.grid import time_grid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.posterior import (
@@ -30,8 +30,8 @@ from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 from scientific_data_factory.variable import Variable
 
-SPEC = dataclasses.replace(FHN_SPEC, grid=TimeGrid(Nt=200, dt=0.2))
-LORENZ = dataclasses.replace(LORENZ_SPEC, grid=TimeGrid(Nt=40, dt=0.025))
+SPEC = with_nt(FHN_SPEC, 200)
+LORENZ = with_nt(LORENZ_SPEC, 40)
 THETA_TRUE = np.array([0.5, 0.3])
 LORENZ_THETA = np.array([10.0, 28.0, 8.0 / 3.0])
 OPERATOR = ObservationOperator(("x",), (("timesteps", 5),))
@@ -42,9 +42,7 @@ NOISE = GaussianNoise(0.05)
 class FailingModel(FitzhughNagumo):
     """FHN model whose solver always fails."""
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Raise SimulationError for every parameter vector."""
         raise SimulationError("stub solver failure")
 
@@ -53,9 +51,7 @@ class FailingModel(FitzhughNagumo):
 class UncalledModel(FitzhughNagumo):
     """FHN model that must never be solved."""
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Raise AssertionError, since the caller must not evaluate the model."""
         raise AssertionError("the model was evaluated")
 
@@ -86,8 +82,9 @@ def test_log_posterior_peaks_near_theta_true(log_post: LogPosterior) -> None:
     assert isinstance(prior, TruncatedGaussianPrior)
     step = 0.02
     offsets = step * np.arange(-2, 3)
-    for k, (lo, hi) in enumerate(prior.bounds):
-        assert lo < THETA_TRUE[k] + offsets[0] and THETA_TRUE[k] + offsets[-1] < hi
+    lo, hi = prior.variable_layout.broadcast(prior.bounds)
+    assert np.all(lo < THETA_TRUE + offsets[0])
+    assert np.all(THETA_TRUE + offsets[-1] < hi)
     values = np.array(
         [
             [log_post(THETA_TRUE + np.array([da, db])) for db in offsets]
@@ -124,14 +121,17 @@ def test_minus_inf_outside_support(
 
 def test_simulation_error_gives_minus_inf(observation: Observation) -> None:
     """Check that a SimulationError gives -inf and a -inf prior skips the model."""
-    spec = dataclasses.replace(SPEC, model=FailingModel())
+    spec = dataclasses.replace(SPEC, model=FailingModel(grid=SPEC.model.grid))
     failing = LogPosterior(spec, OPERATOR, NOISE, observation)
     assert np.isfinite(failing.log_prior(THETA_TRUE))
     assert failing.log_likelihood(THETA_TRUE) == -np.inf
     assert failing(THETA_TRUE) == -np.inf
     # the stub raises AssertionError if the model is evaluated
     uncalled = LogPosterior(
-        dataclasses.replace(SPEC, model=UncalledModel()), OPERATOR, NOISE, observation
+        dataclasses.replace(SPEC, model=UncalledModel(grid=SPEC.model.grid)),
+        OPERATOR,
+        NOISE,
+        observation,
     )
     assert uncalled(np.array([1.5, 0.4])) == -np.inf
 
@@ -171,7 +171,7 @@ def test_observation_records_settings() -> None:
     assert obs.data.dtype == np.float64 and obs.sigma.dtype == np.float64
     assert obs.data.shape == (2, 50) and obs.sigma.shape == (2,)
     observed = obs.grid.points("timesteps")
-    assert observed.tobytes() == SPEC.grid.points("timesteps")[::4].tobytes()
+    assert observed.tobytes() == SPEC.model.grid.points("timesteps")[::4].tobytes()
     again = manufacture_observation(
         SPEC,
         obs.operator,
@@ -202,12 +202,12 @@ def test_log_posterior_rejects_other_operator_or_noise(
 def test_observation_operator_selects_and_strides() -> None:
     """Check that the operator selects the named rows in order and strides the grid."""
     operator = ObservationOperator(("y", "x"), (("timesteps", 3),))
-    grid = operator.grid(TimeGrid(Nt=10, dt=0.2))
-    assert isinstance(grid, RectilinearGrid)
+    model = FitzhughNagumo(grid=time_grid(10, 0.2))
+    state = np.arange(20.0).reshape(2, 10)
+    observed, grid = operator.observe(model, state)
+    assert grid == operator.check(model)
     np.testing.assert_allclose(grid.points("timesteps"), [0.0, 0.6, 1.2, 1.8])
-    state = np.arange(8.0).reshape(2, 4)
-    observed = operator.apply(FitzhughNagumo(), state)
-    np.testing.assert_array_equal(observed, state[[1, 0]])
+    np.testing.assert_array_equal(observed, state[[1, 0], ::3])
     for bad in ((), ("x", "x")):
         with pytest.raises(ValueError, match="state_names"):
             ObservationOperator(bad)
@@ -220,16 +220,14 @@ def test_observation_operator_selects_and_strides() -> None:
 def test_observation_operator_strides_per_axis() -> None:
     """Check axis strides on two axes, the flattened rows, and an unknown axis."""
     operator = ObservationOperator(("u",), (("x", 2),))
-    grid = operator.grid(TOY_GRID)
+    state = np.arange(20.0).reshape(1, 4, 5)
+    observed, grid = operator.observe(ToyModel(), state)
     assert grid.shape == (4, 3)
     assert grid.points("q").tobytes() == TOY_GRID.points("q").tobytes()
     assert grid.points("x").tobytes() == TOY_GRID.points("x")[::2].tobytes()
-    state = np.arange(12.0).reshape(1, 4, 3)
-    np.testing.assert_array_equal(
-        operator.apply(ToyModel(), state), state.reshape(1, 12)
-    )
+    np.testing.assert_array_equal(observed, state[:, :, ::2].reshape(1, 12))
     with pytest.raises(ValueError, match=r"unknown axes \['t'\]"):
-        ObservationOperator(("u",), (("t", 2),)).grid(TOY_GRID)
+        ObservationOperator(("u",), (("t", 2),)).check(ToyModel())
 
 
 def test_observation_on_grid_without_tolerances() -> None:
@@ -240,11 +238,11 @@ def test_observation_on_grid_without_tolerances() -> None:
     assert obs.rtol is None and obs.atol is None
     assert obs.grid == TOY_GRID.subgrid({"x": 2})
     assert obs.data.shape == (1, 12)
-    clean = ToyModel().simulate(theta, obs.grid, np.random.default_rng())
+    clean = ToyModel().simulate(theta, np.random.default_rng())[:, :, ::2]
     np.testing.assert_array_equal(obs.sigma, NOISE.sigma(clean.reshape(1, 12)))
     log_post = LogPosterior(TOY_SPEC, operator, NOISE, obs)
     assert log_post.n_params == 7
-    assert log_post.variables == (Variable("a"), Variable("w", (2, 3)))
+    assert log_post.variables == (Variable("a"), shaped("w", 2, 3))
     assert np.isfinite(log_post(theta))
     # AR(1) noise needs a grid with one axis
     with pytest.raises(ValueError, match="one axis"):
@@ -254,16 +252,28 @@ def test_observation_on_grid_without_tolerances() -> None:
 def test_unknown_state_name_raises() -> None:
     """Check that an unknown state name raises naming it and the known names."""
     operator = ObservationOperator(("x", "v"))
+    model = FitzhughNagumo(grid=time_grid(5, 0.2))
     with pytest.raises(ValueError, match=r"\['v'\].*\['x', 'y'\]"):
-        operator.apply(FitzhughNagumo(), np.zeros((2, 5)))
+        operator.observe(model, np.zeros((2, 5)))
 
 
-def test_stride_leaving_one_point_raises() -> None:
-    """Check that a stride leaving one time point raises before any solve."""
+@pytest.mark.parametrize(
+    ("operator", "match"),
+    [
+        (
+            ObservationOperator(("x",), (("timesteps", 10),)),
+            "leaves 1 observed point, need at least 2",
+        ),
+        (ObservationOperator(("v",)), r"unknown state names \['v'\]"),
+    ],
+)
+def test_operator_errors_raise_before_any_solve(
+    operator: ObservationOperator, match: str
+) -> None:
+    """Check that a stride leaving one point or an unknown name raises before any solve."""
     # the failing model raises SimulationError if it is ever solved
-    spec = dataclasses.replace(SPEC, model=FailingModel(), grid=TimeGrid(Nt=10, dt=0.2))
-    operator = ObservationOperator(("x",), (("timesteps", 10),))
-    with pytest.raises(ValueError, match="leaves 1 observed point, need at least 2"):
+    spec = dataclasses.replace(SPEC, model=FailingModel(grid=time_grid(10, 0.2)))
+    with pytest.raises(ValueError, match=match):
         manufacture_observation(spec, operator, NOISE, THETA_TRUE, seed=0)
 
 
@@ -288,7 +298,7 @@ def test_initial_points_in_support(lorenz_post: LogPosterior) -> None:
     assert points.shape == (500, 3) and points.dtype == np.float64
     prior = LORENZ.prior
     assert isinstance(prior, TruncatedGaussianPrior)
-    lo, hi = np.asarray(prior.bounds).T
+    lo, hi = prior.variable_layout.broadcast(prior.bounds)
     assert np.all((lo <= points) & (points <= hi))
     assert np.all(points > 0)
     assert all(np.isfinite(lorenz_post.log_prior(p)) for p in points)

@@ -13,7 +13,8 @@ axis, the observation, the log posterior, and the chain with their sidecars.
 surface before the sampler starts; ``execute_mcmc`` raises only runtime errors.
 
 The config file is TOML with the tables ``[observation]``, ``[simulation]``
-(optional, only for a factory on a time grid), and ``[sampler]``::
+(optional, any subset of the model's settings, the ``--`` flags of the stages),
+and ``[sampler]``::
 
     [observation]
     theta_true = { alpha = 0.4, beta = 0.4 }
@@ -25,7 +26,7 @@ The config file is TOML with the tables ``[observation]``, ``[simulation]``
     seed = 0
 
     [simulation]
-    Nt = 2000
+    nt = 2000
     dt = 0.2
 
     [sampler]
@@ -61,9 +62,7 @@ import numpy as np
 
 from scientific_data_factory.diagnostics import summarize
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, TimeGrid
 from scientific_data_factory.io import NpyStore, factory_dir, writing
-from scientific_data_factory.model import model_options
 from scientific_data_factory.naming import MCMC_DATATYPES, mcmc_file_name
 from scientific_data_factory.noise import AR1Noise, GaussianNoise, Noise
 from scientific_data_factory.posterior import (
@@ -72,6 +71,7 @@ from scientific_data_factory.posterior import (
     ObservationOperator,
     manufacture_observation,
 )
+from scientific_data_factory.provenance import stage_records
 from scientific_data_factory.samplers.base import (
     SAMPLER_CONFIGS,
     SamplerConfig,
@@ -97,7 +97,6 @@ _OBSERVATION_KEYS = (
     "rho",
     "seed",
 )
-_SIMULATION_KEYS = ("Nt", "dt")
 _SAMPLER_KEYS = ("name", "n_steps", "seed", "n_processes")
 _SAMPLER_REQUIRED = ("name", "n_steps", "seed")
 _REPRODUCIBLE = "the observation seed with this config reproduces this file exactly"
@@ -129,26 +128,28 @@ class McmcConfig:
         theta_true: True sampled parameters in the flat layout of
             ``spec.prior.variables``.
         observation_seed: Seed of the observation noise.
-        grid: Time grid of the ``[simulation]`` table; ``None`` means
-            ``spec.grid``.
         sampler: Sampler config; its type selects the package.
         n_steps: Number of steps per chain.
         sampler_seed: Seed of the initial points and of the sampler.
         n_processes: Number of processes of the sampler.
         theta_true_files: The file of each ``theta_true`` variable read from
             a ``.npy`` file, by variable name.
+        simulation: Model settings of the ``[simulation]`` table, applied with
+            ``spec.model.with_settings``; empty keeps the model of the spec.
     """
 
     observation_operator: ObservationOperator
     noise: Noise
     theta_true: tuple[float, ...]
     observation_seed: int
-    grid: Grid | None
     sampler: SamplerConfig
     n_steps: int
     sampler_seed: int
     n_processes: int = 1
     theta_true_files: Mapping[str, ThetaTrueFile] = dataclasses.field(
+        default_factory=dict
+    )
+    simulation: Mapping[str, int | float | str] = dataclasses.field(
         default_factory=dict
     )
 
@@ -401,10 +402,10 @@ def _read_theta_file(
         raise reader.error(f"{key}.file", f"{path} is no .npy file: {exc}") from exc
     if not isinstance(array, np.ndarray) or array.dtype.kind not in "fiu":
         raise reader.error(f"{key}.file", f"{path} holds no array of real numbers")
-    if array.shape != variable.shape:
+    if array.shape != variable.grid.shape:
         raise reader.error(
             f"{key}.file",
-            f"{path} has shape {array.shape}, expected {variable.shape} of variable "
+            f"{path} has shape {array.shape}, expected {variable.grid.shape} of variable "
             f"{variable.name!r}",
         )
     return array.astype(np.float64), ThetaTrueFile(
@@ -432,7 +433,7 @@ def _read_theta_true(
             shape, or a valid ``{ file = "<path>" }``, or a value is not finite.
     """
     theta = reader.table(value, "observation.theta_true")
-    variable_layout = VariableLayout(spec.prior.variables)
+    variable_layout = spec.prior.variable_layout
     names = variable_layout.names
     missing = [n for n in names if n not in theta]
     extra = [n for n in theta if n not in names]
@@ -453,7 +454,7 @@ def _read_theta_true(
             )
         else:
             values[variable.name] = np.array(
-                _read_nested_floats(reader, entry, key, variable.shape),
+                _read_nested_floats(reader, entry, key, variable.grid.shape),
                 dtype=np.float64,
             )
         if not np.all(np.isfinite(values[variable.name])):
@@ -469,7 +470,7 @@ def _read_strides(
     Args:
         reader: Reader of the config file.
         value: Parsed ``stride`` value.
-        spec: Factory spec whose grid names the axes.
+        spec: Factory spec whose model's grid names the axes.
 
     Returns:
         The ``(axis, stride)`` pairs, in the axis order of the grid; an
@@ -480,7 +481,7 @@ def _read_strides(
             is given for a grid with several axes, or the table names an
             unknown axis or has a non-integer stride.
     """
-    axis_names = spec.grid.axis_names
+    axis_names = spec.model.grid.axis_names
     if isinstance(value, dict):
         unknown = [a for a in value if a not in axis_names]
         if unknown:
@@ -518,8 +519,8 @@ def _read_observation(
     Args:
         reader: Reader of the config file.
         table: Parsed ``[observation]`` table.
-        spec: Factory spec whose prior declares the variables and whose grid
-            names the axes.
+        spec: Factory spec whose prior declares the variables and whose
+            model's grid names the axes.
 
     Returns:
         The observation operator, the noise model, ``theta_true`` in the flat
@@ -576,34 +577,37 @@ def _read_observation(
 
 def _read_simulation(
     reader: _ConfigReader, table: dict[str, Any], spec: FactorySpec
-) -> TimeGrid:
-    """Read the ``[simulation]`` table.
+) -> dict[str, int | float | str]:
+    """Read the ``[simulation]`` table, a subset of the model's settings.
 
     Args:
         reader: Reader of the config file.
         table: Parsed ``[simulation]`` table.
-        spec: Factory spec whose ``t0`` the grid keeps.
+        spec: Factory spec whose model's ``settings()`` name the keys.
 
     Returns:
-        The time grid.
+        The setting values, in table order.
 
     Raises:
-        ValueError: If the spec has no time grid, or a key is unknown, missing,
-            or has a wrong value.
+        ValueError: If a key is no setting of the model, a value has the
+            wrong type, or the model rejects the values.
     """
-    if not isinstance(spec.grid, TimeGrid):
-        raise reader.error(
-            "simulation",
-            f"applies only to a factory on a time grid; {spec.name!r} has a "
-            f"{type(spec.grid).__name__}",
-        )
-    reader.keys(table, "simulation", _SIMULATION_KEYS, _SIMULATION_KEYS)
-    nt = reader.int_(table["Nt"], "simulation.Nt")
-    dt = reader.float_(table["dt"], "simulation.dt")
+    settings = spec.model.settings()
+    reader.keys(table, "simulation", tuple(settings), ())
+    readers: dict[type, Callable[[Any, str], int | float | str]] = {
+        int: reader.int_,
+        float: reader.float_,
+        str: reader.str_,
+    }
+    values = {
+        name: readers[settings[name].type](value, f"simulation.{name}")
+        for name, value in table.items()
+    }
     try:
-        return TimeGrid(Nt=nt, dt=dt, t0=spec.grid.t0)
+        spec.model.with_settings(values)
     except ValueError as exc:
         raise reader.error("simulation", str(exc)) from exc
+    return values
 
 
 def _field_types(cls: type[SamplerConfig]) -> dict[str, Any]:
@@ -708,11 +712,11 @@ def _describe_layout(variable_layout: VariableLayout) -> str:
         For example ``the prior's flat layout has 7 values: a, w of shape (2, 3)``.
     """
     parts = [
-        f"{v.name} of shape {v.shape}" if v.shape else v.name
+        f"{v.name} of shape {v.grid.shape}" if v.grid.shape else v.name
         for v in variable_layout.variables
     ]
     return (
-        f"the prior's flat layout has {variable_layout.n_values} values: "
+        f"the prior's flat layout has {variable_layout.flat_size} values: "
         + ", ".join(parts)
     )
 
@@ -726,7 +730,7 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     Args:
         path: Path of the TOML file.
         spec: Factory spec whose prior declares the variables of ``theta_true``
-            and whose grid names the axes of ``stride``.
+            and whose model's grid names the axes of ``stride``.
 
     Returns:
         The config of the run.
@@ -753,10 +757,10 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     operator, noise, theta_true, theta_true_files, observation_seed = _read_observation(
         reader, reader.table(data["observation"], "observation"), spec
     )
-    grid = (
+    simulation = (
         _read_simulation(reader, reader.table(data["simulation"], "simulation"), spec)
         if "simulation" in data
-        else None
+        else {}
     )
     sampler, n_steps, sampler_seed, n_processes = _read_sampler(
         reader, reader.table(data["sampler"], "sampler")
@@ -769,9 +773,9 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
         raise reader.error(
             "sampler", f"n_processes must be at least 1, got {n_processes}"
         )
-    variable_layout = VariableLayout(spec.prior.variables)
+    variable_layout = spec.prior.variable_layout
     try:
-        sampler.validate(variable_layout.n_values, n_steps)
+        sampler.validate(variable_layout.flat_size, n_steps)
     except ValueError as exc:
         message = str(exc)
         if _validates(sampler, 0, n_steps):
@@ -784,12 +788,12 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
         noise=noise,
         theta_true=theta_true,
         observation_seed=observation_seed,
-        grid=grid,
         sampler=sampler,
         n_steps=n_steps,
         sampler_seed=sampler_seed,
         n_processes=n_processes,
         theta_true_files=theta_true_files,
+        simulation=simulation,
     )
 
 
@@ -803,7 +807,7 @@ class McmcRun:
     """Everything a run needs before sampling, checked.
 
     Attributes:
-        spec: Factory spec with ``config.grid`` applied.
+        spec: Factory spec with ``config.simulation`` applied to its model.
         config: Config of the run.
         observation: Manufactured observation.
         log_posterior: Log posterior of the observation.
@@ -818,8 +822,9 @@ class McmcRun:
 def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
     """Check a run and build its observation and log posterior.
 
-    Applies the config's grid, checks that the sampler package is installed,
-    manufactures the observation (one solve), and builds the log posterior.
+    Applies the config's model settings, checks that the sampler package is
+    installed, manufactures the observation (one solve), and builds the log
+    posterior.
 
     Args:
         spec: Factory spec.
@@ -837,8 +842,10 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
         SimulationError: If the solver fails at ``theta_true``.
         ImportError: If the sampler package is not installed.
     """
-    if config.grid is not None:
-        spec = dataclasses.replace(spec, grid=config.grid)
+    if config.simulation:
+        spec = dataclasses.replace(
+            spec, model=spec.model.with_settings(config.simulation)
+        )
     require_package(config.sampler)
     observation = manufacture_observation(
         spec,
@@ -864,7 +871,7 @@ def mcmc_paths(spec: FactorySpec, run_name: str, save_dir: Path) -> dict[str, Pa
         save_dir: Root output directory.
 
     Returns:
-        The path of the points file of each axis of ``spec.grid`` (the
+        The path of the points file of each axis of ``spec.model.grid`` (the
         observed grid has the same axes), keyed by axis name, then of each
         ``MCMC_DATATYPES`` entry, in that order, under
         ``factory_dir(save_dir, spec)``.
@@ -875,7 +882,7 @@ def mcmc_paths(spec: FactorySpec, run_name: str, save_dir: Path) -> dict[str, Pa
     directory = factory_dir(save_dir, spec)
     return {
         datatype: directory / mcmc_file_name(spec.name, run_name, datatype)
-        for datatype in (*spec.grid.axis_names, *MCMC_DATATYPES)
+        for datatype in (*spec.model.grid.axis_names, *MCMC_DATATYPES)
     }
 
 
@@ -890,15 +897,15 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
     spec = run.spec
     config = run.config
     operator = config.observation_operator
-    variable_layout = VariableLayout(spec.prior.variables)
+    variable_layout = spec.prior.variable_layout
     values = variable_layout.unflatten(np.array(config.theta_true))
     lines = {
         "factory": spec.name,
         "theta_true": ", ".join(
             (
                 f"{v.name}={float(values[v.name])}"
-                if not v.shape
-                else f"{v.name}: shape {v.shape}"
+                if not v.grid.shape
+                else f"{v.name}: shape {v.grid.shape}"
             )
             for v in variable_layout.variables
         ),
@@ -908,7 +915,7 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
         ),
         "noise": config.noise,
         "observation_seed": config.observation_seed,
-        "grid": spec.grid.describe(),
+        "grid": spec.model.grid.describe(),
         "observed_grid": run.observation.grid.describe(),
         "sampler": config.sampler,
         "n_steps": config.n_steps,
@@ -957,7 +964,7 @@ def _theta_true_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
         Per variable name: ``{"file", "sha256"}`` for a variable read from a
         ``.npy`` file, else a float for a scalar or nested lists of floats.
     """
-    values = VariableLayout(spec.prior.variables).unflatten(
+    values = spec.prior.variable_layout.unflatten(
         np.array(config.theta_true, dtype=np.float64)
     )
     entry: dict[str, Any] = {}
@@ -995,8 +1002,6 @@ def _sidecar_config(
     spec = run.spec
     config = run.config
     obs = run.observation
-    model_rtol = getattr(spec.model, "rtol", None)
-    model_atol = getattr(spec.model, "atol", None)
     toml_data = None
     config_sha256 = None
     if config_path is not None:
@@ -1008,10 +1013,7 @@ def _sidecar_config(
         "config_file": None if config_path is None else str(config_path),
         "config_sha256": config_sha256,
         "run_name": run_name,
-        "grid": spec.grid.to_dict(),
-        "model_options": model_options(spec.model),
-        "model_rtol": None if model_rtol is None else float(model_rtol),
-        "model_atol": None if model_atol is None else float(model_atol),
+        "components": stage_records(spec, "states"),
         "observation": {
             "state_names": list(config.observation_operator.state_names),
             "strides": dict(config.observation_operator.strides),
@@ -1108,9 +1110,9 @@ def _report_diagnostics(
         min_ess = _pool(ess[part], min)
         if max_rhat is not None and max_rhat > RHAT_WARN:
             high.append(v.name)
-        if v.shape:
+        if v.grid.shape:
             print(
-                f"  {v.name} (shape {v.shape}): max split R-hat "
+                f"  {v.name} (shape {v.grid.shape}): max split R-hat "
                 f"{_format_value(max_rhat)}, max tau {_format_value(max_tau)}, "
                 f"min ESS {_format_value(min_ess)}"
             )
@@ -1243,7 +1245,7 @@ def execute_mcmc(
 
     store = NpyStore()
     obs = run.observation
-    variable_layout = VariableLayout(spec.prior.variables)
+    variable_layout = spec.prior.variable_layout
     blocks = {
         **{
             axis: _Block(obs.grid.points(axis), np.float64, None)
@@ -1254,7 +1256,7 @@ def execute_mcmc(
             np.float64,
             VariableLayout(
                 tuple(
-                    Variable(n, obs.grid.shape)
+                    Variable(n, obs.grid)
                     for n in config.observation_operator.state_names
                 )
             ),

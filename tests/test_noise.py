@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import scipy.stats
 
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
+from scientific_data_factory.grid import Axis, Grid, time_grid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 
 
@@ -99,7 +99,7 @@ def test_sample_is_seeded() -> None:
     """Check that the same rng gives the same noisy sample and another seed differs."""
     clean = np.sin(np.linspace(0.0, 6.0, 50))[None, :].repeat(2, axis=0)
     points = tuple(np.linspace(0.0, 4.9, 50).tolist())
-    grid = RectilinearGrid((Axis("timesteps", points),))
+    grid = Grid((Axis("timesteps", points),))
     for noise in (GaussianNoise(), AR1Noise()):
         sigma = noise.sigma(clean)
         a = noise.sample(clean, sigma, grid, np.random.default_rng(3))
@@ -115,9 +115,9 @@ def test_ar1_sample_on_any_single_axis() -> None:
     clean = np.zeros((2, 30))
     sigma = np.array([0.5, 2.0])
     noise = AR1Noise()
-    time_grid = TimeGrid(Nt=30, dt=0.2)
-    other_axis = RectilinearGrid((Axis("x", tuple(time_grid.timesteps().tolist())),))
-    a = noise.sample(clean, sigma, time_grid, np.random.default_rng(5))
+    times = time_grid(30, 0.2)
+    other_axis = Grid((Axis("x", times.points("timesteps")),))
+    a = noise.sample(clean, sigma, times, np.random.default_rng(5))
     b = noise.sample(clean, sigma, other_axis, np.random.default_rng(5))
     np.testing.assert_array_equal(a, b)
 
@@ -125,17 +125,17 @@ def test_ar1_sample_on_any_single_axis() -> None:
 def test_ar1_sample_rejects_grid() -> None:
     """Check that AR(1) noise rejects two axes, one point, or uneven points."""
     noise = AR1Noise()
-    two_axes = RectilinearGrid((Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
+    two_axes = Grid((Axis("q", (0.0, 1.0)), Axis("x", (0.0, 1.0, 2.0))))
     with pytest.raises(ValueError, match=r"one axis, got the axes \('q', 'x'\)"):
         noise.sample(np.zeros((1, 6)), np.ones(1), two_axes, np.random.default_rng())
-    uneven = RectilinearGrid((Axis("x", (0.0, 0.15, 3.45)),))
+    uneven = Grid((Axis("x", (0.0, 0.15, 3.45)),))
     with pytest.raises(ValueError, match="spacing of axis 'x' varies from 0.15 to 3.3"):
         noise.sample(np.zeros((1, 3)), np.ones(1), uneven, np.random.default_rng())
     with pytest.raises(ValueError, match="at least 2 points, got 1"):
         noise.sample(
             np.zeros((1, 1)),
             np.ones(1),
-            TimeGrid(Nt=1, dt=0.1),
+            time_grid(1, 0.1),
             np.random.default_rng(),
         )
 
@@ -145,7 +145,7 @@ def test_ar1_sample_has_target_std_and_correlation() -> None:
     nt = 200_000
     clean = np.zeros((2, nt))
     sigma = np.array([0.5, 2.0])
-    grid = TimeGrid(Nt=nt, dt=0.3)
+    grid = time_grid(nt, 0.3)
     noise = AR1Noise(noise_level=0.1, rho=0.7)
     eps = noise.sample(clean, sigma, grid, np.random.default_rng(11))
     np.testing.assert_allclose(eps.std(axis=1), sigma, rtol=0.05)

@@ -23,7 +23,7 @@ from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
     RUN_DEFAULT_FIELDS,
@@ -31,8 +31,10 @@ from scientific_data_factory.provenance import (
     confirm_clean_tree,
     git_state,
     spec_to_dict,
+    stage_records,
     stage_spec_hashes,
     stage_spec_sha256,
+    stage_tag,
 )
 from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
 from scientific_data_factory.statistics import Statistics
@@ -94,16 +96,16 @@ class ExtraStats(Statistics):
         """Return the statistic name."""
         return ("s",)
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return one zero."""
         return np.zeros(1)
 
 
-def with_prior_mean(mean: tuple[float, float]) -> FactorySpec:
+def with_prior_mean(mean: dict[str, float]) -> FactorySpec:
     """Return the fhn spec with a different prior mean.
 
     Args:
-        mean: New prior mean.
+        mean: New prior mean by variable name.
 
     Returns:
         The changed spec.
@@ -120,27 +122,27 @@ def test_spec_to_dict_is_json(name: str) -> None:
     data = spec_to_dict(FACTORIES[name])
     json.dumps(data, allow_nan=False)
     assert data["type"] == "scientific_data_factory.factory:FactorySpec"
-    for key in ("prior", "model", "grid"):
+    assert "grid" not in data
+    for key in ("prior", "model"):
         assert "type" in data[key]
     if FACTORIES[name].statistics is not None:
         assert "type" in data["statistics"]
 
 
-def test_fhn_types_and_fhnsg_relative_paths() -> None:
-    """Check recorded classes, skipped derived fields, and fhnsg's relative paths."""
+def test_fhn_types_and_fhnsg_param_files() -> None:
+    """Check recorded classes, the model's grid, and fhnsg's skipped files."""
     fhn = spec_to_dict(FACTORIES["fhn"])
     assert fhn["prior"]["type"] == (
         "scientific_data_factory.prior:TruncatedGaussianPrior"
     )
-    assert fhn["prior"]["bounds"] == [[-0.2, 1.0], [-0.4, 1.2]]
-    assert fhn["grid"]["type"] == "scientific_data_factory.grid:TimeGrid"
-    assert set(fhn["grid"]) == {"type", "Nt", "dt", "t0"}
-    assert fhn["statistics"]["type"].endswith(":SpikeStatistics")
-    fhnsg = spec_to_dict(FACTORIES["fhnsg"])
-    assert fhnsg["prior"]["param_files"] == {
-        "test": "params/sg_2d_l20_n210.npy",
-        "train": "params/sg_2d_l200_n20100.npy",
+    assert fhn["prior"]["bounds"] == {"alpha": [-0.2, 1.0], "beta": [-0.4, 1.2]}
+    assert fhn["model"]["grid"] == {
+        "axes": [{"name": "timesteps", "start": 0.0, "step": 0.2, "n": 2000}]
     }
+    assert fhn["statistics"]["type"].endswith(":SpikeStatistics")
+    # the files are inputs of the params stage, recorded with their sha256
+    fhnsg = spec_to_dict(FACTORIES["fhnsg"])
+    assert "param_files" not in fhnsg["prior"]
 
 
 def test_numpy_values_and_mapping_keys() -> None:
@@ -163,18 +165,16 @@ def test_numpy_values_and_mapping_keys() -> None:
 def test_equal_fields_different_class_differ() -> None:
     """Check that two classes with equal fields give different hashes."""
     spec = FACTORIES["fhn"]
-    gaussian = GaussianPrior(
-        (Variable("alpha"), Variable("beta")), (0.4, 0.4), (0.3, 0.4)
-    )
+    mean = {"alpha": 0.4, "beta": 0.4}
+    stddev = {"alpha": 0.3, "beta": 0.4}
+    gaussian = GaussianPrior((Variable("alpha"), Variable("beta")), mean, stddev)
     other = dataclasses.replace(spec, prior=gaussian)
 
     @dataclasses.dataclass(frozen=True)
     class Twin(GaussianPrior):
         """Gaussian prior with a different class."""
 
-    twin = dataclasses.replace(
-        spec, prior=Twin(gaussian.variables, (0.4, 0.4), (0.3, 0.4))
-    )
+    twin = dataclasses.replace(spec, prior=Twin(gaussian.variables, mean, stddev))
     assert stage_spec_hashes(twin) != stage_spec_hashes(other)
     for stage in STAGE_SPEC_FIELDS:
         assert stage_spec_sha256(twin, stage) != stage_spec_sha256(other, stage)
@@ -216,7 +216,7 @@ def test_hash_stable_and_sensitive() -> None:
     assert hashes == stage_spec_hashes(spec)
     assert all(len(h) == 64 for h in hashes.values())
     assert len(set(hashes.values())) == 4
-    changed = stage_spec_hashes(with_prior_mean((0.41, 0.4)))
+    changed = stage_spec_hashes(with_prior_mean({"alpha": 0.41, "beta": 0.4}))
     assert all(changed[stage] != hashes[stage] for stage in hashes)
     with pytest.raises(ValueError, match="unknown stage 'all'"):
         stage_spec_sha256(spec, "all")
@@ -224,22 +224,40 @@ def test_hash_stable_and_sensitive() -> None:
 
 def test_non_finite_value_raises() -> None:
     """Check that a NaN in the spec raises naming the field path."""
-    with pytest.raises(ValueError, match=r"field 'prior.mean\[0\]'"):
-        spec_to_dict(with_prior_mean((float("nan"), 0.4)))
+    with pytest.raises(ValueError, match=r"field 'prior.mean\[alpha\]'"):
+        spec_to_dict(with_prior_mean({"alpha": float("nan"), "beta": 0.4}))
 
 
-def test_sidecar_spec_hash_ignores_cli_overrides(tmp_path: Path) -> None:
-    """Check that --n-vars and --n-replicas keep the registry states hash (#34)."""
-    common = ["--split", "check", "--n-samples", "2", "--Nt", "10"]
-    hashes = []
-    for extra in ([], ["--n-vars", "3"], ["--n-replicas", "2"]):
+def test_sidecar_spec_hash_follows_settings(tmp_path: Path) -> None:
+    """Check that the hash is of the spec with the settings, not with the replicas."""
+    common = ["--split", "check", "--n-samples", "2", "--nt", "10"]
+    spec = FACTORIES["ar1"]
+    for extra, settings in (
+        ([], {"nt": 10}),
+        (["--n-vars", "3"], {"nt": 10, "n_vars": 3}),
+        (["--n-replicas", "2"], {"nt": 10}),
+    ):
         save_dir = tmp_path / ("_".join(extra) or "default")
         argv = [*common, *extra, "--save-dir", str(save_dir)]
         assert cli.main(["ar1", "params", *argv]) == 0
         assert cli.main(["ar1", "states", *argv]) == 0
         (states,) = (save_dir / "ar1").glob("*_states_*.npy")
-        hashes.append(read_sidecar(states)["spec_sha256"])
-    assert hashes == [stage_spec_sha256(FACTORIES["ar1"], "states")] * 3
+        model = spec.model.with_settings(settings)
+        expected = stage_spec_sha256(dataclasses.replace(spec, model=model), "states")
+        assert read_sidecar(states)["spec_sha256"] == expected
+
+
+def test_stage_tags_and_records_come_from_the_members() -> None:
+    """Check the tags and records gathered from the members of each stage."""
+    fhn = FACTORIES["fhn"]
+    assert stage_tag(fhn, "params") == ()
+    assert stage_tag(fhn, "states") == ("nt2000", "dt0.2", "g8d4e389d")
+    assert stage_tag(fhn, "stats") == stage_tag(fhn, "states")
+    assert list(stage_records(fhn, "params")) == ["prior"]
+    assert list(stage_records(fhn, "states")) == ["prior", "model"]
+    assert list(stage_records(fhn, "stats")) == ["prior", "model", "statistics"]
+    with pytest.raises(ValueError, match="unknown stage 'all'"):
+        stage_tag(fhn, "all")
 
 
 def test_stage_fields_cover_the_spec() -> None:
@@ -252,15 +270,14 @@ def test_stage_fields_cover_the_spec() -> None:
 
 
 def test_run_defaults_leave_hashes_unchanged(toy_spec: FactorySpec) -> None:
-    """Check that seed, splits, replicas, and time grid change no stage hash."""
+    """Check that seed, splits, and replicas change no stage hash, the grid does."""
     hashes = stage_spec_hashes(toy_spec)
-    for changes in (
-        {"seed": 7},
-        {"splits": {"train": 3}},
-        {"n_replicas": 2},
-        {"grid": TimeGrid(Nt=5, dt=0.1)},
-    ):
+    for changes in ({"seed": 7}, {"splits": {"train": 3}}, {"n_replicas": 2}):
         assert stage_spec_hashes(dataclasses.replace(toy_spec, **changes)) == hashes
+    model = toy_spec.model.with_settings({"nt": 5})
+    changed = stage_spec_hashes(dataclasses.replace(toy_spec, model=model))
+    assert changed["params"] == hashes["params"]
+    assert changed["states"] != hashes["states"]
 
 
 def select_first(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
@@ -286,7 +303,7 @@ def toy_record(save_dir: Path, spec: FactorySpec) -> dict[str, Any]:
         The record.
     """
     assert cli.run(spec, ["finalize", "--save-dir", str(save_dir)]) == 0
-    path = save_dir / "toy" / "toy_record_nvars1_Nt20_dt0.5.json"
+    (path,) = (save_dir / "toy").glob("toy_record_nvars1_nt20_dt0.5_g*.json")
     return json.loads(path.read_text())
 
 
@@ -330,7 +347,7 @@ class OtherToyStats(Statistics):
         """Return the statistic names."""
         return ("mean", "std")
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the mean and the standard deviation of all entries."""
         return np.array([state.mean(), state.std()])
 

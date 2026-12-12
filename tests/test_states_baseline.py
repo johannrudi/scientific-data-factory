@@ -19,10 +19,9 @@ from typing import Any
 import numpy as np
 import pytest
 
-from helpers import time_grid
+from helpers import with_nt
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
 
@@ -103,7 +102,7 @@ def run_states(
     """Run the serial ``params`` and ``states`` stages of the baseline.
 
     Args:
-        spec: Factory spec.
+        spec: Factory spec; its model runs on ``NT`` time points.
         n_replicas: Replicas per sample.
         save_dir: Root directory of the generated files.
 
@@ -111,11 +110,11 @@ def run_states(
         The states array of shape ``(N_SAMPLES * n_replicas, n_state_vars, NT)``
         and the sidecar of the ``states`` file.
     """
+    spec = with_nt(spec, NT)
     runconfig = RunConfig(
         split="check",
         n_samples=N_SAMPLES,
         n_replicas=n_replicas,
-        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
         block_rows=BLOCK_ROWS,

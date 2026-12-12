@@ -19,7 +19,6 @@ import pytest
 from pytest_benchmark.fixture import BenchmarkFixture
 
 from scientific_data_factory.factories import FACTORIES
-from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
 
 N_SAMPLES = 32
@@ -28,11 +27,10 @@ FACTORY_NAMES = ("fhn", "lorenz63")
 N_PROCESSES = (1, 4, 8)
 
 
-def build_runconfig(spec: FactorySpec, save_dir: Path, n_processes: int) -> RunConfig:
-    """Return the run config of the benchmarks, on the full time grid of the spec.
+def build_runconfig(save_dir: Path, n_processes: int) -> RunConfig:
+    """Return the run config of the benchmarks.
 
     Args:
-        spec: Factory spec.
         save_dir: Root directory of the generated files.
         n_processes: Number of processes of the ``states`` stage.
 
@@ -43,7 +41,6 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, n_processes: int) -> RunC
         split="check",
         n_samples=N_SAMPLES,
         n_replicas=1,
-        grid=spec.grid,
         seed=0,
         save_dir=save_dir,
         n_processes=n_processes,
@@ -63,7 +60,7 @@ def params_dirs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
     dirs = {}
     for name in FACTORY_NAMES:
         save_dir = tmp_path_factory.mktemp(name)
-        generate_params(FACTORIES[name], build_runconfig(FACTORIES[name], save_dir, 1))
+        generate_params(FACTORIES[name], build_runconfig(save_dir, 1))
         dirs[name] = save_dir
     return dirs
 
@@ -80,7 +77,7 @@ def bench_states(
     if n_processes > (os.cpu_count() or 1):
         pytest.skip(f"{n_processes} processes need as many CPUs")
     spec = FACTORIES[name]
-    runconfig = build_runconfig(spec, params_dirs[name], n_processes)
+    runconfig = build_runconfig(params_dirs[name], n_processes)
     benchmark.group = name
     benchmark.extra_info["n_rows"] = runconfig.n_rows
     benchmark.pedantic(generate_states, args=(spec, runconfig), rounds=ROUNDS)

@@ -6,7 +6,7 @@
 
 import dataclasses
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +15,7 @@ import pytest
 
 from scientific_data_factory import cli
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
 from scientific_data_factory.model import Model
 from scientific_data_factory.prior import LoadedParams
@@ -47,7 +47,6 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConf
         "split": "test",
         "n_samples": spec.splits["test"],
         "n_replicas": spec.n_replicas,
-        "grid": spec.grid,
         "seed": spec.seed,
         "save_dir": save_dir,
     }
@@ -68,6 +67,8 @@ def save_json(path: Path, data: dict[str, Any]) -> None:
 class LineModel(Model):
     """Deterministic model ``a + b * t`` with one state variable."""
 
+    grid: Grid = field(default=time_grid(10, 0.5), kw_only=True)
+
     @property
     def parameters(self) -> tuple[Variable, ...]:
         """Return the scalar parameters ``a`` and ``b``."""
@@ -83,11 +84,9 @@ class LineModel(Model):
         """Return the state names."""
         return ("x",)
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the line."""
-        return (param[0] + param[1] * grid.points("timesteps"))[np.newaxis, :]
+        return (param[0] + param[1] * self.grid.points("timesteps"))[np.newaxis, :]
 
 
 @dataclass(frozen=True)
@@ -99,7 +98,7 @@ class MarkedNanStats(Statistics):
         """Return the statistic names."""
         return ("a", "twice")
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Return the statistics of one trajectory."""
         a = float(state[0, 0])
         if a in (1.0, 3.0):
@@ -115,7 +114,6 @@ def line_spec(path: Path, n: int) -> FactorySpec:
         name="line",
         prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
         model=LineModel(),
-        grid=TimeGrid(Nt=10, dt=0.5),
         statistics=MarkedNanStats(),
         splits={"test": n, "train": n},
     )
@@ -135,7 +133,7 @@ def test_round_trip(tmp_path: Path) -> None:
         "format": "npy",
         "shape": [2, 1],
         "dtype": "float32",
-        "columns": [{"name": "a", "shape": []}],
+        "columns": [{"name": "a", "grid": {"axes": []}}],
         "summary": {"mean": [1.0]},
         "activity": {
             "stage": "params",
@@ -193,10 +191,7 @@ def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     stats = generate_stats(spec, runconfig)
     assert stats is not None
     data = read_sidecar(stats)
-    assert data["columns"] == [
-        {"name": "a", "shape": []},
-        {"name": "twice", "shape": []},
-    ]
+    assert data["columns"] == [Variable("a").record(), Variable("twice").record()]
     summary = data["summary"]
     assert "columns" not in summary
     assert summary["count_nan"] == [2, 2]
@@ -294,23 +289,25 @@ def test_axis_sidecar_has_only_grid(toy_spec: FactorySpec, tmp_path: Path) -> No
     runconfig = build_runconfig(toy_spec, tmp_path)
     generate_params(toy_spec, runconfig)
     generate_states(toy_spec, runconfig)
-    paths = axis_paths(toy_spec, runconfig)
+    paths = axis_paths(toy_spec, runconfig, toy_spec.model.grid)
     assert list(paths) == ["timesteps"]
     data = read_sidecar(paths["timesteps"])
-    assert data["config"] == {"grid": {"type": "time", "Nt": 20, "dt": 0.5, "t0": 0.0}}
+    assert data["config"] == {
+        "grid": {"axes": [{"name": "timesteps", "start": 0.0, "step": 0.5, "n": 20}]}
+    }
     assert "seed" not in data["activity"]
     assert "inputs" not in data["activity"]
     assert data["summary"] is None
     assert data["columns"] == []
     states = read_sidecar(states_path(toy_spec, runconfig))
-    assert states["columns"] == [{"name": "v0", "shape": [20]}]
+    assert states["columns"] == [Variable("v0", toy_spec.model.grid).record()]
     assert states["activity"]["inputs"] == [
         {
             "file": params_path(toy_spec, runconfig).name,
             "sha256": read_sidecar(params_path(toy_spec, runconfig))["sha256"],
         }
     ]
-    assert states["config"]["model_options"] == {"n_vars": 1}
+    assert states["config"]["components"]["model"]["n_vars"] == 1
 
 
 def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> None:
@@ -322,17 +319,15 @@ def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> N
     generate_states(toy_spec, test)
     generate_states(toy_spec, train)
     generate_stats(toy_spec, train)
-    ts = axis_paths(toy_spec, train)["timesteps"]
+    ts = axis_paths(toy_spec, train, toy_spec.model.grid)["timesteps"]
     before = sha256_file(ts)
     generate_states(toy_spec, test)
     assert generate_stats(toy_spec, train) == stats_path(toy_spec, train)
     assert sha256_file(ts) == before
 
 
-def test_provenance_start_uses_given_hashes(toy_spec: FactorySpec) -> None:
-    """Check that given spec hashes are kept and None hashes the spec."""
-    given = {"params": "p", "states": "s"}
-    assert Provenance.start(toy_spec, given).spec_hashes == given
+def test_provenance_start_hashes_the_spec(toy_spec: FactorySpec) -> None:
+    """Check that the provenance holds the hashes of the spec of the run."""
     assert Provenance.start(toy_spec).spec_hashes == stage_spec_hashes(toy_spec)
 
 
@@ -343,7 +338,9 @@ def test_provenance_sidecar_uses_hash_stage(
     path = tmp_path / "x.npy"
     with writing(NpyStore(), path, (2, 1), np.float32) as w:
         w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
-    prov = Provenance.start(toy_spec, {"params": "hp", "states": "hs"})
+    prov = dataclasses.replace(
+        Provenance.start(toy_spec), spec_hashes={"params": "hp", "states": "hs"}
+    )
     common: dict[str, Any] = {
         "store_format": "npy",
         "columns": (Variable("a"),),

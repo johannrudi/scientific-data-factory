@@ -10,7 +10,7 @@ from scientific_data_factory.cli import run
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
 from scientific_data_factory.factories.lorenz63.selectors import select_indices
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import time_grid
 from scientific_data_factory.prior import TruncatedGaussianPrior
 from scientific_data_factory.variable import Variable
 
@@ -18,16 +18,11 @@ SPEC = FactorySpec(
     name="lorenz63",
     prior=TruncatedGaussianPrior(
         variables=(Variable("sigma"), Variable("rho"), Variable("beta")),
-        mean=(10.0, 28.0, 8.0 / 3.0),
-        stddev=(3.0, 8.4, 0.8),
-        bounds=(
-            (0.0, 20.0),
-            (0.0, 56.0),
-            (0.0, 5.4),
-        ),
+        mean={"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0},
+        stddev={"sigma": 3.0, "rho": 8.4, "beta": 0.8},
+        bounds={"sigma": (0.0, 20.0), "rho": (0.0, 56.0), "beta": (0.0, 5.4)},
     ),
-    model=Lorenz63(),
-    grid=TimeGrid(Nt=4000, dt=0.025),
+    model=Lorenz63(grid=time_grid(4000, 0.025)),
     accept=Lorenz63.parameters_valid,
     index_selector=select_indices,
 )

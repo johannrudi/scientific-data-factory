@@ -5,28 +5,32 @@
 """Tests for the factory spec and the factory registry."""
 
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 
+from helpers import shaped
 from scientific_data_factory.factories import FACTORIES, fhn
 from scientific_data_factory.factory import FactorySpec, embed
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.variable import Variable
 
+GRID = time_grid(10, 0.1)
+
 
 @dataclass(frozen=True)
 class DummyModel(Model):
-    """Non-stochastic model with two options and three scalar parameters."""
+    """Non-stochastic model with two settings and three scalar parameters."""
 
     nvars: int = 1
     step: float = 0.5
-    cli_options: ClassVar[tuple[str, ...]] = ("nvars", "step")
+    grid: Grid = field(default=GRID, kw_only=True)
+    setting_fields: ClassVar[tuple[str, ...]] = ("nvars", "step")
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -43,11 +47,9 @@ class DummyModel(Model):
         """Return the state names."""
         return ("x",)
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return a zero trajectory."""
-        return np.zeros((1, *grid.shape))
+        return np.zeros((1, *self.grid.shape))
 
 
 @dataclass(frozen=True)
@@ -64,7 +66,7 @@ class ArrayDummy(DummyModel):
     @property
     def parameters(self) -> tuple[Variable, ...]:
         """Return ``a`` and ``w``."""
-        return (Variable("a"), Variable("w", (2, 3)))
+        return (Variable("a"), shaped("w", 2, 3))
 
     @property
     def nominal(self) -> dict[str, float]:
@@ -83,19 +85,15 @@ class MisorderedDummy(DummyModel):
 
 
 PRIOR = GaussianPrior(
-    variables=(Variable("a"), Variable("c")), mean=(0.0, 0.0), stddev=(1.0, 1.0)
+    variables=(Variable("a"), Variable("c")),
+    mean={"a": 0.0, "c": 0.0},
+    stddev={"a": 1.0, "c": 1.0},
 )
-GRID = TimeGrid(Nt=10, dt=0.1)
 
 
 def make_spec(**kwargs: Any) -> FactorySpec:
     """Build a valid dummy spec with overridden fields."""
-    base: dict[str, Any] = {
-        "name": "dummy",
-        "prior": PRIOR,
-        "model": DummyModel(),
-        "grid": GRID,
-    }
+    base: dict[str, Any] = {"name": "dummy", "prior": PRIOR, "model": DummyModel()}
     return FactorySpec(**{**base, **kwargs})
 
 
@@ -114,7 +112,7 @@ def test_embed_single_and_batch() -> None:
 def test_embed_array_parameter() -> None:
     """Check that embed fills an array parameter and keeps the fill value elsewhere."""
     w = np.arange(6.0)
-    full = embed(ArrayDummy(), (Variable("w", (2, 3)),), w[None])
+    full = embed(ArrayDummy(), (shaped("w", 2, 3),), w[None])
     np.testing.assert_array_equal(full, [[1.0, *w]])
     filled = embed(ArrayDummy(), (Variable("a"),), np.array([5.0]))
     np.testing.assert_array_equal(filled, [5.0] + [-1.0] * 6)
@@ -124,7 +122,7 @@ def test_embed_array_parameter() -> None:
     ("sampled", "values", "match"),
     [
         ((Variable("zz"),), [1.0], "zz"),
-        ((Variable("a", (2,)),), [1.0, 2.0], "same shape"),
+        ((shaped("a", 2),), [1.0, 2.0], "equal grid"),
         ((Variable("a"),), [1.0, 2.0], "last axis of 1"),
     ],
 )
@@ -141,7 +139,7 @@ def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) 
         (
             {
                 "prior": GaussianPrior(
-                    variables=(Variable("zz"),), mean=(0.0,), stddev=(1.0,)
+                    variables=(Variable("zz"),), mean={"zz": 0.0}, stddev={"zz": 1.0}
                 )
             },
             "prior variable 'zz' is no model parameter",
@@ -149,10 +147,10 @@ def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) 
         (
             {
                 "prior": GaussianPrior(
-                    variables=(Variable("a", (2,)),), mean=(0.0,), stddev=(1.0,)
+                    variables=(shaped("a", 2),), mean={"a": 0.0}, stddev={"a": 1.0}
                 )
             },
-            r"prior variable 'a' has shape \(2,\)",
+            r"^factory 'dummy': prior variable 'a' has the grid \(i0: 2 points",
         ),
         ({"model": MisorderedDummy()}, "nominal keys"),
         (
@@ -189,7 +187,7 @@ def test_spec_rejects(kwargs: dict, match: str) -> None:
         {"splits": {"train": np.int64(5)}},
         {
             "model": ArrayDummy(),
-            "prior": GaussianPrior((Variable("w", (2, 3)),), (0.0,), (1.0,)),
+            "prior": GaussianPrior((shaped("w", 2, 3),), {"w": 0.0}, {"w": 1.0}),
         },
     ],
 )
@@ -208,12 +206,11 @@ class DuckModel:
     )
     parameters: tuple[Variable, ...] = (Variable("a"), Variable("b"), Variable("c"))
     state_names: tuple[str, ...] = ("x",)
+    grid: Grid = GRID
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return a zero trajectory."""
-        return np.zeros((1, *grid.shape))
+        return np.zeros((1, *self.grid.shape))
 
 
 @pytest.mark.parametrize(
@@ -226,7 +223,6 @@ class DuckModel:
                 r"scientific_data_factory\.model\.Model$"
             ),
         ),
-        ({"grid": (0.0, 0.1)}, "grid tuple is no Grid"),
         ({"statistics": ("mean",)}, "statistics tuple is no Statistics"),
     ],
 )
@@ -234,6 +230,18 @@ def test_spec_rejects_components_without_interface(kwargs: dict, match: str) -> 
     """Check that a component that does not subclass its interface raises."""
     with pytest.raises(TypeError, match=match):
         make_spec(**kwargs)
+
+
+class UndecoratedDummy(DummyModel):
+    """Subclass of a model without a decorator of its own."""
+
+
+def test_spec_rejects_components_that_are_no_frozen_dataclass() -> None:
+    """Check that the spec runs `check_frozen` on its components."""
+    with pytest.raises(
+        TypeError, match=r"^factory 'dummy': field 'model': UndecoratedDummy must be"
+    ):
+        make_spec(model=UndecoratedDummy())
 
 
 def test_replicas_rejected_for_non_stochastic_model() -> None:

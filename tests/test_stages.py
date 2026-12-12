@@ -5,7 +5,7 @@
 """Tests for the shared pipeline stages."""
 
 import dataclasses
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,7 @@ import pytest
 
 from helpers import TOY_SPEC, ToyModel
 from scientific_data_factory.factory import FactorySpec, embed
-from scientific_data_factory.grid import Grid, TimeGrid
+from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.ode import SimulationError, solve_ode
 from scientific_data_factory.prior import LoadedParams
@@ -27,6 +27,7 @@ from scientific_data_factory.stages import (
     generate_states,
     generate_stats,
     params_path,
+    stage_grids,
     states_path,
 )
 from scientific_data_factory.variable import Variable
@@ -38,16 +39,20 @@ def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConf
         "split": "test",
         "n_samples": spec.splits["test"],
         "n_replicas": spec.n_replicas,
-        "grid": spec.grid,
         "seed": spec.seed,
         "save_dir": save_dir,
     }
     return RunConfig(**{**base, **kwargs})
 
 
+TIME_GRID = time_grid(10, 0.5)
+
+
 @dataclass(frozen=True)
 class MarkedNanModel(Model):
     """Deterministic model returning NaN for rows whose ``a`` is 1 or 3."""
+
+    grid: Grid = field(default=TIME_GRID, kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -64,18 +69,18 @@ class MarkedNanModel(Model):
         """Return the state names."""
         return ("x",)
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return NaN for the marked rows and zeros otherwise."""
         del rng  # unused
         fill = np.nan if param[0] in (1.0, 3.0) else 0.0
-        return np.full((1, *grid.shape), fill)
+        return np.full((1, *self.grid.shape), fill)
 
 
 @dataclass(frozen=True)
 class NanRhsOdeModel(Model):
     """ODE model ``y' = -b * y`` whose right-hand side is NaN if ``a == 2``."""
+
+    grid: Grid = field(default=TIME_GRID, kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
@@ -99,15 +104,13 @@ class NanRhsOdeModel(Model):
             return np.full_like(y, np.nan)
         return -param[1] * y
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Solve the ODE from ``y(0) = 1`` with BDF."""
         del rng  # unused
         return solve_ode(
             lambda t, y: self.rhs(t, y, param),
             [1.0],
-            grid.points("timesteps"),
+            self.grid.points("timesteps"),
             method="BDF",
         )
 
@@ -116,11 +119,9 @@ class NanRhsOdeModel(Model):
 class FlatToyModel(ToyModel):
     """Toy model that wrongly returns the flat points ``(1, n_points)``."""
 
-    def simulate(
-        self, param: np.ndarray, grid: Grid, rng: np.random.Generator
-    ) -> np.ndarray:
+    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the field flattened to ``(1, n_points)``."""
-        return super().simulate(param, grid, rng).reshape(1, -1)
+        return super().simulate(param, rng).reshape(1, -1)
 
 
 def data_files(directory: Path) -> list[str]:
@@ -136,7 +137,6 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
         name="marked",
         prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
         model=model,
-        grid=TimeGrid(Nt=10, dt=0.5),
         splits={"test": n, "train": n},
     )
 
@@ -190,7 +190,7 @@ def test_parallel_failed_rows_match_serial(tmp_path: Path) -> None:
 def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     """Check states, axis files, and stats of the toy factory on a two-axis grid."""
     spec = TOY_SPEC
-    grid = spec.grid
+    grid = spec.model.grid
     runconfig = build_runconfig(spec, tmp_path)
     params = np.load(generate_params(spec, runconfig))
     states = np.load(generate_states(spec, runconfig))
@@ -199,28 +199,26 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     assert states.shape == (n, 1, 20)
     full = embed(spec.model, spec.prior.variables, params)
     for i in range(n):
-        expected = spec.model.simulate(full[i], grid, np.random.default_rng())
+        expected = spec.model.simulate(full[i], np.random.default_rng())
         np.testing.assert_array_equal(
             states[i].reshape(1, 4, 5), expected.astype(np.float32)
         )
     assert read_sidecar(states_path(spec, runconfig))["columns"] == [
-        {"name": "u", "shape": [4, 5]}
+        Variable("u", grid).record()
     ]
     # one shared float64 file per axis, named by the axis and the grid tag
-    paths = axis_paths(spec, runconfig)
-    tag = "_".join(grid.tag())
-    assert [p.name for p in paths.values()] == [
-        f"toy_q_{tag}.npy",
-        f"toy_x_{tag}.npy",
-    ]
+    paths = axis_paths(spec, runconfig, grid)
+    (tag,) = grid.tag()
+    assert [p.name for p in paths.values()] == [f"toy_q_{tag}.npy", f"toy_x_{tag}.npy"]
     for axis, path in paths.items():
         points = np.load(path)
         assert points.dtype == np.float64
         assert points.tobytes() == grid.points(axis).tobytes()
         sidecar = read_sidecar(path)
         assert sidecar["columns"] == []
-        assert sidecar["config"] == {"grid": grid.to_dict()}
-    # compute receives (n_state_vars, *grid.shape), or ToyStatistics raises
+        assert sidecar["activity"]["stage"] == "states"
+        assert sidecar["config"] == {"grid": grid.record()}
+    # summarize receives (n_state_vars, *grid.shape), or ToyStatistics raises
     stats_path = generate_stats(spec, runconfig)
     assert stats_path is not None
     stats = np.load(stats_path)
@@ -232,6 +230,42 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
         states_path(spec, runconfig).name,
         *(p.name for p in paths.values()),
     ]
+
+
+def test_params_write_the_axis_files_of_the_prior_grids(tmp_path: Path) -> None:
+    """Check that params writes the axis files of the grid of an array variable."""
+    spec = TOY_SPEC
+    runconfig = build_runconfig(spec, tmp_path)
+    params_file = generate_params(spec, runconfig)
+    (grid,) = stage_grids(spec, "params")
+    assert grid == spec.prior.variables[1].grid
+    paths = axis_paths(spec, runconfig, grid)
+    assert data_files(tmp_path / "toy") == sorted(
+        [params_file.name, *(p.name for p in paths.values())]
+    )
+    for axis, path in paths.items():
+        assert np.load(path).tobytes() == grid.points(axis).tobytes()
+        sidecar = read_sidecar(path)
+        assert (sidecar["activity"]["stage"], sidecar["config"]) == (
+            "params",
+            {"grid": grid.record()},
+        )
+    assert stage_grids(spec, "states") == (spec.model.grid,)
+
+
+def test_sidecar_config_has_the_stage_components(tmp_path: Path) -> None:
+    """Check that a sidecar records the components of its stage."""
+    spec = TOY_SPEC
+    runconfig = build_runconfig(spec, tmp_path)
+    generate_params(spec, runconfig)
+    generate_states(spec, runconfig)
+    params = read_sidecar(params_path(spec, runconfig))["config"]
+    states = read_sidecar(states_path(spec, runconfig))["config"]
+    assert params["components"] == {"prior": spec.prior.record()}
+    assert states["components"] == {
+        "prior": spec.prior.record(),
+        "model": spec.model.record(),
+    }
 
 
 def test_states_reject_flat_model_output(tmp_path: Path) -> None:

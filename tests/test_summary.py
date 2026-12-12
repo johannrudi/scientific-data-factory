@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from helpers import shaped
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variable import Variable, VariableLayout
 
@@ -76,7 +77,7 @@ def test_state_pooling_over_samples_and_time() -> None:
     """Check that states are pooled over samples and timesteps per variable."""
     rng = np.random.default_rng(1)
     data = rng.normal(loc=[[[1.0], [-5.0]]], size=(9, 2, 30)).astype(np.float32)
-    variable_layout = VariableLayout((Variable("u", (30,)), Variable("v", (30,))))
+    variable_layout = VariableLayout((shaped("u", 30), shaped("v", 30)))
     result = accumulate(data, variable_layout, 4).result()
     expected = reference(data, (0, 2))
     assert result["count_nan"] == [0, 0]
@@ -88,9 +89,7 @@ def test_state_pooling_over_samples_and_time() -> None:
 @pytest.mark.parametrize("block", [1, 3, 40])
 def test_variable_pools_its_elements(shape: tuple[int, ...], block: int) -> None:
     """Check that each variable is pooled over its elements and the leading axes."""
-    variable_layout = VariableLayout(
-        (Variable("a"), Variable("w", (2, 3)), Variable("b", (2,)))
-    )
+    variable_layout = VariableLayout((Variable("a"), shaped("w", 2, 3), shaped("b", 2)))
     rng = np.random.default_rng(2)
     data = rng.normal(size=shape).astype(np.float32)
     data[rng.random(size=shape) < 0.1] = np.nan
@@ -121,9 +120,9 @@ def test_column_without_finite_values_gives_none() -> None:
 
 
 @pytest.mark.parametrize("shape", [(3, 7), (3, 4, 3), (8,)])
-def test_block_without_trailing_n_values_raises(shape: tuple[int, ...]) -> None:
-    """Check that a block whose trailing axes do not hold n_values entries raises."""
-    acc = SummaryAccumulator(VariableLayout((Variable("a"), Variable("w", (7,)))))
+def test_block_without_trailing_flat_size_raises(shape: tuple[int, ...]) -> None:
+    """Check that a block whose trailing axes do not hold flat_size entries raises."""
+    acc = SummaryAccumulator(VariableLayout((Variable("a"), shaped("w", 7))))
     acc.update(np.zeros((3, 2, 4)))
     with pytest.raises(ValueError, match="trailing axes of 8 values"):
         acc.update(np.zeros(shape))

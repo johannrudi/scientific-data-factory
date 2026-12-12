@@ -8,11 +8,11 @@ SPDX-License-Identifier: GPL-3.0-only
 
 Auto-correlated Gaussian noise from a first-order autoregressive process, AR(1). The factory samples the correlation factor and the noise level, and produces one noise series per state variable. It is the only stochastic factory, so it is also the only one that supports replicas (`--n-replicas`).
 
-| File           | Content                                                                     |
-| -------------- | --------------------------------------------------------------------------- |
-| `factory.py`   | the spec `SPEC`: prior, model, time grid, acceptance filter, index selector |
-| `model.py`     | the model `AR1`                                                             |
-| `selectors.py` | the index selector `select_indices` and its settings                        |
+| File           | Content                                                          |
+| -------------- | ---------------------------------------------------------------- |
+| `factory.py`   | the spec `SPEC`: prior, model, acceptance filter, index selector |
+| `model.py`     | the model `AR1`                                                  |
+| `selectors.py` | the index selector `select_indices` and its settings             |
 
 The factory has no statistics.
 
@@ -44,9 +44,9 @@ The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` 
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Full parameter vector | `(rho, sigma)`, nominal `(0.7, 0.07)`; both are sampled                                                                   |
 | State variables       | `v0, …, v{n_vars-1}`, all independent with the same parameters                                                            |
-| Model option          | `n_vars` (CLI `--n-vars`), default 1, at least 1; it appears in file names as `nvars{n}`                                  |
+| Model settings        | `n_vars` (CLI `--n-vars`), default 1, at least 1, in file names as `nvars{n}`; and `nt`, `dt` of the time grid           |
 | Stochastic            | yes; each row (sample `j`, replica `k`) draws its noise from its own generator `rng_for(seed, split, STATES_STAGE, j, k)` |
-| Time grid             | `Nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8                                                                      |
+| Time grid             | `nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8                                                                      |
 | States shape          | `(rows, n_vars, 2000)` with `rows = n_samples * n_replicas`                                                               |
 
 Replicas of one sample share the parameter row (rows are repeated contiguously in the `params` file) and differ only in their noise. The default of `n_replicas` is 1.

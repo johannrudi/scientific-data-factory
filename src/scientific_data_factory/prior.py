@@ -5,23 +5,29 @@
 """Priors that draw the sampled model parameters.
 
 The sampled parameters are variables (``variables.Variable``); a row of samples
-is their flat layout of length ``n_values`` (``variables.VariableLayout``).
+is their flat layout of length ``flat_size`` (``variables.VariableLayout``).
+Values given per variable, such as a mean or bounds, are mappings by variable
+name.
 """
 
-import math
+# TODO: this file has the interface Prior and it has concrete priors; the latter should
+# probably be extracted and go to a new file, priors.py; once moved it is also possible
+# to rename rename this file to prior_interface.py (and have all interface modules take
+# the _interface suffix)
+
 from abc import abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy.linalg import solve_triangular
 from scipy.spatial.distance import cdist
 
-from scientific_data_factory.frozen import Frozen
+from scientific_data_factory.components import Component, record_fields
 from scientific_data_factory.grid import Grid
-from scientific_data_factory.naming import check_axis_name
 from scientific_data_factory.variable import Variable, VariableLayout
 
 # --------------------------------------
@@ -30,12 +36,13 @@ from scientific_data_factory.variable import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
-class Prior(Frozen):
+class Prior(Component):
     """Distribution of the sampled parameters.
 
-    `stddev`, if present and not `None`, is the per-variable scale for
-    nearest-parameter distances. A subclass that derives `variables` from its
-    other fields redeclares it with `field(init=False)`.
+    `stddev`, if present and not `None`, is the scale for nearest-parameter
+    distances: one value per variable name, or one value for every element. A
+    subclass that derives `variables` from its other fields redeclares it with
+    `field(init=False)`.
 
     Attributes:
         variables: Sampled variables, in the order of the flat layout.
@@ -43,11 +50,16 @@ class Prior(Frozen):
 
     variables: tuple[Variable, ...]
 
+    @cached_property
+    def variable_layout(self) -> VariableLayout:
+        """Flat layout of `variables`, cached; derived, so not in the record."""
+        return VariableLayout(self.variables)
+
     @abstractmethod
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Return float64 parameters of shape (n_samples, n_values).
+        """Return float64 parameters of shape (n_samples, flat_size).
 
         Args:
             n_samples: Number of rows.
@@ -55,8 +67,8 @@ class Prior(Frozen):
             split: Split name.
 
         Returns:
-            Parameters of shape ``(n_samples, n_values)``, each row in the flat
-            layout of ``variables``.
+            Parameters of shape ``(n_samples, flat_size)``, each row in the
+            flat layout of ``variables``.
         """
 
 
@@ -68,38 +80,11 @@ class DensityPrior(Prior):
         """Return the log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
+            theta: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             The log density, ``-inf`` outside the support of the prior.
         """
-
-
-def _check_per_variable(
-    variables: tuple[Variable, ...], **values: tuple[object, ...]
-) -> VariableLayout:
-    """Check that each sequence has one entry per variable.
-
-    Args:
-        variables: The variables.
-        **values: Sequences by field name.
-
-    Returns:
-        The layout of ``variables``.
-
-    Raises:
-        ValueError: If ``variables`` is no valid layout or a length differs
-            from the number of variables.
-    """
-    variable_layout = VariableLayout(variables)
-    n = len(variable_layout.variables)
-    for name, value in values.items():
-        if len(value) != n:
-            raise ValueError(
-                f"{name} needs one entry per variable {list(variable_layout.names)}, "
-                f"got {len(value)}"
-            )
-    return variable_layout
 
 
 def rejection_sample(
@@ -154,52 +139,42 @@ class _GaussianBase(DensityPrior):
 
     Attributes:
         variables: Sampled variables; any sequence is converted to a tuple.
-        mean: Mean per variable, shared by its elements.
-        stddev: Standard deviation per variable, shared by its elements.
+        mean: Mean by variable name, shared by the variable's elements.
+        stddev: Standard deviation by variable name, shared by the variable's
+            elements.
     """
 
-    mean: tuple[float, ...]
-    stddev: tuple[float, ...]
+    mean: Mapping[str, float]
+    stddev: Mapping[str, float]
 
     def __post_init__(self) -> None:
-        """Validate the variables, the lengths, and the standard deviations.
+        """Validate the variables, the keys, and the standard deviations.
 
         Raises:
-            ValueError: If the variables are no valid layout, a length differs
-                from the number of variables, or a standard deviation is not
-                positive.
+            ValueError: If the variables are no valid layout, the keys of
+                ``mean`` or ``stddev`` differ from the variable names, or a
+                standard deviation is not positive.
         """
         object.__setattr__(self, "variables", tuple(self.variables))
-        _check_per_variable(self.variables, mean=self.mean, stddev=self.stddev)
-        if not all(s > 0 for s in self.stddev):
+        self.variable_layout.check_keys(self.mean, "mean")
+        self.variable_layout.check_keys(self.stddev, "stddev")
+        if not all(s > 0 for s in self.stddev.values()):
             raise ValueError(f"stddev must be positive, got {self.stddev}")
-
-    def _per_element(self, values: tuple[object, ...]) -> np.ndarray:
-        """Repeat one value per variable over the variable's elements.
-
-        Args:
-            values: One value (or bound pair) per variable.
-
-        Returns:
-            Float64 array with ``n_values`` entries along axis 0.
-        """
-        sizes = VariableLayout(self.variables).sizes
-        return np.repeat(np.asarray(values, dtype=np.float64), sizes, axis=0)
 
     def objective(self, theta: np.ndarray) -> float:
         """Return the negative log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
+            theta: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             The sum over the elements of ``(theta - mean)**2 / (2 * stddev**2)``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(n_values,)``.
+            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
         """
-        mean = self._per_element(self.mean)
-        stddev = self._per_element(self.stddev)
+        mean = self.variable_layout.broadcast(self.mean)
+        stddev = self.variable_layout.broadcast(self.stddev)
         if np.shape(theta) != mean.shape:
             raise ValueError(f"theta needs shape {mean.shape}, got {np.shape(theta)}")
         return 0.5 * float(np.sum((theta - mean) ** 2 / stddev**2))
@@ -208,16 +183,16 @@ class _GaussianBase(DensityPrior):
         """Return the gradient of the objective.
 
         Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
+            theta: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
-            The gradient of shape ``(n_values,)``.
+            The gradient of shape ``(flat_size,)``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(n_values,)``.
+            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
         """
-        mean = self._per_element(self.mean)
-        stddev = self._per_element(self.stddev)
+        mean = self.variable_layout.broadcast(self.mean)
+        stddev = self.variable_layout.broadcast(self.stddev)
         if np.shape(theta) != mean.shape:
             raise ValueError(f"theta needs shape {mean.shape}, got {np.shape(theta)}")
         return (theta - mean) / stddev**2
@@ -226,7 +201,7 @@ class _GaussianBase(DensityPrior):
         """Return the log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
+            theta: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             Minus the objective at ``theta``.
@@ -241,10 +216,11 @@ class _GaussianBase(DensityPrior):
             rng: Random number generator.
 
         Returns:
-            Float64 array of shape ``(n, n_values)``.
+            Float64 array of shape ``(n, flat_size)``.
         """
-        mean = self._per_element(self.mean)
-        return rng.normal(mean, self._per_element(self.stddev), (n, mean.size))
+        mean = self.variable_layout.broadcast(self.mean)
+        stddev = self.variable_layout.broadcast(self.stddev)
+        return rng.normal(mean, stddev, (n, mean.size))
 
 
 @dataclass(frozen=True)
@@ -262,7 +238,7 @@ class GaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 parameters of shape ``(n_samples, n_values)``.
+            Float64 parameters of shape ``(n_samples, flat_size)``.
         """
         del split  # unused
         return self._draw(n_samples, rng)
@@ -273,21 +249,23 @@ class TruncatedGaussianPrior(_GaussianBase):
     """Independent Gaussian prior truncated to a box.
 
     Attributes:
-        bounds: ``(lo, hi)`` per variable, shared by its elements.
+        bounds: ``(lo, hi)`` by variable name, shared by the variable's
+            elements.
     """
 
-    bounds: tuple[tuple[float, float], ...]
+    bounds: Mapping[str, tuple[float, float]]
 
     def __post_init__(self) -> None:
-        """Validate the lengths, the standard deviations, and the bounds.
+        """Validate the keys, the standard deviations, and the bounds.
 
         Raises:
-            ValueError: If a length differs from the number of variables, a
-                standard deviation is not positive, or a bound has ``lo > hi``.
+            ValueError: If the keys of ``mean``, ``stddev``, or ``bounds``
+                differ from the variable names, a standard deviation is not
+                positive, or a bound has ``lo > hi``.
         """
         super().__post_init__()
-        _check_per_variable(self.variables, bounds=self.bounds)
-        if not all(lo <= hi for lo, hi in self.bounds):
+        self.variable_layout.check_keys(self.bounds, "bounds")
+        if not all(lo <= hi for lo, hi in self.bounds.values()):
             raise ValueError(f"each bound must satisfy lo <= hi, got {self.bounds}")
 
     def sample(
@@ -301,13 +279,13 @@ class TruncatedGaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 parameters of shape ``(n_samples, n_values)``.
+            Float64 parameters of shape ``(n_samples, flat_size)``.
 
         Raises:
             RuntimeError: If the bounds reject almost all draws.
         """
         del split  # unused
-        lo, hi = self._per_element(self.bounds).T
+        lo, hi = self.variable_layout.broadcast(self.bounds)
         return rejection_sample(
             lambda n: self._draw(n, rng),
             lambda s: np.all((lo <= s) & (s <= hi), axis=1),
@@ -321,16 +299,16 @@ class TruncatedGaussianPrior(_GaussianBase):
         and is dropped.
 
         Args:
-            theta: Flat parameter vector of shape ``(n_values,)``.
+            theta: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             ``-inf`` if an element lies outside the closed box of its variable,
             else minus the objective at ``theta``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(n_values,)``.
+            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
         """
-        lo, hi = self._per_element(self.bounds).T
+        lo, hi = self.variable_layout.broadcast(self.bounds)
         if np.shape(theta) != lo.shape:
             raise ValueError(f"theta needs shape {lo.shape}, got {np.shape(theta)}")
         if not np.all((lo <= theta) & (theta <= hi)):
@@ -385,8 +363,8 @@ class GaussianFieldPrior(DensityPrior):
         nu: Smoothness, one of ``MATERN_NU``.
         jitter: Relative nugget ``jitter * stddev**2`` added to the diagonal so
             the Cholesky factorization stays stable.
-        variables: The single variable `Variable(name, grid.shape)`, derived
-            from the other fields.
+        variables: The single variable `Variable(name, grid)`, derived from
+            the other fields.
     """
 
     name: str
@@ -413,7 +391,19 @@ class GaussianFieldPrior(DensityPrior):
             )
         if self.nu not in MATERN_NU:
             raise ValueError(f"nu must be one of {MATERN_NU}, got {self.nu}")
-        object.__setattr__(self, "variables", (Variable(self.name, self.grid.shape),))
+        object.__setattr__(self, "variables", (Variable(self.name, self.grid),))
+
+    # --------------------------------------
+    # GaussianFieldPrior: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return the tag of the grid of the field.
+
+        Returns:
+            ``grid.tag()``.
+        """
+        return self.grid.tag()
 
     def coordinates(self) -> np.ndarray:
         """Return the coordinates of the grid points in C order.
@@ -525,32 +515,30 @@ def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
 class RBFFieldPrior(DensityPrior):
     """Gaussian, half-normal, or log-normal prior on the weights of an RBF expansion.
 
-    The field over the named axes is ``s(x) = sum_j w_j phi(||x - c_j|| /
-    length_scale)`` with centers ``c_j`` on a regular lattice in the box
-    ``[lower, upper]``. The weights ``w`` are i.i.d. ``N(0, stddev**2)``; for
+    The field over the axes of the prior's grid is ``s(x) = sum_j w_j
+    phi(||x - c_j|| / length_scale)`` with the centers ``c_j`` at the points
+    of that grid, usually a regular lattice from `grid.lattice_grid`. The
+    weights ``w`` are i.i.d. ``N(0, stddev**2)``; for
     ``weight_distribution="halfnormal"`` they are the absolute values of such
     draws, and for ``"lognormal"`` their exponentials. Every kernel is
     non-negative, so half-normal weights give a non-negative field with mean
     ``stddev * sqrt(2 / pi) * sum_j phi_j(x)``, and log-normal weights a
     positive field (non-negative for ``wendland``) with mean
     ``exp(stddev**2 / 2) * sum_j phi_j(x)``.
-    The prior holds no grid: sampling and the log density cost ``O(n_total)``
-    per row, and ``field`` evaluates the expansion at the points of any grid
-    that has the named axes. ``stddev`` is the scale of the weights, not of
-    the field, whose interior variance grows like ``(length_scale / h)**d``
-    for a lattice spacing ``h`` (and, for ``imq`` with two or more axes, with
-    the size of the box). The design matrix of ``n_points * n_total`` float64
+    Sampling and the log density cost ``O(n_total)`` per row, and ``field``
+    evaluates the expansion at the points of any grid that has the axes of
+    the prior's grid. ``stddev`` is the scale of the weights, not of the
+    field, whose interior variance grows like ``(length_scale / h)**d`` for a
+    lattice spacing ``h`` (and, for ``imq`` with two or more axes, with the
+    size of the box). The design matrix of ``n_points * n_total`` float64
     values is stored dense. The ``split`` is ignored. See
     ``docs/dev/features/2026.007__rbf_prior__1-plan.md`` for the mathematics.
 
     Attributes:
         name: Name of the variable.
-        axis_names: Grid axes the field depends on, in the order of the
-            lattice and of the field's array axes; all share one length unit.
-        lower: Lower corner of the lattice box, one entry per axis.
-        upper: Upper corner of the lattice box, one entry per axis.
-        n_centers: Number of lattice points per axis; an axis with one point
-            puts it at the midpoint of ``[lower, upper]``.
+        grid: Grid of the centers, with at least one axis; its axes are the
+            axes the field depends on, in the order of the field's array
+            axes, and all share one length unit.
         kernel: Radial profile, one of ``RBF_KERNELS``.
         length_scale: Shape parameter in the unit of the axes; the support
             radius for ``wendland``.
@@ -560,15 +548,12 @@ class RBFFieldPrior(DensityPrior):
             weights (whose median is 1).
         weight_distribution: Distribution of the weights, one of
             ``RBF_WEIGHT_DISTRIBUTIONS``.
-        variables: The single variable `Variable(name, (n_total,))`, derived
-            from the other fields.
+        variables: The single variable `Variable(name, grid)`, derived from
+            the other fields.
     """
 
     name: str
-    axis_names: tuple[str, ...]
-    lower: tuple[float, ...]
-    upper: tuple[float, ...]
-    n_centers: tuple[int, ...]
+    grid: Grid
     kernel: str = "gaussian"
     length_scale: float = 1.0
     stddev: float = 1.0
@@ -576,43 +561,16 @@ class RBFFieldPrior(DensityPrior):
     variables: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        """Convert the sequences to tuples, validate the settings, and derive the variable.
+        """Validate the settings and derive the variable.
 
         Raises:
-            ValueError: If the name or an axis name is invalid, the axis names
-                are empty or repeat, ``lower``, ``upper``, or ``n_centers`` has
-                not one entry per axis, a lattice axis has fewer than 1 point
-                or an empty box, ``stddev`` or ``length_scale`` is not
-                positive, ``kernel`` is not in ``RBF_KERNELS``, or
-                ``weight_distribution`` is not in ``RBF_WEIGHT_DISTRIBUTIONS``.
+            ValueError: If the name is empty, the grid has no axis, ``stddev``
+                or ``length_scale`` is not positive, ``kernel`` is not in
+                ``RBF_KERNELS``, or ``weight_distribution`` is not in
+                ``RBF_WEIGHT_DISTRIBUTIONS``.
         """
-        for field_name in ("axis_names", "lower", "upper", "n_centers"):
-            object.__setattr__(self, field_name, tuple(getattr(self, field_name)))
-        Variable(self.name)
-        if not self.axis_names or len(set(self.axis_names)) != len(self.axis_names):
-            raise ValueError(
-                f"axis_names must be non-empty and distinct, got {self.axis_names}"
-            )
-        for axis_name in self.axis_names:
-            check_axis_name(axis_name)
-        n_axes = len(self.axis_names)
-        for field_name in ("lower", "upper", "n_centers"):
-            if len(getattr(self, field_name)) != n_axes:
-                raise ValueError(
-                    f"{field_name} needs one entry per axis {list(self.axis_names)}, "
-                    f"got {getattr(self, field_name)}"
-                )
-        for name, lo, hi, n in zip(
-            self.axis_names, self.lower, self.upper, self.n_centers
-        ):
-            if n < 1:
-                raise ValueError(
-                    f"n_centers of axis {name!r} must be at least 1, got {n}"
-                )
-            if not (lo < hi or (n == 1 and lo == hi)):
-                raise ValueError(
-                    f"axis {name!r} needs lower < upper, got lower={lo}, upper={hi}"
-                )
+        if not self.grid.axes:
+            raise ValueError("the grid of the centers needs at least one axis")
         if not (self.stddev > 0 and self.length_scale > 0):
             raise ValueError(
                 f"stddev and length_scale must be positive, "
@@ -627,32 +585,39 @@ class RBFFieldPrior(DensityPrior):
                 f"weight_distribution must be one of {RBF_WEIGHT_DISTRIBUTIONS}, "
                 f"got {self.weight_distribution!r}"
             )
-        object.__setattr__(self, "variables", (Variable(self.name, (self.n_total,)),))
+        object.__setattr__(self, "variables", (Variable(self.name, self.grid),))
 
     @property
     def n_total(self) -> int:
-        """Number of centers and weights, the product of ``n_centers``."""
-        return math.prod(self.n_centers)
+        """Number of centers and weights, the number of points of the grid."""
+        return self.grid.n_points
 
     def centers(self) -> np.ndarray:
-        """Return the lattice of centers in C order.
+        """Return the centers, the points of the grid in C order.
 
         Returns:
             Float64 array of shape ``(n_total, n_axes)``; the last axis varies
             fastest.
         """
-        points = [
-            np.linspace(lo, hi, n) if n > 1 else np.array([0.5 * (lo + hi)])
-            for lo, hi, n in zip(self.lower, self.upper, self.n_centers)
-        ]
-        mesh = np.meshgrid(*points, indexing="ij")
-        return np.stack([m.ravel() for m in mesh], axis=-1)
+        return _coordinates(self.grid, self.grid.axis_names)
+
+    # --------------------------------------
+    # RBFFieldPrior: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return the tag of the grid of the centers.
+
+        Returns:
+            ``grid.tag()``.
+        """
+        return self.grid.tag()
 
     def design(self, grid: Grid) -> np.ndarray:
         """Return the design matrix at the points of a grid, cached and read-only.
 
         Args:
-            grid: Grid with every axis of ``axis_names``; further axes are
+            grid: Grid with every axis of the prior's grid; further axes are
                 ignored.
 
         Returns:
@@ -670,13 +635,13 @@ class RBFFieldPrior(DensityPrior):
 
         Args:
             theta: Weights of shape ``(..., n_total)``.
-            grid: Grid with every axis of ``axis_names``; further axes are
+            grid: Grid with every axis of the prior's grid; further axes are
                 ignored.
 
         Returns:
             Float64 array of shape ``(..., *field_shape)``, with ``field_shape``
-            the sizes of the named axes of ``grid`` in the order of
-            ``axis_names``.
+            the sizes in ``grid`` of the axes of the prior's grid, in their
+            order.
 
         Raises:
             ValueError: If the last axis of ``theta`` does not have ``n_total``
@@ -688,7 +653,7 @@ class RBFFieldPrior(DensityPrior):
             raise ValueError(
                 f"theta needs shape (..., {self.n_total}), got {theta.shape}"
             )
-        field_shape = tuple(grid.points(n).size for n in self.axis_names)
+        field_shape = tuple(grid.points(n).size for n in self.grid.axis_names)
         values = theta @ self.design(grid).T
         return values.reshape(*theta.shape[:-1], *field_shape)
 
@@ -750,14 +715,15 @@ def _rbf_design(prior: RBFFieldPrior, grid: Grid) -> np.ndarray:
     """Return the read-only design matrix of a prior on a grid, cached.
 
     Args:
-        prior: The prior; hashable as a frozen dataclass of tuples.
-        grid: Grid with every axis of ``prior.axis_names``.
+        prior: The prior; hashable as a frozen dataclass.
+        grid: Grid with every axis of the prior's grid.
 
     Returns:
         Float64 array of shape ``(n_points, n_total)``.
     """
-    r = cdist(_coordinates(grid, prior.axis_names), prior.centers())
-    design = _rbf_profile(prior.kernel, r / prior.length_scale, len(prior.axis_names))
+    axis_names = prior.grid.axis_names
+    r = cdist(_coordinates(grid, axis_names), prior.centers())
+    design = _rbf_profile(prior.kernel, r / prior.length_scale, len(axis_names))
     design.flags.writeable = False
     return design
 
@@ -774,27 +740,27 @@ class LoadedParams(Prior):
     Attributes:
         variables: Sampled variables; any sequence is converted to a tuple.
         param_files: Path of the parameter file for each split.
-        stddev: Optional positive scale per variable for nearest-parameter
-            distances, shared by its elements.
+        stddev: Optional positive scale by variable name for nearest-parameter
+            distances, shared by the variable's elements.
     """
 
     param_files: Mapping[str, Path]
-    stddev: tuple[float, ...] | None = None
+    stddev: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
         """Validate the variables and the scale.
 
         Raises:
             ValueError: If the variables are no valid layout, or ``stddev`` is
-                given and its length differs from the number of variables or a
-                value is not positive.
+                given and its keys differ from the variable names or a value
+                is not positive.
         """
         object.__setattr__(self, "variables", tuple(self.variables))
+        variable_layout = self.variable_layout
         if self.stddev is None:
-            VariableLayout(self.variables)
             return
-        _check_per_variable(self.variables, stddev=self.stddev)
-        if not all(s > 0 for s in self.stddev):
+        variable_layout.check_keys(self.stddev, "stddev")
+        if not all(s > 0 for s in self.stddev.values()):
             raise ValueError(f"stddev must be positive, got {self.stddev}")
 
     def sample(
@@ -808,7 +774,7 @@ class LoadedParams(Prior):
             split: Split name.
 
         Returns:
-            Float64 parameters of shape ``(n_samples, n_values)``.
+            Float64 parameters of shape ``(n_samples, flat_size)``.
 
         Raises:
             ValueError: If the split has no file or the shape does not match.
@@ -824,9 +790,27 @@ class LoadedParams(Prior):
         if not path.is_file():
             raise FileNotFoundError(f"parameter file not found: {path}")
         param = np.load(path, allow_pickle=False)
-        expected = (n_samples, VariableLayout(self.variables).n_values)
+        expected = (n_samples, self.variable_layout.flat_size)
         if param.shape != expected:
             raise ValueError(
                 f"parameter file {path} has shape {param.shape}, expected {expected}"
             )
         return np.asarray(param, dtype=np.float64)
+
+    # --------------------------------------
+    # LoadedParams: Recorder interface
+    # --------------------------------------
+
+    def record(self) -> dict[str, Any]:
+        """Return the record without ``param_files``.
+
+        The files are inputs, recorded with their sha256 in the ``params``
+        sidecar; ``--load-params`` replaces one of them for the ``params``
+        stage only, so the spec hash must not depend on them.
+
+        Returns:
+            ``record_fields(self)`` without ``param_files``.
+        """
+        result = record_fields(self)
+        del result["param_files"]
+        return result

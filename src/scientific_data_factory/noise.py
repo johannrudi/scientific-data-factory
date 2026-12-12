@@ -9,11 +9,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from scientific_data_factory.frozen import Frozen
+from scientific_data_factory.components import Component
 from scientific_data_factory.grid import Grid
 
 
-class Noise(Frozen):
+class Noise(Component):
     """Additive noise of an observation with known standard deviation per variable.
 
     Shapes: ``clean``, ``predicted``, and ``observed`` are

@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 from numpy.typing import DTypeLike
 
+from helpers import shaped
 from scientific_data_factory.io import ArrayInfo, NpyStore, sha256_file, writing
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variable import Variable, VariableLayout
@@ -150,7 +151,7 @@ def test_open_checks_rows_and_existence(tmp_path: Path) -> None:
 
 def test_summary_sees_every_block(tmp_path: Path) -> None:
     """Check that the accumulator passed as summary sees every written block."""
-    variable_layout = VariableLayout(tuple(Variable(n, (4,)) for n in ("x", "y", "z")))
+    variable_layout = VariableLayout(tuple(shaped(n, 4) for n in ("x", "y", "z")))
     fed = SummaryAccumulator(variable_layout)
     path = tmp_path / "a.npy"
     with writing(NpyStore(), path, DATA.shape, np.float32, summary=fed) as w:

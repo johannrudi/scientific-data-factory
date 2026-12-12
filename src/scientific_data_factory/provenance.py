@@ -4,12 +4,9 @@
 
 """Provenance of generated data: spec hash, software versions, and git state."""
 
-import dataclasses
 import hashlib
 import importlib.metadata
-import inspect
 import json
-import math
 import os
 import platform
 import subprocess
@@ -21,6 +18,7 @@ from typing import Any
 import numpy as np
 import scipy
 
+from scientific_data_factory.components import Recorder, Tagger, to_record
 from scientific_data_factory.factory import FactorySpec
 
 _COMPARED_GIT_KEYS = ("git_commit", "git_dirty", "git_diff_sha256")
@@ -38,107 +36,11 @@ _DIFF_ARGS = (
 )
 
 
-def _child(path: str, name: str) -> str:
-    """Return the dotted path of a dataclass field.
-
-    Args:
-        path: Path of the parent value, empty for the spec itself.
-        name: Field name.
-
-    Returns:
-        ``name`` at the top level, else ``path.name``.
-    """
-    return f"{path}.{name}" if path else name
-
-
-def _callable_name(value: Any, path: str) -> str:
-    """Return ``"module:qualname"`` of a callable with a stable name.
-
-    Args:
-        value: Callable to name.
-        path: Field path for error messages.
-
-    Returns:
-        The module and qualified name of the function.
-
-    Raises:
-        TypeError: If the callable is a bound method, not a plain function, a
-            lambda, a nested function, or defined in ``__main__``.
-    """
-    if inspect.ismethod(value):
-        raise TypeError(f"field {path!r}: bound method {value!r} has no stable name")
-    if not inspect.isfunction(value):
-        raise TypeError(
-            f"field {path!r}: callable of type {type(value).__name__} has no stable "
-            "name; use a module-level function or a static method"
-        )
-    qualname = value.__qualname__
-    if "<lambda>" in qualname or "<locals>" in qualname:
-        raise TypeError(
-            f"field {path!r}: {qualname} is a lambda or nested function without a "
-            "stable name"
-        )
-    if value.__module__ == "__main__":
-        raise TypeError(
-            f"field {path!r}: {qualname} is defined in __main__ and has no stable "
-            "module name"
-        )
-    return f"{value.__module__}:{qualname}"
-
-
-def _convert(value: Any, path: str) -> Any:
-    """Convert a value of a spec to JSON-serializable data.
-
-    Args:
-        value: Value to convert.
-        path: Field path for error messages.
-
-    Returns:
-        The converted value.
-
-    Raises:
-        ValueError: If a float is not finite.
-        TypeError: If a callable has no stable name or the type is unsupported.
-    """
-    if value is None or isinstance(value, (bool, int, str)):
-        return value
-    if isinstance(value, (np.bool_, np.integer)):
-        return value.item()
-    if isinstance(value, (float, np.floating)):
-        number = float(value)
-        if not math.isfinite(number):
-            raise ValueError(f"field {path!r}: non-finite value {number}")
-        return number
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        cls = type(value)
-        result: dict[str, Any] = {"type": f"{cls.__module__}:{cls.__qualname__}"}
-        # skip fields derived in __post_init__: the other fields determine them
-        for f in dataclasses.fields(value):
-            if not f.init:
-                continue
-            result[f.name] = _convert(getattr(value, f.name), _child(path, f.name))
-        return result
-    if isinstance(value, Path):
-        return str(value)
-    if isinstance(value, Mapping):
-        return {str(k): _convert(v, f"{path}[{k}]") for k, v in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_convert(v, f"{path}[{i}]") for i, v in enumerate(value)]
-    if isinstance(value, np.ndarray):
-        return _convert(value.tolist(), path)
-    if callable(value):
-        return _callable_name(value, path)
-    raise TypeError(f"field {path!r}: unsupported type {type(value).__name__}")
-
-
 def spec_to_dict(spec: FactorySpec) -> dict[str, Any]:
     """Convert a spec to JSON-serializable data that records every class.
 
-    Every dataclass instance becomes ``{"type": "module:qualname", **fields}``
-    without its `init=False` fields, tuples and lists become lists, mappings dicts with string keys, paths
-    strings as written, numpy values Python values, and callables
-    ``"module:qualname"``. ``dataclasses.asdict`` is not used, as it drops the
-    classes of nested dataclasses.
+    Each component gives its own `record()`; the other values convert as in
+    `components.to_record`.
 
     Args:
         spec: Factory spec.
@@ -151,7 +53,8 @@ def spec_to_dict(spec: FactorySpec) -> dict[str, Any]:
         TypeError: If a callable has no stable name or a value has an
             unsupported type; the message names the field.
     """
-    return _convert(spec, "")
+    return to_record(spec)
+    # TODO: it looks like FactorySpec should implement the Recorder interface
 
 
 # spec fields hashed per stage, cumulative: each stage adds the fields it uses
@@ -173,7 +76,69 @@ STAGE_SPEC_FIELDS: dict[str, tuple[str, ...]] = {
 
 # spec fields never hashed: the command line can override them, and the values
 # actually used are written to each sidecar's config and checked there
-RUN_DEFAULT_FIELDS = ("splits", "seed", "n_replicas", "grid")
+RUN_DEFAULT_FIELDS = ("splits", "seed", "n_replicas")
+
+
+def _stage_fields(stage: str) -> tuple[str, ...]:
+    """Return the spec fields a stage depends on.
+
+    Args:
+        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+
+    Returns:
+        ``STAGE_SPEC_FIELDS[stage]``.
+
+    Raises:
+        ValueError: If the stage is unknown.
+    """
+    if stage not in STAGE_SPEC_FIELDS:
+        raise ValueError(
+            f"unknown stage {stage!r}, known: {', '.join(STAGE_SPEC_FIELDS)}"
+        )
+    return STAGE_SPEC_FIELDS[stage]
+
+
+def stage_tag(spec: FactorySpec, stage: str) -> tuple[str, ...]:
+    """Return the file name tokens of a stage's files.
+
+    Args:
+        spec: Factory spec.
+        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+
+    Returns:
+        The tags of the `Tagger` members among the stage's spec fields, in the
+        order of ``STAGE_SPEC_FIELDS[stage]``.
+
+    Raises:
+        ValueError: If the stage is unknown or a tag is invalid.
+    """
+    tokens: list[str] = []
+    for name in _stage_fields(stage):
+        value = getattr(spec, name)
+        if isinstance(value, Tagger):
+            tokens.extend(value.tag())
+    return tuple(tokens)
+
+
+def stage_records(spec: FactorySpec, stage: str) -> dict[str, Any]:
+    """Return the records of a stage's components, the sidecar's ``components``.
+
+    Args:
+        spec: Factory spec.
+        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+
+    Returns:
+        ``record()`` per spec field whose value is a `Recorder`, in the order
+        of ``STAGE_SPEC_FIELDS[stage]``.
+
+    Raises:
+        ValueError: If the stage is unknown or a float is not finite.
+    """
+    return {
+        name: value.record()
+        for name in _stage_fields(stage)
+        if isinstance(value := getattr(spec, name), Recorder)
+    }
 
 
 def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:
@@ -182,7 +147,7 @@ def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:
     The whole spec is converted first, so every field is still validated.
 
     Args:
-        spec: Factory spec.
+        spec: Factory spec of the run, with its settings applied.
         stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
 
     Returns:
@@ -193,10 +158,7 @@ def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:
         ValueError: If the stage is unknown or a float is not finite.
         TypeError: If the spec cannot be converted.
     """
-    if stage not in STAGE_SPEC_FIELDS:
-        raise ValueError(
-            f"unknown stage {stage!r}, known: {', '.join(STAGE_SPEC_FIELDS)}"
-        )
+    _stage_fields(stage)
     full = spec_to_dict(spec)
     data = {"type": full["type"], **{f: full[f] for f in STAGE_SPEC_FIELDS[stage]}}
     text = json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False)

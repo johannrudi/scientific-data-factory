@@ -16,10 +16,9 @@ from typing import Any
 
 import pytest
 
-from helpers import time_grid
+from helpers import with_nt
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import RunConfig, generate_params, generate_states
 
@@ -46,13 +45,12 @@ def build_runconfig(
         n_processes: Number of processes of the ``states`` stage.
 
     Returns:
-        The run config of split ``check`` with a short time grid.
+        The run config of split ``check``.
     """
     return RunConfig(
         split="check",
         n_samples=N_ROWS // n_replicas,
         n_replicas=n_replicas,
-        grid=TimeGrid(Nt=NT, dt=time_grid(spec).dt),
         seed=0,
         save_dir=save_dir,
         block_rows=BLOCK_ROWS,
@@ -91,7 +89,7 @@ def test_process_count_does_not_change_states(
     name: str, n_replicas: int, tmp_path: Path
 ) -> None:
     """Check that 1 and 2 processes give identical states bytes, summary, and sha256 (ship gate)."""
-    spec = FACTORIES[name]
+    spec = with_nt(FACTORIES[name], NT)
     params_dir = tmp_path / "params"
     generate_params(spec, build_runconfig(spec, n_replicas, params_dir, 1))
     bytes1, sidecar1 = states_in_copy(spec, n_replicas, params_dir, tmp_path / "1", 1)

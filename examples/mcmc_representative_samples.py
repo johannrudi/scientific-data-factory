@@ -210,7 +210,8 @@ def read_representative_points(
         if isinstance(column, str):
             names.append(column)
         else:
-            if column.get("shape", []):
+            # a scalar lives on the empty grid
+            if column["grid"]["axes"]:
                 raise ValueError(f"parameter {column['name']} is not a scalar")
             names.append(column["name"])
     return names, rows, params[rows]

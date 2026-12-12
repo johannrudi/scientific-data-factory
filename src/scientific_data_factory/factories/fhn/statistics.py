@@ -106,13 +106,13 @@ class SpikeStatistics(Statistics):
         """Names of the statistics, ``("spike_rate", "spike_duration")``."""
         return ("spike_rate", "spike_duration")
 
-    def compute(self, state: np.ndarray, grid: Grid) -> np.ndarray:
+    def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Compute the spike statistics of one trajectory.
 
         Args:
-            state: Trajectory of shape ``(2, Nt)``; only ``state[0]`` is used.
+            state: Trajectory of shape ``(2, nt)``; only ``state[0]`` is used.
             grid: Grid with the axis ``timesteps`` of time points in
-                milliseconds, shape ``(Nt,)``.
+                milliseconds, shape ``(nt,)``.
 
         Returns:
             Float64 array ``(spike_rate, spike_duration)`` of shape ``(2,)``.

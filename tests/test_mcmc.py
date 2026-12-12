@@ -5,6 +5,7 @@
 """Tests for the MCMC run config, its checks, and the run of ``mcmc.py``."""
 
 import dataclasses
+import re
 import sys
 import tomllib
 from collections.abc import Callable
@@ -17,8 +18,9 @@ import pytest
 from helpers import (
     TINY_MCMC_CONFIG,
     TOY_SPEC,
+    column_shape,
     fail_if_called,
-    time_grid,
+    with_nt,
     write_mcmc_config,
 )
 from scientific_data_factory import mcmc
@@ -26,7 +28,7 @@ from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import time_grid
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import (
     McmcConfig,
@@ -49,10 +51,11 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import read_sidecar, sidecar_path
+from scientific_data_factory.variable import Variable
 
 N_STEPS = 20
 N_WALKERS = 4
-NT_OBS = 20  # Nt = 200 with stride 10
+NT_OBS = 20  # nt = 200 with stride 10
 
 
 class TinyRun(NamedTuple):
@@ -129,11 +132,11 @@ def test_load_config_orders_theta_true_by_prior_names(tmp_path: Path) -> None:
         noise=AR1Noise(0.05, 0.7),
         theta_true=(0.7, 0.8),
         observation_seed=0,
-        grid=TimeGrid(Nt=200, dt=0.2, t0=time_grid(FHN_SPEC).t0),
         sampler=EmceeConfig(n_walkers=4, move="de"),
         n_steps=20,
         sampler_seed=1,
         n_processes=1,
+        simulation={"nt": 200, "dt": 0.2},
     )
 
 
@@ -305,8 +308,9 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         assert array.shape == shape
         assert array.dtype == dtype
         sidecar = read_sidecar(paths[datatype])
-        shape = [NT_OBS] if datatype == "observation" else []
-        assert sidecar["columns"] == [{"name": c, "shape": shape} for c in columns]
+        shape = (NT_OBS,) if datatype == "observation" else ()
+        assert [c["name"] for c in sidecar["columns"]] == columns
+        assert all(column_shape(c) == shape for c in sidecar["columns"])
         assert sidecar["activity"]["stage"] == "mcmc"
         assert sidecar["activity"]["inputs"] == []
         assert sidecar["activity"]["seed"] == {
@@ -315,9 +319,14 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
             "stage": POSTERIOR_STAGE,
             "keys": ["observation", "initial_points", "sampler"],
         }
-        assert sidecar["spec_sha256"] == stage_spec_sha256(FHN_SPEC, "states")
+        spec = with_nt(FHN_SPEC, 200)
+        assert sidecar["spec_sha256"] == stage_spec_sha256(spec, "states")
         assert sidecar["config"]["config_sha256"] == config_sha256
         assert sidecar["config"]["spec_hash_stage"] == "states"
+        assert sidecar["config"]["components"] == {
+            "prior": spec.prior.record(),
+            "model": spec.model.record(),
+        }
         assert sidecar["sha256"] == sha256_file(paths[datatype])
         if datatype == "timesteps":
             assert sidecar["summary"] is None
@@ -443,13 +452,35 @@ def test_invalid_sidecar_content_writes_nothing(
     assert not directory.exists() or not any(directory.iterdir())
 
 
-def test_time_grid_override_keeps_spec_hash(tmp_path: Path) -> None:
-    """Check that the config's time grid is applied without changing the spec hash."""
+def test_simulation_settings_apply_to_the_model(tmp_path: Path) -> None:
+    """Check that the config's settings make the model of the run and its hash."""
     run = prepared(write_mcmc_config(tmp_path))
-    assert run.spec.grid == TimeGrid(Nt=200, dt=0.2)
-    assert run.spec.grid != FHN_SPEC.grid
-    for stage in ("params", "states", "stats", "finalize"):
-        assert stage_spec_sha256(run.spec, stage) == stage_spec_sha256(FHN_SPEC, stage)
+    assert run.spec.model.grid == time_grid(200, 0.2)
+    assert run.spec.model.grid != FHN_SPEC.model.grid
+    assert run.spec == with_nt(FHN_SPEC, 200)
+    params = stage_spec_sha256(FHN_SPEC, "params")
+    assert stage_spec_sha256(run.spec, "params") == params
+    assert stage_spec_sha256(run.spec, "states") != stage_spec_sha256(
+        FHN_SPEC, "states"
+    )
+
+
+@pytest.mark.parametrize(
+    ("table", "fragment"),
+    [
+        ("Nt = 10", "simulation.Nt: unknown key"),
+        ("nt = 10.0", "simulation.nt: expected an integer"),
+        ("dt = 1", "simulation.dt: expected a float"),
+        ("nt = 0", "simulation: nt must be at least 1"),
+    ],
+)
+def test_load_config_rejects_simulation(
+    tmp_path: Path, table: str, fragment: str
+) -> None:
+    """Check that the [simulation] table takes only the model's typed settings."""
+    text = TINY_MCMC_CONFIG.replace("nt = 200\ndt = 0.2", table)
+    with pytest.raises(ValueError, match=re.escape(fragment)):
+        load_mcmc_config(write_mcmc_config(tmp_path, text), FHN_SPEC)
 
 
 def test_run_with_frozen_walker_writes_sidecar(
@@ -533,7 +564,7 @@ def test_load_toy_config_theta_true_inline_and_file(tmp_path: Path) -> None:
     expected = (1.1, *TOY_W.ravel().tolist())
     assert inline.theta_true == from_file.theta_true == expected
     assert inline.observation_operator.strides == (("x", 2),)
-    assert inline.grid is None
+    assert inline.simulation == {}
     assert inline.theta_true_files == {}
     assert from_file.theta_true_files == {
         "w": ThetaTrueFile(tmp_path / "w.npy", sha256_file(tmp_path / "w.npy"))
@@ -579,9 +610,9 @@ def test_load_toy_config_theta_true_inline_and_file(tmp_path: Path) -> None:
             "an integer applies only to a grid with one axis",
         ),
         (
-            [("[sampler]", "[simulation]\nNt = 10\ndt = 0.1\n\n[sampler]")],
-            "simulation",
-            "applies only to a factory on a time grid",
+            [("[sampler]", "[simulation]\nnt = 10\n\n[sampler]")],
+            "simulation.nt",
+            "unknown key",
         ),
     ],
     ids=[
@@ -624,21 +655,18 @@ def test_toy_run_writes_axis_files_and_array_theta(
         run, "toy", tmp_path / "out", config_path=config_path, progress=False
     )
     assert list(paths) == ["q", "x", *MCMC_DATATYPES]
-    observed = TOY_SPEC.grid.subgrid({"x": 2})
+    observed = TOY_SPEC.model.grid.subgrid({"x": 2})
     for axis in ("q", "x"):
         points = np.load(paths[axis])
         assert points.tobytes() == observed.points(axis).tobytes()
         assert read_sidecar(paths[axis])["columns"] == []
     assert np.load(paths["observation"]).shape == (1, 1, 12)
     assert read_sidecar(paths["observation"])["columns"] == [
-        {"name": "u", "shape": [4, 3]}
+        Variable("u", observed).record()
     ]
     assert np.load(paths["chain"]).shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
-    assert sidecar["columns"] == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-    ]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
     assert len(sidecar["summary"]["diagnostics"]["split_rhat"]) == 7
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}

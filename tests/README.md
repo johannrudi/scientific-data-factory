@@ -14,7 +14,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory on `TOY_GRID`, a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `Nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory, the model on `TOY_GRID`, a `Grid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `[simulation]` with `nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `shaped(name, *shape)` builds a variable on index axes `i0`, `i1`, ..., and `with_nt(spec, nt)` gives a spec whose model has `nt` time points. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -55,48 +55,53 @@ Code under test: `factory.py` (`FactorySpec`, `embed`) and the registry in `fact
 | `test_embed_array_parameter` | `embed` fills an array parameter and keeps the fill value of the others. |
 | `test_embed_rejects` | `embed` rejects an unknown name, a wrong shape, and a wrong length. |
 | `test_spec_rejects` | An inconsistent spec raises, including an unknown prior variable, a shape mismatch, and misordered `nominal` keys. |
-| `test_spec_rejects_components_without_interface` | A model with every member of `Model` that does not subclass it, a grid that is no `Grid`, and statistics that are no `Statistics` raise `TypeError` naming the interface to subclass. |
+| `test_spec_rejects_components_without_interface` | A model with every member of `Model` that does not subclass it and statistics that are no `Statistics` raise `TypeError` naming the interface to subclass. |
+| `test_spec_rejects_components_that_are_no_frozen_dataclass` | The spec runs `check_frozen` on its components and names the field of an undecorated model. |
 | `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
 | `test_replicas_rejected_for_non_stochastic_model` | `n_replicas > 1` with the non-stochastic FHN model raises. |
 | `test_registry_keys_equal_spec_names` | Every registry key is the name of its spec. |
 
-### `test_frozen.py`
+### `test_components.py`
 
-Code under test: `frozen.py` (`Frozen`), on two module-level interfaces: `Shape`, like `Model`, with an abstract property `name`, an abstract method `area`, and a `ClassVar` default `kind`; and `Polygon`, like `Grid`, a frozen dataclass that owns the field `n_sides`. Also the package's implementations of the interfaces.
+Code under test: `components.py` (`Component`, `check_frozen`, `record_fields`, `to_record`, the capabilities `Recorder`, `Tagger`, `Settable`), on module-level interfaces like `Shape`, with an abstract property `name`, an abstract method `area`, and a `ClassVar` default `kind`. Also the package's implementations of the interfaces.
 
 | Test | Checks that |
 |---|---|
 | `test_property_implementations_and_class_defaults` | Implementations providing `name` as a property instantiate, `name` is no dataclass field, and a subclass overrides the `ClassVar`. |
-| `test_intermediate_base_with_fields` | An implementation through an intermediate frozen base with fields instantiates, and the abstract intermediate base does not. |
-| `test_shared_field_given_or_derived` | An implementation of `Polygon` takes `n_sides` in `__init__`, and another derives it as an `init=False` field that is left out of equality. |
-| `test_rejects_classes_that_are_no_frozen_dataclass` | A class without the decorator, a non-frozen dataclass, and undecorated subclasses of frozen dataclasses raise `TypeError` with `must be decorated with @dataclass(frozen=True)`. |
-| `test_rejects_non_frozen_implementation_of_a_dataclass_interface` | Python rejects a non-frozen dataclass derived from the frozen dataclass interface `Polygon`. |
+| `test_intermediate_base_and_derived_field` | An implementation through an intermediate frozen base with fields instantiates, and an `init=False` field is derived. |
 | `test_missing_abstract_member_raises` | An implementation missing an abstract method raises `TypeError`. |
-| `test_copies_and_replace_keep_type_and_equality` | `pickle` and `copy.deepcopy` round trips and `dataclasses.replace` keep type and equality for both interfaces, and the instance stays frozen. |
-| `test_registered_components_subclass_their_interface` | Every registered factory's `model`, `grid`, `prior`, and `statistics` (if any) are instances of `Model`, `Grid`, `Prior`, and `Statistics`. |
+| `test_rejects_non_frozen_implementation_of_a_dataclass_interface` | Python rejects a non-frozen dataclass derived from a frozen dataclass. |
+| `test_check_frozen_rejects_classes_that_are_no_frozen_dataclass` | A class without the decorator, a non-frozen dataclass, and undecorated subclasses raise `TypeError` naming the class. |
+| `test_check_frozen_walks_tuples_and_mappings` | An offender nested in a tuple or mapping is named with its field path. |
+| `test_copies_and_replace_keep_type_and_equality` | `pickle` and `copy.deepcopy` round trips and `dataclasses.replace` keep type and equality, and the instance stays frozen. |
+| `test_record_has_type_and_init_fields` | A record holds the type and the init fields, with nested components, tuples, and mappings converted. |
+| `test_record_rejects_values` | A non-finite float, a type, and an unknown object raise, naming the field path. |
+| `test_registered_components_subclass_their_interface` | Every registered factory's `model`, `prior`, and `statistics` (if any) are instances of `Model`, `Prior`, and `Statistics`. |
+| `test_registered_models_have_the_capabilities` | Every registered model is a `Recorder`, a `Tagger`, and `Settable`. |
 | `test_noise_and_sampler_configs_subclass_their_interface` | `GaussianNoise` and `AR1Noise` are `Noise`s, and the three sampler configs are `SamplerConfig`s. |
 
 ### `test_grid.py`
 
-Code under test: `grid.py` (`Axis`, `Grid`, `TimeGrid`, `RectilinearGrid`), on a rectilinear grid with the irregular axes `q` (4 points) and `x` (5 points).
+Code under test: `grid.py` (`Axis`, `Grid`, `time_grid`, `time_settings`, `uniform_axis`, `index_grid`, `lattice_grid`), on a grid with the irregular axes `q` (4 points) and `x` (5 points).
 
 | Test | Checks that |
 |---|---|
-| `test_timegrid_has_exactly_nt_points` | The grid has exactly `Nt` float64 points from `t0`. |
-| `test_timegrid_rejects` | An invalid grid raises. |
-| `test_axis_stores_floats` | An axis converts array points to a tuple of Python floats. |
+| `test_time_grid_has_exactly_nt_points` | A time grid has exactly `nt` float64 points from `t0`. |
+| `test_time_grid_rejects` | An invalid `nt` or `dt` raises. |
+| `test_time_settings` | `time_settings` gives `nt`, `dt`, and `t0` of a time grid and rejects other grids. |
+| `test_axis_points_are_read_only_float64` | An axis stores a read-only float64 copy of its points. |
 | `test_axis_rejects` | A name that is no name token, starts with a digit, or is reserved, and points that are empty, not 1-D, not finite, or not strictly increasing raise. |
-| `test_timegrid_axis_and_points` | A time grid has the single axis `timesteps`, whose points equal `timesteps()`; another axis name raises `KeyError`. |
-| `test_timegrid_tag_and_dict` | The tag is `("Nt{Nt}", "dt{dt:g}")`, and `to_dict` and `describe` give the documented values. |
-| `test_timegrid_tag_rejects_dt_collision` | `tag` rejects a `dt` with more than 6 significant digits. |
-| `test_rectilinear_grid_shape_and_points` | `shape`, `n_points`, `axis_names`, and `points` are right; an unknown axis raises `KeyError` naming the known axes. |
-| `test_rectilinear_grid_rejects` | A grid without axes or with two axes of the same name raises. |
-| `test_rectilinear_tag_pinned_hash` | The tag is pinned to `("q4", "x5", "gb198cc02")`, and moving one point changes the hash only. |
-| `test_rectilinear_tag_tells_apart_equal_size_tokens` | An axis `x` with 110 points and an axis `x1` with 10 points share the size token `x110` but not the tag. |
-| `test_rectilinear_to_dict_survives_json` | `to_dict` survives a JSON round trip and rebuilds an equal grid with the same tag. |
-| `test_subgrid_copies_points_bit_for_bit` | A subgrid holds `points[::k]` per axis bit for bit, for a time grid and for one strided axis of a rectilinear grid. |
+| `test_uniform_axis_records_its_config` | A uniform axis records `start`, `step`, and `n` instead of its points. |
+| `test_axis_equality_and_hash_from_record` | Axes with equal records are equal and hash alike, and copies round trip. |
+| `test_grid_shape_and_points` | `shape`, `n_points`, `axis_names`, and `points` are right; an unknown axis raises `KeyError` naming the known axes. |
+| `test_empty_grid` | The empty grid has shape `()`, one point, and the tag `()`. |
+| `test_grid_rejects_duplicate_axis_names` | Two axes of the same name raise. |
+| `test_tag_pinned_hash` | The tags are pinned to `("g008de997",)` and, for `time_grid(2000, 0.2)`, `("g8d4e389d",)`; one moved point changes the hash. |
+| `test_record_survives_json` | A record survives a JSON round trip and rebuilds an equal grid with the same tag. |
+| `test_subgrid_copies_points_bit_for_bit` | A subgrid holds `points[::k]` per axis bit for bit. |
 | `test_subgrid_rejects` | `subgrid` rejects an unknown axis and a stride below 1. |
-| `test_rectilinear_describe` | `describe` gives one entry per axis with its size and range. |
+| `test_describe` | `describe` gives one entry per axis with its size and range. |
+| `test_index_and_lattice_grids` | `index_grid` and `lattice_grid` give the expected axes, including a one-point axis. |
 
 ### `test_io.py`
 
@@ -132,7 +137,8 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
 | `test_dry_run_writes_nothing` | Preparing and printing a dry run prints the paths and writes nothing. |
 | `test_invalid_sidecar_content_writes_nothing` | A NaN in the sampler's info raises `ValueError` before any file is written. |
-| `test_time_grid_override_keeps_spec_hash` | The config's time grid is applied and leaves every stage hash unchanged. |
+| `test_simulation_settings_apply_to_the_model` | The `[simulation]` settings make the model of the run: the `params` hash stays and the `states` hash follows them. |
+| `test_load_config_rejects_simulation` | An unknown key, a float for `nt`, an integer for `dt`, and `nt = 0` in `[simulation]` raise `ValueError` naming the dotted key. |
 | `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
 | `test_stride_table_equals_integer` | `stride = { timesteps = 10 }` gives the same config as `stride = 10`. |
 | `test_load_toy_config_theta_true_inline_and_file` | An inline nested array and a `.npy` file give the same flat `theta_true`; the file is recorded with its resolved path and sha256, and the stride table becomes `(("x", 2),)`. |
@@ -142,16 +148,20 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 
 ### `test_model.py`
 
-Code under test: `model.py` (`Model`, `model_options`, `model_tag`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, and a model `OptionModel` with an int and a float option.
+Code under test: `model.py` (`Model`, `TimeModel`: `settings`, `with_settings`, `tag`, `check_sampled_variables`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, and models with an int, a float, and a tuple setting.
 
 | Test | Checks that |
 |---|---|
-| `test_class_level_defaults` | `Model` declares `cli_options = ()` and `stochastic = False`, the deterministic models keep them, and `AR1` and `OptionModel` override them. |
+| `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the deterministic models keep them, and `AR1` and the setting models override them. |
+| `test_grid_is_required_and_owned` | A model needs its keyword-only `grid`, and its states have the shape `(n_states, *grid.shape)`. |
+| `test_time_model_rejects_other_grids` | A `TimeModel` rejects a grid not made by `time_grid`. |
 | `test_counts` | `n_parameters` and `n_states` count variables, not values: 2 and 1 for the toy model with the array `w`. |
 | `test_statistics_count` | `SpikeStatistics().n_stats` is 2, counted from its `names` property. |
-| `test_model_tag` | `model_tag` formats one token per option, and none for a model without options. |
-| `test_model_tag_and_options_read_the_class` | `model_tag` and `model_options` read `cli_options` on the class, not on the instance. |
-| `test_model_options` | `model_options` gives the option values, and an empty dict for a model without options. |
+| `test_settings_of_fields_and_time_grid` | `settings` describes the setting fields, plus `nt` and `dt` for a time model, with types and defaults. |
+| `test_with_settings` | `with_settings` replaces fields and rebuilds the time grid with its `t0`, and rejects unknown names and bad values. |
+| `test_tag` | The tag has one token per setting, then the grid tag. |
+| `test_settings_read_the_class` | An instance attribute named `setting_fields` is ignored. |
+| `test_check_sampled_variables` | The prior's variables must be parameters of the model on equal grids. |
 
 ### `test_naming.py`
 
@@ -205,7 +215,7 @@ Code under test: `pool.py` (`process_pool`); the pool tests spawn two worker pro
 
 ### `test_posterior.py`
 
-Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `TimeGrid(Nt=200, dt=0.2)`, a short `lorenz63` spec, and the toy spec of `helpers.py` on two axes.
+Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `nt = 200, dt = 0.2`, a short `lorenz63` spec, and the toy spec of `helpers.py` on two axes.
 
 | Test | Checks that |
 |---|---|
@@ -220,7 +230,7 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 | `test_observation_operator_strides_per_axis` | On two axes the subgrid copies the points bit for bit, `apply` flattens the grid points, and an unknown axis raises. |
 | `test_observation_on_grid_without_tolerances` | A model without `rtol` and `atol` on two axes gives an observation with `None` tolerances, `n_params` and `variables` of the array prior, a finite log posterior, and AR(1) noise raises. |
 | `test_unknown_state_name_raises` | An unknown state name raises naming it and the known names. |
-| `test_stride_leaving_one_point_raises` | A stride leaving one point raises `ValueError` before any solve. |
+| `test_operator_errors_raise_before_any_solve` | A stride leaving one point and an unknown state name raise `ValueError` before any solve. |
 | `test_rejects_loaded_prior_and_stochastic_model` | The `fhnsg` and `ar1` specs raise `TypeError`. |
 | `test_initial_points_in_support` | Initial points of `lorenz63` lie in the box and pass `accept`. |
 | `test_initial_points_are_reproducible` | Initial points are seeded and differ from the observation noise stream. |
@@ -232,6 +242,7 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | Test | Checks that |
 |---|---|
 | `test_density_priors` | `GaussianPrior`, `TruncatedGaussianPrior`, `GaussianFieldPrior`, and `RBFFieldPrior` are `DensityPrior`s; `LoadedParams` is a `Prior` but no `DensityPrior`. |
+| `test_variable_layout_is_cached_and_not_recorded` | `variable_layout` is built once from the variables and stays out of the record, which keys `mean` by variable name. |
 | `test_gaussian_sample_shape_and_determinism` | Gaussian samples have the right shape and dtype and are reproducible. |
 | `test_gaussian_scalar_draws_are_unchanged` | Scalar variables draw `rng.normal(mean, stddev, (n, d))`, as before array variables. |
 | `test_gaussian_array_draws_repeat_mean_and_stddev` | An array variable draws every element from its variable's mean and stddev. |
@@ -240,7 +251,7 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | `test_truncated_respects_bounds_in_every_dimension` | Truncation applies to all three dimensions. |
 | `test_truncated_array_bounds_apply_per_element` | The bounds of an array variable apply to each of its elements, in sampling and in the log density. |
 | `test_truncated_low_acceptance_raises` | Bounds rejecting almost all draws raise instead of looping. |
-| `test_prior_validation` | Inconsistent prior arguments raise, including no variables, duplicate names, and per-element means. |
+| `test_prior_validation` | Inconsistent prior arguments raise, including no variables, duplicate names, keys that differ from the variable names, and values not keyed by name. |
 | `test_rejection_sample_redraws_until_full` | `rejection_sample` redraws until `n_samples` rows are kept. |
 | `test_rejection_sample_rejects_empty_request` | `rejection_sample` raises for `n_samples` below 1. |
 | `test_objective_and_gradient_formulas` | Objective and gradient match the formulas. |
@@ -274,7 +285,7 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | `test_rbf_halfnormal_interior_mean_matches_constant` | The interior field mean equals `stddev sqrt(2/pi) eps**d M / prod(h)` for `gaussian` and `wendland` in 1D to 3D. |
 | `test_rbf_on_time_grid` | A prior over `timesteps` gives a field of shape `(Nt,)` on a time grid. |
 | `test_loaded_params_keeps_file_order` | `LoadedParams` returns the rows in file order as float64. |
-| `test_loaded_params_array_variable_uses_n_values` | The file of an array variable has `n_values` columns. |
+| `test_loaded_params_array_variable_uses_flat_size` | The file of an array variable has `flat_size` columns. |
 | `test_loaded_params_errors` | A missing split, a missing file, and a wrong shape raise. |
 | `test_loaded_params_error_names_resolved_path` | A relative path is reported as its resolved absolute path. |
 | `test_loaded_params_rejects_bad_stddev` | A `stddev` of wrong length or with a value `<= 0` raises. |
@@ -286,14 +297,15 @@ Code under test: `provenance.py` (`spec_to_dict`, `stage_spec_hashes`, `STAGE_SP
 | Test | Checks that |
 |---|---|
 | `test_spec_to_dict_is_json` | Every registry spec converts to strict JSON with types. |
-| `test_fhn_types_and_fhnsg_relative_paths` | The recorded classes are right, the derived `TimeGrid.axes` is not recorded, and `fhnsg` keeps its relative paths. |
+| `test_fhn_types_and_fhnsg_param_files` | The recorded classes and the model's grid are right, and `fhnsg` leaves its parameter files out of the record. |
 | `test_numpy_values_and_mapping_keys` | Numpy scalars, arrays, and int keys convert; an unsupported type raises. |
 | `test_equal_fields_different_class_differ` | Two classes with equal fields give different hashes. |
 | `test_stable_callables_are_named` | A static method and a function are recorded as `module:qualname`. |
 | `test_unstable_callables_raise` | Callables without a stable name raise naming the field. |
 | `test_hash_stable_and_sensitive` | The stage hashes are stable and change with a prior value. |
 | `test_non_finite_value_raises` | A NaN in the spec raises naming the field path. |
-| `test_sidecar_spec_hash_ignores_cli_overrides` | `--n-vars` and `--n-replicas` keep the registry states hash. |
+| `test_sidecar_spec_hash_follows_settings` | `--nt` gives the hash of the spec with the setting applied, and `--n-replicas` keeps it. |
+| `test_stage_tags_and_records_come_from_the_members` | `stage_tag` and `stage_records` gather the tags and records of the members of each stage. |
 | `test_stage_fields_cover_the_spec` | Every spec field is hashed by a stage or is a run default. |
 | `test_run_defaults_leave_hashes_unchanged` | Seed, splits, replicas, and time grid change no stage hash. |
 | `test_finalize_fields_change_only_finalize_hash` | `finalize` reruns on the old data after a finalize-only change. |
@@ -356,9 +368,9 @@ Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, 
 | `test_missing_sidecar_names_command` | A missing sidecar names the command with the model option. |
 | `test_other_git_commit_warns` | A params sidecar of another commit warns, not fails. |
 | `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the params sidecar, and later stages run without it. |
-| `test_axis_sidecar_has_only_grid` | The axis file sidecar holds only the grid and no columns; the states sidecar has the column entry `{"name": "v0", "shape": [20]}`. |
+| `test_axis_sidecar_has_only_grid` | The axis file sidecar holds only the grid and no columns; the states sidecar has the column entry `Variable("v0", model.grid).record()`. |
 | `test_split_order_does_not_matter` | Rewriting the axis file from another split keeps stats valid. |
-| `test_provenance_start_uses_given_hashes` | Given spec hashes are kept and `None` hashes the spec. |
+| `test_provenance_start_hashes_the_spec` | The provenance holds the stage hashes of the spec of the run. |
 | `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
 
 ### `test_stages.py`
@@ -368,9 +380,11 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 | Test | Checks that |
 |---|---|
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
+| `test_params_write_the_axis_files_of_the_prior_grids` | `params` writes the axis files of the grid of an array variable of the prior. |
+| `test_sidecar_config_has_the_stage_components` | Each sidecar records the components of its stage under `config.components`. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
 | `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
-| `test_states_and_stats_on_rectilinear_grid` | For `TOY_SPEC` (two-axis `RectilinearGrid`, array parameter `w`), the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `compute` gets `(n_state_vars, *grid.shape)` (its slope recovers `a`), and stats record the states and axis files as inputs. |
+| `test_states_and_stats_on_rectilinear_grid` | For `TOY_SPEC` (two-axis grid, array parameter `w`), the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `summarize` gets `(n_state_vars, *grid.shape)` (its slope recovers `a`), and stats record the states and axis files as inputs. |
 | `test_states_reject_flat_model_output` | A `TOY_SPEC` model output of the right size but flat shape raises before the reshape. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
 | `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
@@ -395,6 +409,7 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 | `test_get_prior_stddev_raises` | A prior without a stddev raises naming its class. |
 | `test_get_prior_stddev` | `get_prior_stddev` returns the stddev of priors that have one. |
 | `test_get_prior_stddev_repeats_per_element` | An array variable's stddev is repeated over its elements, for a Gaussian and a loaded prior. |
+| `test_get_prior_stddev_rejects_field_prior` | The scalar `stddev` of a field prior raises `TypeError` naming its class. |
 | `test_nearest_in_stddev_units` | Distances in prior stddevs pick another row than raw distances. |
 | `test_duplicate_target_raises` | Two targets selecting the same sample raise `DuplicateSelectionError`. |
 | `test_bad_shapes_raise` | Empty params and mismatching shapes raise. |
@@ -419,9 +434,9 @@ Code under test: `summary.py` (`SummaryAccumulator`), fed with blocks of flat ve
 |---|---|
 | `test_blocks_equal_numpy_with_nan` | Block-wise results for scalar variables equal numpy on the full array with NaN, and `result` has no `columns` key. |
 | `test_state_pooling_over_samples_and_time` | States with one `Variable(name, (Nt,))` each are pooled over samples and timesteps. |
-| `test_variable_pools_its_elements` | Each variable, scalar or array, for `(rows, n_values)` and `(steps, chains, n_values)` blocks, has the summary of all its elements over the leading axes, with NaN and inf. |
+| `test_variable_pools_its_elements` | Each variable, scalar or array, for `(rows, flat_size)` and `(steps, chains, flat_size)` blocks, has the summary of all its elements over the leading axes, with NaN and inf. |
 | `test_column_without_finite_values_gives_none` | A variable of only NaN gives `None` and counts every value. |
-| `test_block_without_trailing_n_values_raises` | A block whose trailing axes do not hold exactly `n_values` entries raises. |
+| `test_block_without_trailing_flat_size_raises` | A block whose trailing axes do not hold exactly `flat_size` entries raises. |
 
 ### `test_variable.py`
 
@@ -429,16 +444,21 @@ Code under test: `variable.py` (`Variable`, `VariableLayout`), on the layout of 
 
 | Test | Checks that |
 |---|---|
-| `test_variable_size_and_shape` | The default shape is `()` (a scalar), the size is the product of the shape, and the shape is stored as a tuple of ints. |
-| `test_variable_rejects` | An empty name or a negative dimension raises `ValueError`, a non-integer dimension `TypeError`. |
-| `test_variable_to_dict` | `to_dict` gives the JSON form of variables and of state variables with the shape of a rectilinear and a time grid. |
+| `test_variable_is_scalar_by_default` | A variable without a grid lives on the empty grid, with shape `()` and one point. |
+| `test_variable_rejects_empty_name` | An empty name raises `ValueError`. |
+| `test_variable_record` | The record of a scalar and of a variable on a grid holds the name and the grid record. |
+| `test_variables_compare_by_name_and_grid` | Variables with equal names and grids are equal. |
 | `test_variable_layout_rejects` | A variable layout with duplicate names or without variables raises. |
-| `test_variable_layout_names_sizes_and_slices` | `names`, `sizes`, `n_values`, and `slices` are right. |
+| `test_variable_layout_names_flat_size_and_slices` | `names`, `flat_size`, and `slices` are right. |
+| `test_check_keys_names_the_label` | `check_keys` accepts the variable names in any order and otherwise raises naming the label. |
 | `test_unflatten_single_row` | `unflatten` splits one row into views of each variable's shape. |
 | `test_flatten_unflatten_round_trip_with_batch` | `flatten` inverts `unflatten` exactly on leading batch axes. |
 | `test_flatten_from_nested_lists` | `flatten` takes floats and nested lists in any key order. |
 | `test_unflatten_rejects_wrong_length` | `unflatten` rejects a last axis of the wrong length and a 0-d array. |
 | `test_flatten_rejects` | `flatten` rejects missing or extra keys, a wrong shape, and differing leading axes. |
+| `test_broadcast_gives_each_element_its_variables_value` | `broadcast` repeats a scalar per variable over the variable's elements. |
+| `test_broadcast_keeps_leading_axes` | A pair per variable gives two flat vectors, one per entry of the pair. |
+| `test_broadcast_rejects` | `broadcast` rejects wrong keys and differing leading axes. |
 
 ## Factories
 
@@ -506,7 +526,7 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_replicas_in_names_and_rejected_for_deterministic` | `toy` gets `_R2` names, and the error names the deterministic model. |
 | `test_listings_exit_zero` | The bare command lists factories and a factory lists stages. |
 | `test_user_errors_exit_2` | User errors exit with status 2 and a message, including `--n-processes 0` and `--n-processes 2` with `params`, `stats`, or `finalize`. |
-| `test_rectilinear_grid_has_no_time_options` | A spec on a `RectilinearGrid` rejects `--Nt` and `--dt`, and its dry run prints the grid and the axis and record names with the grid tag. |
+| `test_model_without_time_grid_has_no_time_options` | A model on two axes rejects `--nt` and `--dt`, and its dry run prints the grid and the axis and record names with the grid tag. |
 | `test_n_processes_flag` | `--n-processes 2` writes the same states bytes as the default run, and a dry run prints `n_processes: 2`. |
 | `test_unknown_factory` | An unknown factory returns status 2 and names the known ones. |
 | `test_dirty_all` | `all` on a dirty tree runs only with the flag or the variable set to 1. |

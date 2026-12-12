@@ -12,11 +12,11 @@ import pytest
 
 from scientific_data_factory.factories.lorenz63.factory import SPEC
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import time_grid
 
-MODEL = cast(Lorenz63, SPEC.model)
+GRID = time_grid(50, 0.025)
+MODEL = replace(cast(Lorenz63, SPEC.model), grid=GRID)
 LOOSE_MODEL = replace(MODEL, rtol=1e-3, atol=1e-6)
-GRID = TimeGrid(Nt=50, dt=0.025)
 INDICES = (0, 10, 25, 40, 49)
 
 # frozen with SciPy 1.18.1; regenerate with ``uv run python tests/test_lorenz63_model.py``
@@ -43,10 +43,10 @@ def nominal_trajectory(model: Lorenz63) -> np.ndarray:
         model: Model to simulate.
 
     Returns:
-        Trajectory of shape ``(3, GRID.Nt)``.
+        Trajectory of shape ``(3, *GRID.shape)``.
     """
     param = np.array(list(model.nominal.values()), dtype=np.float64)
-    return model.simulate(param, GRID, np.random.default_rng(0))
+    return model.simulate(param, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:
@@ -74,9 +74,9 @@ def test_tight_tolerances_change_little() -> None:
 def test_nonpositive_tolerance_raises() -> None:
     """Check that a non-positive rtol or atol raises."""
     with pytest.raises(ValueError, match="positive"):
-        Lorenz63(rtol=0.0)
+        Lorenz63(rtol=0.0, grid=GRID)
     with pytest.raises(ValueError, match="positive"):
-        Lorenz63(atol=-1e-6)
+        Lorenz63(atol=-1e-6, grid=GRID)
 
 
 def print_frozen(name: str, traj: np.ndarray) -> None:
@@ -84,7 +84,7 @@ def print_frozen(name: str, traj: np.ndarray) -> None:
 
     Args:
         name: Name of the constant.
-        traj: Trajectory of shape ``(3, GRID.Nt)``.
+        traj: Trajectory of shape ``(3, *GRID.shape)``.
     """
     print(f"{name}: dict[int, list[float]] = {{")
     for idx in INDICES:

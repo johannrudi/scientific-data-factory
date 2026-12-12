@@ -18,7 +18,14 @@ from typing import Any, NamedTuple
 import numpy as np
 import pytest
 
-from helpers import TOY_GRID, TOY_SPEC, ToyModel, ToyStatistics, write_mcmc_config
+from helpers import (
+    TOY_GRID,
+    TOY_SPEC,
+    ToyModel,
+    ToyStatistics,
+    column_shape,
+    write_mcmc_config,
+)
 from scientific_data_factory import cli
 from scientific_data_factory.factory import embed
 from scientific_data_factory.io import sha256_file
@@ -26,7 +33,8 @@ from scientific_data_factory.mcmc import mcmc_paths
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import read_sidecar
 
-TAG = "q4_x5_gb198cc02"  # TOY_GRID.tag(), pinned in test_grid.py
+TAG = "g008de997"  # TOY_GRID.tag(), pinned in test_grid.py
+W_TAG = "gc7ff744f"  # tag of the index grid of the parameter w
 SPLITS = {"test": 4, "train": 6}
 W_TRUE = np.array([[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]])
 
@@ -61,6 +69,11 @@ FROZEN_FILE_NAMES = sorted(
             for ext in ("npy", "json")
         ),
         *(f"toy_{axis}_{TAG}.{ext}" for axis in ("q", "x") for ext in ("npy", "json")),
+        *(
+            f"toy_{axis}_{W_TAG}.{ext}"
+            for axis in ("i0", "i1")
+            for ext in ("npy", "json")
+        ),
         f"toy_record_{TAG}.json",
         *(
             f"toy_mcmc_check_{datatype}.{ext}"
@@ -111,10 +124,8 @@ def test_params_columns_and_summary(ship_run: ShipRun, split: str, n: int) -> No
     """Check the flat params and one column entry and summary entry per variable."""
     params, sidecar = load(ship_run, f"toy_{split}_N{n}_params.npy")
     assert params.shape == (n, 7)
-    assert sidecar["columns"] == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-    ]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
+    assert [column_shape(c) for c in sidecar["columns"]] == [(), (2, 3)]
     summary = sidecar["summary"]
     for key in ("mean", "std", "min", "max", "count_nan"):
         assert len(summary[key]) == 2, key
@@ -128,10 +139,11 @@ def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> N
     params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
     states, sidecar = load(ship_run, f"toy_{split}_N{n}_states_{TAG}.npy")
     assert states.shape == (n, 1, 20)
-    assert sidecar["columns"] == [{"name": "u", "shape": [4, 5]}]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.model.state_variables]
+    assert column_shape(sidecar["columns"][0]) == (4, 5)
     full = embed(TOY_SPEC.model, TOY_SPEC.prior.variables, params)
     for i in range(n):
-        expected = ToyModel().simulate(full[i], TOY_GRID, np.random.default_rng())
+        expected = ToyModel().simulate(full[i], np.random.default_rng())
         np.testing.assert_array_equal(
             states[i].reshape(1, 4, 5), expected.astype(np.float32)
         )
@@ -144,7 +156,7 @@ def test_stats_see_the_grid(ship_run: ShipRun, split: str, n: int) -> None:
     stats, sidecar = load(ship_run, f"toy_{split}_N{n}_stats_{TAG}.npy")
     assert stats.shape == (n, 2)
     assert sidecar["columns"] == [
-        {"name": name, "shape": []} for name in ToyStatistics().names
+        {"name": name, "grid": {"axes": []}} for name in ToyStatistics().names
     ]
     np.testing.assert_allclose(stats[:, 1], params[:, 0], rtol=1e-5)
 
@@ -156,7 +168,7 @@ def test_axis_files_hold_the_points(ship_run: ShipRun) -> None:
         assert points.dtype == np.float64
         assert points.tobytes() == TOY_GRID.points(axis).tobytes()
         assert sidecar["columns"] == []
-        assert sidecar["config"] == {"grid": TOY_GRID.to_dict()}
+        assert sidecar["config"] == {"grid": TOY_GRID.record()}
 
 
 def test_record_scales_per_variable(ship_run: ShipRun) -> None:
@@ -167,8 +179,13 @@ def test_record_scales_per_variable(ship_run: ShipRun) -> None:
     assert len(scales["params"]["add"]) == len(scales["params"]["mult"]) == 2
     assert scales["states"]["columns"] == ["u"]
     assert len(scales["states"]["add"]) == len(scales["states"]["mult"]) == 1
-    assert record["config"]["grid"] == TOY_GRID.to_dict()
-    assert sorted(record["artifacts"]["grid"]) == ["q", "x"]
+    assert record["config"]["components"]["model"]["grid"] == TOY_GRID.record()
+    assert sorted(record["artifacts"]["axes"]) == [
+        f"toy_i0_{W_TAG}.npy",
+        f"toy_i1_{W_TAG}.npy",
+        f"toy_q_{TAG}.npy",
+        f"toy_x_{TAG}.npy",
+    ]
 
 
 def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
@@ -182,16 +199,14 @@ def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
         assert points.tobytes() == observed.points(axis).tobytes()
     observation = np.load(paths["observation"])
     assert observation.shape == (1, 1, 12)
-    assert read_sidecar(paths["observation"])["columns"] == [
-        {"name": "u", "shape": [4, 3]}
-    ]
+    columns = read_sidecar(paths["observation"])["columns"]
+    assert [c["name"] for c in columns] == ["u"]
+    assert columns[0]["grid"] == observed.record()
+    assert column_shape(columns[0]) == (4, 3)
     chain = np.load(paths["chain"])
     assert chain.shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
-    assert sidecar["columns"] == [
-        {"name": "a", "shape": []},
-        {"name": "w", "shape": [2, 3]},
-    ]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
     assert recorded["theta_true"] == {

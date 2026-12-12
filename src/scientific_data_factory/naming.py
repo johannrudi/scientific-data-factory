@@ -4,8 +4,9 @@
 
 """File naming for the generated arrays.
 
-The names follow ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...][_{grid token}...].{ext}``.
-The coordinate file of a grid axis is ``{name}_{axis}_{grid token}....{ext}``.
+The names follow ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...].{ext}``,
+with the tags of a stage's components (``provenance.stage_tag``).
+The coordinate file of a grid axis is ``{name}_{axis}_{grid tag token}.{ext}``.
 The names of MCMC runs follow ``{name}_mcmc_{run_name}_{datatype}.{ext}``, where
 ``datatype`` is one of ``MCMC_DATATYPES`` or an axis name.
 Every token is validated, so ``_`` stays a safe separator.
@@ -19,7 +20,6 @@ RESERVED_AXIS_NAMES = (*DATATYPES, "mcmc", *MCMC_DATATYPES)
 
 _IDENTIFIER = re.compile(r"^[a-z0-9]+$")
 _TAG_TOKEN = re.compile(r"^[a-z][a-z0-9.]*$")
-_GRID_TOKEN = re.compile(r"^[A-Za-z][A-Za-z0-9.]*$")
 
 
 def check_identifier(value: str, what: str) -> None:
@@ -39,9 +39,8 @@ def check_identifier(value: str, what: str) -> None:
 def check_axis_name(value: str) -> None:
     """Check that a value is a valid axis name.
 
-    An axis name is a name token that starts with a letter, so its size token
-    ``{name}{size}`` is a valid grid token, and is not reserved, so its
-    coordinate file cannot collide with another datatype.
+    An axis name is a name token that starts with a letter and is not
+    reserved, so its coordinate file cannot collide with another datatype.
 
     Args:
         value: The string to check.
@@ -59,19 +58,19 @@ def check_axis_name(value: str) -> None:
         )
 
 
-def _check_grid_tag(grid_tag: tuple[str, ...]) -> None:
-    """Check the grid tokens of a file name.
+def _check_tag(tag: tuple[str, ...]) -> None:
+    """Check the tag tokens of a file name.
 
     Args:
-        grid_tag: Grid tokens.
+        tag: Tag tokens.
 
     Raises:
-        ValueError: If a token does not match ``^[A-Za-z][A-Za-z0-9.]*$``.
+        ValueError: If a token does not match ``^[a-z][a-z0-9.]*$``.
     """
-    for token in grid_tag:
-        if not _GRID_TOKEN.match(token):
+    for token in tag:
+        if not _TAG_TOKEN.match(token):
             raise ValueError(
-                f"invalid grid token {token!r}: must match ^[A-Za-z][A-Za-z0-9.]*$"
+                f"invalid tag token {token!r}: must match ^[a-z][a-z0-9.]*$"
             )
 
 
@@ -83,19 +82,17 @@ def file_name(
     split: str | None = None,
     n_samples: int | None = None,
     n_replicas: int = 1,
-    grid_tag: tuple[str, ...] = (),
     ext: str = "npy",
 ) -> str:
-    """Return ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...][_{grid token}...].{ext}``.
+    """Return ``{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...].{ext}``.
 
     Args:
         name: Factory name.
         datatype: One of ``DATATYPES``.
-        tag: Model tag tokens, placed after the datatype.
+        tag: Tag tokens of the stage's components, placed after the datatype.
         split: Split name; given together with ``n_samples`` or not at all.
         n_samples: Number of distinct parameter samples of the split.
         n_replicas: Replicas per sample; written as ``_R{r}`` only if above 1.
-        grid_tag: Grid tokens, ``grid.tag()``, placed last.
         ext: File extension without the dot.
 
     Returns:
@@ -116,12 +113,7 @@ def file_name(
         raise ValueError(f"n_samples must be at least 1, got {n_samples}")
     if n_replicas < 1:
         raise ValueError(f"n_replicas must be at least 1, got {n_replicas}")
-    for token in tag:
-        if not _TAG_TOKEN.match(token):
-            raise ValueError(
-                f"invalid tag token {token!r}: must match ^[a-z][a-z0-9.]*$"
-            )
-    _check_grid_tag(grid_tag)
+    _check_tag(tag)
     check_identifier(ext, "extension")
 
     replica_token = [f"R{n_replicas}"] if n_replicas > 1 else []
@@ -129,14 +121,14 @@ def file_name(
         tokens = [name, datatype, *replica_token]
     else:
         tokens = [name, split, f"N{n_samples}", *replica_token, datatype]
-    tokens += [*tag, *grid_tag]
+    tokens += tag
     return "_".join(tokens) + f".{ext}"
 
 
 def axis_file_name(
     name: str, axis: str, grid_tag: tuple[str, ...], ext: str = "npy"
 ) -> str:
-    """Return ``{name}_{axis}_{grid token}....{ext}``, the coordinate file of an axis.
+    """Return ``{name}_{axis}_{grid tag token}.{ext}``, the coordinate file of an axis.
 
     Args:
         name: Factory name.
@@ -145,7 +137,7 @@ def axis_file_name(
         ext: File extension without the dot.
 
     Returns:
-        The file name, e.g. ``fhn_timesteps_Nt2000_dt0.2.npy``.
+        The file name, e.g. ``fhn_timesteps_g1a2b3c4d.npy``.
 
     Raises:
         ValueError: If ``name`` or ``ext`` is not a valid name token, ``axis``
@@ -153,7 +145,7 @@ def axis_file_name(
     """
     check_identifier(name, "name")
     check_axis_name(axis)
-    _check_grid_tag(grid_tag)
+    _check_tag(grid_tag)
     check_identifier(ext, "extension")
     return "_".join([name, axis, *grid_tag]) + f".{ext}"
 

@@ -6,7 +6,6 @@
 
 import pytest
 
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.naming import (
     MCMC_DATATYPES,
     RESERVED_AXIS_NAMES,
@@ -15,8 +14,9 @@ from scientific_data_factory.naming import (
     mcmc_file_name,
 )
 
-GRID = TimeGrid(Nt=2000, dt=0.2)
-RECT = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 0.5, 2.0))))
+# tags of a time model with nt=2000, dt=0.2, and of its grid
+TIME_TAG = ("nt2000", "dt0.2", "g8d4e389d")
+GRID_TAG = ("g8d4e389d",)
 
 
 @pytest.mark.parametrize(
@@ -32,19 +32,9 @@ RECT = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 0.5, 2.0))))
                 "datatype": "states",
                 "split": "train",
                 "n_samples": 20000,
-                "grid_tag": GRID.tag(),
+                "tag": TIME_TAG,
             },
-            "fhn_train_N20000_states_Nt2000_dt0.2.npy",
-        ),
-        (
-            {
-                "name": "fhn",
-                "datatype": "stats",
-                "split": "train",
-                "n_samples": 20000,
-                "grid_tag": GRID.tag(),
-            },
-            "fhn_train_N20000_stats_Nt2000_dt0.2.npy",
+            "fhn_train_N20000_states_nt2000_dt0.2_g8d4e389d.npy",
         ),
         (
             {
@@ -52,10 +42,9 @@ RECT = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 0.5, 2.0))))
                 "datatype": "states",
                 "split": "train",
                 "n_samples": 20000,
-                "tag": ("nvars2",),
-                "grid_tag": GRID.tag(),
+                "tag": ("nvars2", *TIME_TAG),
             },
-            "ar1_train_N20000_states_nvars2_Nt2000_dt0.2.npy",
+            "ar1_train_N20000_states_nvars2_nt2000_dt0.2_g8d4e389d.npy",
         ),
         (
             {
@@ -70,46 +59,22 @@ RECT = RectilinearGrid(axes=(Axis("q", (0.0, 1.0)), Axis("x", (0.0, 0.5, 2.0))))
         (
             {
                 "name": "ar1",
-                "datatype": "states",
-                "split": "train",
-                "n_samples": 2000,
-                "n_replicas": 10,
-                "tag": ("nvars2",),
-                "grid_tag": GRID.tag(),
-            },
-            "ar1_train_N2000_R10_states_nvars2_Nt2000_dt0.2.npy",
-        ),
-        (
-            {
-                "name": "ar1",
                 "datatype": "stats",
                 "n_replicas": 10,
                 "tag": ("nvars2",),
-                "grid_tag": GRID.tag(),
                 "ext": "json",
             },
-            "ar1_stats_R10_nvars2_Nt2000_dt0.2.json",
-        ),
-        (
-            {
-                "name": "fhn",
-                "datatype": "states",
-                "split": "test",
-                "n_samples": 5,
-                "n_replicas": 1,
-                "grid_tag": TimeGrid(Nt=10, dt=0.1 + 0.2).tag(),
-            },
-            "fhn_test_N5_states_Nt10_dt0.3.npy",
+            "ar1_stats_R10_nvars2.json",
         ),
         (
             {
                 "name": "toy",
-                "datatype": "states",
+                "datatype": "params",
                 "split": "test",
                 "n_samples": 4,
-                "grid_tag": ("q2", "x3", "g3f9a1c2"),
+                "tag": ("g3f9a1c2",),
             },
-            "toy_test_N4_states_q2_x3_g3f9a1c2.npy",
+            "toy_test_N4_params_g3f9a1c2.npy",
         ),
     ],
 )
@@ -139,9 +104,7 @@ def test_file_name(kwargs: dict, expected: str) -> None:
         {"name": "fhn", "datatype": "states", "tag": ("Nvars2",)},
         {"name": "fhn", "datatype": "states", "tag": ("a_b",)},
         {"name": "fhn", "datatype": "states", "tag": ("2a",)},
-        {"name": "fhn", "datatype": "states", "grid_tag": ("Nt_10",)},
-        {"name": "fhn", "datatype": "states", "grid_tag": ("2x",)},
-        {"name": "fhn", "datatype": "states", "grid_tag": ("",)},
+        {"name": "fhn", "datatype": "states", "tag": ("",)},
         {"name": "fhn", "datatype": "params", "ext": "n.py"},
     ],
 )
@@ -152,28 +115,19 @@ def test_file_name_rejects(kwargs: dict) -> None:
 
 
 def test_record_name() -> None:
-    """Check the record name with replicas, a model tag, and the time grid."""
+    """Check the record name with replicas and the model's tags."""
     name = file_name(
-        "ar1",
-        "record",
-        tag=("nvars2",),
-        n_replicas=10,
-        grid_tag=GRID.tag(),
-        ext="json",
+        "ar1", "record", tag=("nvars2", *TIME_TAG), n_replicas=10, ext="json"
     )
-    assert name == "ar1_record_R10_nvars2_Nt2000_dt0.2.json"
+    assert name == "ar1_record_R10_nvars2_nt2000_dt0.2_g8d4e389d.json"
 
 
 def test_axis_file_name() -> None:
-    """Check the coordinate file names of a time grid and a rectilinear grid."""
-    assert axis_file_name("fhn", "timesteps", GRID.tag()) == (
-        "fhn_timesteps_Nt2000_dt0.2.npy"
+    """Check that an axis file name carries only the grid tag."""
+    assert axis_file_name("fhn", "timesteps", GRID_TAG) == "fhn_timesteps_g8d4e389d.npy"
+    assert axis_file_name("toy", "x", ("g3f9a1c2",), ext="json") == (
+        "toy_x_g3f9a1c2.json"
     )
-    assert axis_file_name(
-        "lorenz", "timesteps", TimeGrid(Nt=400, dt=0.025).tag(), ext="json"
-    ) == ("lorenz_timesteps_Nt400_dt0.025.json")
-    tokens = "_".join(RECT.tag())
-    assert axis_file_name("toy", "x", RECT.tag()) == f"toy_x_{tokens}.npy"
 
 
 @pytest.mark.parametrize(
@@ -183,7 +137,7 @@ def test_axis_file_name() -> None:
         ({"name": "fhn", "axis": "X", "grid_tag": ()}, "axis name"),
         ({"name": "fhn", "axis": "1x", "grid_tag": ()}, "start with a letter"),
         ({"name": "fhn", "axis": "states", "grid_tag": ()}, "reserved"),
-        ({"name": "fhn", "axis": "x", "grid_tag": ("a_b",)}, "grid token"),
+        ({"name": "fhn", "axis": "x", "grid_tag": ("a_b",)}, "tag token"),
         ({"name": "fhn", "axis": "x", "grid_tag": (), "ext": "n.py"}, "extension"),
     ],
 )

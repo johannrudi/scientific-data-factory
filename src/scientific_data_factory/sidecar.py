@@ -66,8 +66,8 @@ def write_sidecar(
         info: Description of the finished array, with its sha256.
         stage: Stage that wrote the array.
         columns: One variable per entry along the column axis of the array,
-            written as its column entry ``Variable.to_dict()``; empty for an
-            array without a column axis.
+            written as its record ``{"name", "grid"}``; empty for an array
+            without a column axis.
         summary: Dataset summary, ``None`` if there is none; its lists align
             with ``columns``.
         inputs: File name and sha256 of every input.
@@ -75,7 +75,7 @@ def write_sidecar(
         config: Config the array depends on.
         seed: Seed description of the generator; ``None`` if none is used.
         spec_sha256: Hash of the spec fields this artifact's stage depends on
-            (``provenance.stage_spec_sha256``), of the spec as defined in code.
+            (``provenance.stage_spec_sha256``), of the spec of the run.
         software: Git state and software versions.
         started: UTC start time of the stage, ``YYYY-MM-DDTHH:MM:SSZ``.
         duration_s: Duration of the stage in seconds.
@@ -105,7 +105,7 @@ def write_sidecar(
         "format": store_format,
         "shape": list(info.shape),
         "dtype": info.dtype,
-        "columns": [v.to_dict() for v in columns],
+        "columns": [v.record() for v in columns],
         "summary": None if summary is None else dict(summary),
         "activity": activity,
         "config": dict(config),
@@ -124,7 +124,7 @@ class Provenance:
     Attributes:
         started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
         t0: ``time.perf_counter()`` at the start.
-        spec_hashes: Per-stage hashes of the spec as defined in code.
+        spec_hashes: Per-stage hashes of the spec of the run.
         software: Git state and software versions of the current run.
     """
 
@@ -134,15 +134,11 @@ class Provenance:
     software: dict[str, Any]
 
     @classmethod
-    def start(
-        cls, spec: FactorySpec, spec_hashes: Mapping[str, str] | None = None
-    ) -> Self:
+    def start(cls, spec: FactorySpec) -> Self:
         """Record the start of a run.
 
         Args:
-            spec: Factory spec.
-            spec_hashes: Per-stage spec hashes to use; ``None`` means hashing
-                ``spec`` with ``stage_spec_hashes``.
+            spec: Factory spec of the run, with its settings applied.
 
         Returns:
             The provenance of the run.
@@ -150,11 +146,7 @@ class Provenance:
         return cls(
             started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             t0=time.perf_counter(),
-            spec_hashes=(
-                dict(spec_hashes)
-                if spec_hashes is not None
-                else stage_spec_hashes(spec)
-            ),
+            spec_hashes=stage_spec_hashes(spec),
             software=software_info(),
         )
 

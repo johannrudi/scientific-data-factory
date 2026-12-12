@@ -11,7 +11,8 @@ import numpy as np
 import pytest
 from scipy import stats
 
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
+from helpers import shaped
+from scientific_data_factory.grid import Axis, Grid, lattice_grid, time_grid
 from scientific_data_factory.prior import (
     RBF_KERNELS,
     DensityPrior,
@@ -25,16 +26,48 @@ from scientific_data_factory.prior import (
 )
 from scientific_data_factory.variable import Variable
 
-MEAN = (0.5, -1.0, 2.0)
-STDDEV = (1.0, 2.0, 0.5)
+MEAN = {"a": 0.5, "b": -1.0, "c": 2.0}
+STDDEV = {"a": 1.0, "b": 2.0, "c": 0.5}
 VARIABLES = (Variable("a"), Variable("b"), Variable("c"))
-WIDE = ((-100.0, 100.0),) * 3
+WIDE = dict.fromkeys(MEAN, (-100.0, 100.0))
 
 # a scalar and an array variable, 1 + 6 = 7 values per row
-ARRAY_VARIABLES = (Variable("a"), Variable("w", (2, 3)))
-ARRAY_MEAN = (1.0, -2.0)
-ARRAY_STDDEV = (0.2, 3.0)
+ARRAY_VARIABLES = (Variable("a"), shaped("w", 2, 3))
+ARRAY_MEAN = {"a": 1.0, "w": -2.0}
+ARRAY_STDDEV = {"a": 0.2, "w": 3.0}
 ARRAY_SIZES = (1, 6)
+
+
+def per_element(values: dict[str, float], sizes: tuple[int, ...]) -> np.ndarray:
+    """Repeat each value, in key order, by its variable's number of elements."""
+    return np.repeat(list(values.values()), sizes)
+
+
+def rbf(
+    axis_names: tuple[str, ...],
+    lower: tuple[float, ...],
+    upper: tuple[float, ...],
+    n_centers: tuple[int, ...],
+    *args: Any,
+    name: str = "w",
+    **kwargs: Any,
+) -> RBFFieldPrior:
+    """Return an RBF prior with its centers on `lattice_grid`.
+
+    Args:
+        axis_names: Axis names of the lattice.
+        lower: Lower corner of the lattice box.
+        upper: Upper corner of the lattice box.
+        n_centers: Number of centers per axis.
+        *args: Further positional arguments of `RBFFieldPrior`, from `kernel`.
+        name: Variable name.
+        **kwargs: Further keyword arguments of `RBFFieldPrior`.
+
+    Returns:
+        The prior.
+    """
+    grid = lattice_grid(axis_names, lower, upper, n_centers)
+    return RBFFieldPrior(name, grid, *args, **kwargs)
 
 
 def test_density_priors() -> None:
@@ -42,14 +75,24 @@ def test_density_priors() -> None:
     density_priors = (
         GaussianPrior(VARIABLES, MEAN, STDDEV),
         TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, WIDE),
-        GaussianFieldPrior("f", TimeGrid(Nt=5, dt=1.0)),
-        RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (3,)),
+        GaussianFieldPrior("f", time_grid(5, 1.0)),
+        rbf(("x",), (0.0,), (1.0,), (3,)),
     )
     for prior in density_priors:
         assert isinstance(prior, DensityPrior)
     loaded = LoadedParams(VARIABLES, {"train": Path("x.npy")})
     assert isinstance(loaded, Prior)
     assert not isinstance(loaded, DensityPrior)
+
+
+def test_variable_layout_is_cached_and_not_recorded() -> None:
+    """Check that the layout is built once from the variables and stays out of the record."""
+    prior = GaussianPrior(VARIABLES, MEAN, STDDEV)
+    assert prior.variable_layout is prior.variable_layout
+    assert prior.variable_layout.variables == VARIABLES
+    record = prior.record()
+    assert "variable_layout" not in record
+    assert record["mean"] == MEAN
 
 
 def test_gaussian_sample_shape_and_determinism() -> None:
@@ -66,7 +109,9 @@ def test_gaussian_scalar_draws_are_unchanged() -> None:
     """Check that scalar variables draw ``rng.normal(mean, stddev, (n, d))``."""
     prior = GaussianPrior(VARIABLES, MEAN, STDDEV)
     out = prior.sample(20, np.random.default_rng(3), "train")
-    expected = np.random.default_rng(3).normal(MEAN, STDDEV, (20, 3))
+    expected = np.random.default_rng(3).normal(
+        list(MEAN.values()), list(STDDEV.values()), (20, 3)
+    )
     np.testing.assert_array_equal(out, expected)
 
 
@@ -75,8 +120,8 @@ def test_gaussian_array_draws_repeat_mean_and_stddev() -> None:
     prior = GaussianPrior(ARRAY_VARIABLES, ARRAY_MEAN, ARRAY_STDDEV)
     out = prior.sample(20, np.random.default_rng(3), "train")
     expected = np.random.default_rng(3).normal(
-        np.repeat(ARRAY_MEAN, ARRAY_SIZES),
-        np.repeat(ARRAY_STDDEV, ARRAY_SIZES),
+        per_element(ARRAY_MEAN, ARRAY_SIZES),
+        per_element(ARRAY_STDDEV, ARRAY_SIZES),
         (20, 7),
     )
     assert out.shape == (20, 7)
@@ -87,8 +132,8 @@ def test_gaussian_array_mean_and_std_per_variable() -> None:
     """Check the sample mean and std of every element against its variable."""
     prior = GaussianPrior(ARRAY_VARIABLES, ARRAY_MEAN, ARRAY_STDDEV)
     out = prior.sample(20000, np.random.default_rng(0), "train")
-    mean = np.repeat(ARRAY_MEAN, ARRAY_SIZES)
-    std = np.repeat(ARRAY_STDDEV, ARRAY_SIZES)
+    mean = per_element(ARRAY_MEAN, ARRAY_SIZES)
+    std = per_element(ARRAY_STDDEV, ARRAY_SIZES)
     assert np.all(np.abs(out.mean(axis=0) - mean) < 4 * std / np.sqrt(20000))
     np.testing.assert_allclose(out.std(axis=0), std, rtol=0.03)
 
@@ -96,8 +141,8 @@ def test_gaussian_array_mean_and_std_per_variable() -> None:
 def test_gaussian_array_log_density_matches_scipy() -> None:
     """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
     prior = GaussianPrior(ARRAY_VARIABLES, ARRAY_MEAN, ARRAY_STDDEV)
-    mean = np.repeat(ARRAY_MEAN, ARRAY_SIZES)
-    std = np.repeat(ARRAY_STDDEV, ARRAY_SIZES)
+    mean = per_element(ARRAY_MEAN, ARRAY_SIZES)
+    std = per_element(ARRAY_STDDEV, ARRAY_SIZES)
     rng = np.random.default_rng(1)
     theta0, theta1 = rng.normal(size=(2, 7))
 
@@ -112,17 +157,17 @@ def test_gaussian_array_log_density_matches_scipy() -> None:
 
 def test_truncated_respects_bounds_in_every_dimension() -> None:
     """Check that truncation applies to all three dimensions (D2)."""
-    bounds = ((0.0, 1.0), (-2.0, 0.0), (1.9, 2.1))
+    bounds = {"a": (0.0, 1.0), "b": (-2.0, 0.0), "c": (1.9, 2.1)}
     prior = TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, bounds)
     s = prior.sample(500, np.random.default_rng(0), "train")
     assert s.shape == (500, 3)
-    for j, (lo, hi) in enumerate(bounds):
+    for j, (lo, hi) in enumerate(bounds.values()):
         assert np.all(s[:, j] >= lo) and np.all(s[:, j] <= hi)
 
 
 def test_truncated_array_bounds_apply_per_element() -> None:
     """Check that the bounds of an array variable apply to each of its elements."""
-    bounds = ((0.8, 1.2), (-6.0, 1.0))
+    bounds = {"a": (0.8, 1.2), "w": (-6.0, 1.0)}
     prior = TruncatedGaussianPrior(ARRAY_VARIABLES, ARRAY_MEAN, ARRAY_STDDEV, bounds)
     s = prior.sample(200, np.random.default_rng(0), "train")
     assert s.shape == (200, 7)
@@ -137,7 +182,9 @@ def test_truncated_array_bounds_apply_per_element() -> None:
 
 def test_truncated_low_acceptance_raises() -> None:
     """Check that bounds rejecting almost all draws raise instead of looping."""
-    prior = TruncatedGaussianPrior((Variable("a"),), (0.0,), (1.0,), ((100.0, 101.0),))
+    prior = TruncatedGaussianPrior(
+        (Variable("a"),), {"a": 0.0}, {"a": 1.0}, {"a": (100.0, 101.0)}
+    )
     with pytest.raises(RuntimeError, match="1 in 1000"):
         prior.sample(10, np.random.default_rng(0), "train")
 
@@ -148,17 +195,18 @@ A = (Variable("a"),)
 @pytest.mark.parametrize(
     ("cls", "args"),
     [
-        (GaussianPrior, (A, (0.0, 1.0), (1.0,))),
-        (GaussianPrior, (A, (0.0,), (0.0,))),
-        (GaussianPrior, ((), (), ())),
-        (GaussianPrior, ((Variable("a"), Variable("a")), (0.0, 0.0), (1.0, 1.0))),
-        (GaussianPrior, (ARRAY_VARIABLES, (0.0,) * 7, (1.0,) * 7)),
-        (TruncatedGaussianPrior, (A, (0.0,), (1.0,), ((1.0, 0.0),))),
-        (TruncatedGaussianPrior, (A, (0.0,), (1.0,), ())),
+        (GaussianPrior, (A, {"a": 0.0, "b": 1.0}, {"a": 1.0})),
+        (GaussianPrior, (A, {"a": 0.0}, {"a": 0.0})),
+        (GaussianPrior, ((), {}, {})),
+        (GaussianPrior, ((Variable("a"), Variable("a")), {"a": 0.0}, {"a": 1.0})),
+        (GaussianPrior, (ARRAY_VARIABLES, {"a": 0.0}, {"a": 1.0, "w": 1.0})),
+        (GaussianPrior, (A, (0.0,), (1.0,))),
+        (TruncatedGaussianPrior, (A, {"a": 0.0}, {"a": 1.0}, {"a": (1.0, 0.0)})),
+        (TruncatedGaussianPrior, (A, {"a": 0.0}, {"a": 1.0}, {})),
     ],
 )
 def test_prior_validation(cls: type, args: tuple) -> None:
-    """Check that inconsistent prior arguments raise, including per-element means."""
+    """Check that inconsistent prior arguments raise, including values not keyed by name."""
     with pytest.raises(ValueError):
         cls(*args)
 
@@ -188,7 +236,7 @@ def test_objective_and_gradient_formulas(
     prior: GaussianPrior | TruncatedGaussianPrior,
 ) -> None:
     """Check objective and gradient against formulas."""
-    mean, std = np.array(MEAN), np.array(STDDEV)
+    mean, std = np.array(list(MEAN.values())), np.array(list(STDDEV.values()))
     p = np.array([0.1, 0.7, -0.3])
     assert prior.objective(p) == pytest.approx(0.5 * np.sum((p - mean) ** 2 / std**2))
     np.testing.assert_allclose(prior.gradient(p), (p - mean) / std**2)
@@ -217,20 +265,21 @@ def test_log_density_is_negative_objective() -> None:
 
 def test_truncated_log_density_is_minus_inf_outside_box() -> None:
     """Check that the truncated log density is -inf outside the box, finite on it."""
-    bounds = ((0.0, 1.0), (-2.0, 0.0), (1.9, 2.1))
+    bounds = {"a": (0.0, 1.0), "b": (-2.0, 0.0), "c": (1.9, 2.1)}
     prior = TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, bounds)
     inside = np.array([0.5, -1.0, 2.0])
     assert np.isfinite(prior.log_density(inside))
+    pairs = list(bounds.values())
     for j in range(3):
-        for value in (bounds[j][0] - 1e-9, bounds[j][1] + 1e-9):
+        for value in (pairs[j][0] - 1e-9, pairs[j][1] + 1e-9):
             outside = inside.copy()
             outside[j] = value
             assert prior.log_density(outside) == -np.inf
-    corner = np.array([bounds[0][0], bounds[1][1], bounds[2][0]])
+    corner = np.array([pairs[0][0], pairs[1][1], pairs[2][0]])
     assert np.isfinite(prior.log_density(corner))
 
 
-FIELD_GRID = RectilinearGrid(
+FIELD_GRID = Grid(
     (Axis("q", (0.0, 0.5, 1.5, 3.0)), Axis("x", (-1.0, 0.0, 0.5, 2.0, 4.0)))
 )
 
@@ -238,7 +287,9 @@ FIELD_GRID = RectilinearGrid(
 def test_field_variable_and_coordinates_in_c_order() -> None:
     """Check the variable shape and that the coordinates run in C order."""
     prior = GaussianFieldPrior("f", FIELD_GRID)
-    assert prior.variables == (Variable("f", (4, 5)),)
+    assert prior.variables == (Variable("f", FIELD_GRID),)
+    assert prior.variable_layout.flat_size == 20
+    assert prior.tag() == FIELD_GRID.tag()
     xy = prior.coordinates()
     assert xy.shape == (20, 2)
     np.testing.assert_array_equal(
@@ -289,8 +340,8 @@ def test_field_log_density_matches_dense_solve() -> None:
 
 def test_field_on_time_grid() -> None:
     """Check that a one-axis time grid carries a field of shape ``(Nt,)``."""
-    prior = GaussianFieldPrior("f", TimeGrid(Nt=8, dt=0.5), nu=0.5)
-    assert prior.variables == (Variable("f", (8,)),)
+    prior = GaussianFieldPrior("f", time_grid(8, 0.5), nu=0.5)
+    assert prior.variables == (Variable("f", time_grid(8, 0.5)),)
     assert prior.sample(3, np.random.default_rng(0), "train").shape == (3, 8)
 
 
@@ -313,9 +364,9 @@ def test_field_rejects(kwargs: dict[str, Any]) -> None:
 
 RBF_AXES = ("x", "y", "z")
 RBF_GRIDS = {
-    1: RectilinearGrid((Axis("x", (-1.0, 0.0, 0.5, 2.0)),)),
+    1: Grid((Axis("x", (-1.0, 0.0, 0.5, 2.0)),)),
     2: FIELD_GRID,
-    3: RectilinearGrid(
+    3: Grid(
         (Axis("x", (0.0, 1.0)), Axis("y", (-0.5, 0.5, 1.0)), Axis("z", (0.0, 2.0)))
     ),
 }
@@ -348,12 +399,14 @@ def _rbf_closed_form(kernel: str, r: float, d: int) -> float:
 
 def test_rbf_variable_and_centers_in_c_order() -> None:
     """Check the variable shape and that the lattice runs in C order."""
-    prior = RBFFieldPrior("w", ("x", "y"), (0.0, -1.0), (1.0, 1.0), (2, 3))
-    assert prior.variables == (Variable("w", (6,)),)
+    prior = rbf(("x", "y"), (0.0, -1.0), (1.0, 1.0), (2, 3))
+    assert prior.variables == (Variable("w", prior.grid),)
+    assert prior.variable_layout.flat_size == 6
+    assert prior.tag() == prior.grid.tag()
     np.testing.assert_array_equal(
         prior.centers(), [[0, -1], [0, 0], [0, 1], [1, -1], [1, 0], [1, 1]]
     )
-    single = RBFFieldPrior("w", ("x", "y"), (0.0, 2.0), (1.0, 4.0), (2, 1))
+    single = rbf(("x", "y"), (0.0, 2.0), (1.0, 4.0), (2, 1))
     np.testing.assert_array_equal(single.centers(), [[0, 3], [1, 3]])
 
 
@@ -362,18 +415,16 @@ def test_rbf_kernel_profiles(d: int) -> None:
     """Check each profile against its closed form, with one center at the origin."""
     r = (0.0, 0.3, 0.9, 1.0, 1.5, 3.0)
     axes = ("x", "y", "z", "u")[:d]
-    grid = RectilinearGrid(
+    grid = Grid(
         (Axis("x", tuple(2.0 * v for v in r)),)
         + tuple(Axis(name, (0.0,)) for name in axes[1:])
     )
     for kernel in RBF_KERNELS:
-        prior = RBFFieldPrior(
-            "w", axes, (0.0,) * d, (0.0,) * d, (1,) * d, kernel, length_scale=2.0
-        )
+        prior = rbf(axes, (0.0,) * d, (0.0,) * d, (1,) * d, kernel, length_scale=2.0)
         expected = [_rbf_closed_form(kernel, v, d) for v in r]
         np.testing.assert_allclose(prior.design(grid)[:, 0], expected, rtol=1e-14)
-    wendland = RBFFieldPrior(
-        "w", axes, (0.0,) * d, (0.0,) * d, (1,) * d, "wendland", length_scale=2.0
+    wendland = rbf(
+        axes, (0.0,) * d, (0.0,) * d, (1,) * d, "wendland", length_scale=2.0
     ).design(grid)[:, 0]
     assert wendland[0] == 1.0
     assert np.all(wendland[3:] == 0.0)
@@ -395,7 +446,7 @@ def test_rbf_field_matches_brute_force_sum(kernel: str, d: int) -> None:
     """Check field against an explicit loop over points and centers."""
     grid = RBF_GRIDS[d]
     axes, lower, upper, n_centers = RBF_LATTICES[d]
-    prior = RBFFieldPrior("w", axes, lower, upper, n_centers, kernel, length_scale=1.5)
+    prior = rbf(axes, lower, upper, n_centers, kernel, length_scale=1.5)
     theta = np.random.default_rng(0).normal(size=prior.n_total)
     field = prior.field(theta, grid)
     assert field.shape == grid.shape
@@ -411,26 +462,24 @@ def test_rbf_field_matches_brute_force_sum(kernel: str, d: int) -> None:
 
 def test_rbf_field_uses_named_axes() -> None:
     """Check that field evaluates over the named axes only, in the prior's order."""
-    grid = RectilinearGrid(
-        (Axis("t", (0.0, 1.0, 2.0)), Axis("x", (0.0, 0.5, 1.0, 1.5)))
-    )
-    space = RBFFieldPrior("w", ("x",), (-0.5,), (2.0,), (3,))
+    grid = Grid((Axis("t", (0.0, 1.0, 2.0)), Axis("x", (0.0, 0.5, 1.0, 1.5))))
+    space = rbf(("x",), (-0.5,), (2.0,), (3,))
     assert space.field(np.ones(3), grid).shape == (4,)
-    tx = RBFFieldPrior("w", ("t", "x"), (-1.0, -0.5), (3.0, 2.0), (3, 4))
-    xt = RBFFieldPrior("w", ("x", "t"), (-0.5, -1.0), (2.0, 3.0), (4, 3))
+    tx = rbf(("t", "x"), (-1.0, -0.5), (3.0, 2.0), (3, 4))
+    xt = rbf(("x", "t"), (-0.5, -1.0), (2.0, 3.0), (4, 3))
     w_tx = np.random.default_rng(0).normal(size=12)
     w_xt = w_tx.reshape(3, 4).T.ravel()
     field_xt = xt.field(w_xt, grid)
     assert field_xt.shape == (4, 3)
     np.testing.assert_allclose(field_xt, tx.field(w_tx, grid).T, rtol=1e-12)
     with pytest.raises(KeyError, match="unknown axis"):
-        RBFFieldPrior("w", ("y",), (0.0,), (1.0,), (2,)).field(np.ones(2), grid)
+        rbf(("y",), (0.0,), (1.0,), (2,)).field(np.ones(2), grid)
 
 
 def test_rbf_field_batches_rows() -> None:
     """Check that a batch of rows gives the stacked fields; a wrong last axis raises."""
     axes, lower, upper, n_centers = RBF_LATTICES[2]
-    prior = RBFFieldPrior("w", axes, lower, upper, n_centers)
+    prior = rbf(axes, lower, upper, n_centers)
     theta = prior.sample(5, np.random.default_rng(0), "train")
     batch = prior.field(theta, FIELD_GRID)
     assert batch.shape == (5, 4, 5)
@@ -444,9 +493,9 @@ def test_rbf_field_batches_rows() -> None:
 
 def test_rbf_design_is_cached_and_read_only() -> None:
     """Check that equal grids reuse one read-only design matrix."""
-    prior = RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (4,), "imq")
-    first = prior.design(RectilinearGrid((Axis("x", (0.0, 0.5)),)))
-    second = prior.design(RectilinearGrid((Axis("x", (0.0, 0.5)),)))
+    prior = rbf(("x",), (0.0,), (1.0,), (4,), "imq")
+    first = prior.design(Grid((Axis("x", (0.0, 0.5)),)))
+    second = prior.design(Grid((Axis("x", (0.0, 0.5)),)))
     assert first is second
     assert first.shape == (2, 4)
     assert not first.flags.writeable
@@ -454,7 +503,7 @@ def test_rbf_design_is_cached_and_read_only() -> None:
 
 def test_rbf_sample_shape_and_determinism() -> None:
     """Check shape, dtype, reproducibility, mean, and std of the weights."""
-    prior = RBFFieldPrior("w", ("x", "y"), (0.0, 0.0), (1.0, 1.0), (3, 4), stddev=2.0)
+    prior = rbf(("x", "y"), (0.0, 0.0), (1.0, 1.0), (3, 4), stddev=2.0)
     s1 = prior.sample(20000, np.random.default_rng(1), "train")
     s2 = prior.sample(20000, np.random.default_rng(1), "test")
     assert s1.shape == (20000, 12)
@@ -466,7 +515,7 @@ def test_rbf_sample_shape_and_determinism() -> None:
 
 def test_rbf_log_density_matches_scipy() -> None:
     """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
-    prior = RBFFieldPrior("w", ("x",), (0.0,), (1.0,), (5,), stddev=1.5)
+    prior = rbf(("x",), (0.0,), (1.0,), (5,), stddev=1.5)
     theta0, theta1 = np.random.default_rng(1).normal(size=(2, 5))
 
     def logpdf(theta: np.ndarray) -> float:
@@ -508,7 +557,7 @@ def test_rbf_rejects(kwargs: dict[str, Any]) -> None:
         "n_centers": (2, 2),
     }
     with pytest.raises(ValueError):
-        RBFFieldPrior(**{**base, **kwargs})
+        rbf(**{**base, **kwargs})
 
 
 # kernel, d, length scale (lattice spacing 1), margin, interior variance constant
@@ -531,8 +580,7 @@ def test_rbf_interior_variance_matches_constant(
 ) -> None:
     """Check the interior field variance against ``stddev**2 eps**d C / prod(h)``."""
     axes = RBF_AXES[:d]
-    prior = RBFFieldPrior(
-        "w",
+    prior = rbf(
         axes,
         (-margin,) * d,
         (margin,) * d,
@@ -541,18 +589,16 @@ def test_rbf_interior_variance_matches_constant(
         length_scale=eps,
         stddev=0.5,
     )
-    grid = RectilinearGrid(tuple(Axis(name, (0.25,)) for name in axes))
+    grid = Grid(tuple(Axis(name, (0.25,)) for name in axes))
     row = prior.design(grid)[0]
     assert 0.25 * row @ row == pytest.approx(0.25 * eps**d * constant, rel=2e-3)
 
 
 def test_rbf_gaussian_covariance_is_squared_exponential() -> None:
     """Check that the Gaussian kernel gives a squared-exponential covariance inside."""
-    prior = RBFFieldPrior(
-        "w", ("x",), (-20.0,), (20.0,), (41,), length_scale=1.5, stddev=2.0
-    )
+    prior = rbf(("x",), (-20.0,), (20.0,), (41,), length_scale=1.5, stddev=2.0)
     x = np.linspace(-3.0, 3.0, 13)
-    a = prior.design(RectilinearGrid((Axis("x", tuple(x)),)))
+    a = prior.design(Grid((Axis("x", tuple(x)),)))
     expected = 4.0 * np.sqrt(np.pi / 2) * 1.5 * np.exp(-((x[:, None] - x) ** 2) / 4.5)
     np.testing.assert_allclose(4.0 * a @ a.T, expected, rtol=1e-3)
 
@@ -566,8 +612,8 @@ def test_rbf_halfnormal_sample_is_abs_of_gaussian() -> None:
         "upper": (1.0,),
         "n_centers": (6,),
     }
-    gaussian = RBFFieldPrior(**kwargs, stddev=2.0)
-    halfnormal = RBFFieldPrior(**kwargs, stddev=2.0, weight_distribution="halfnormal")
+    gaussian = rbf(**kwargs, stddev=2.0)
+    halfnormal = rbf(**kwargs, stddev=2.0, weight_distribution="halfnormal")
     s = halfnormal.sample(20000, np.random.default_rng(1), "train")
     expected = np.abs(gaussian.sample(20000, np.random.default_rng(1), "train"))
     np.testing.assert_array_equal(s, expected)
@@ -578,8 +624,8 @@ def test_rbf_halfnormal_sample_is_abs_of_gaussian() -> None:
 
 def test_rbf_halfnormal_log_density() -> None:
     """Check half-normal log density differences against scipy, at 0, and outside."""
-    prior = RBFFieldPrior(
-        "w", ("x",), (0.0,), (1.0,), (5,), stddev=1.5, weight_distribution="halfnormal"
+    prior = rbf(
+        ("x",), (0.0,), (1.0,), (5,), stddev=1.5, weight_distribution="halfnormal"
     )
     theta0, theta1 = np.abs(np.random.default_rng(1).normal(size=(2, 5)))
 
@@ -603,8 +649,7 @@ def test_rbf_positive_weights_give_positive_field(
 ) -> None:
     """Check that half-normal and log-normal weights give positive fields inside the box."""
     axes, lower, upper, n_centers = RBF_LATTICES[2]
-    prior = RBFFieldPrior(
-        "w",
+    prior = rbf(
         axes,
         lower,
         upper,
@@ -629,8 +674,8 @@ def test_rbf_lognormal_sample_is_exp_of_gaussian() -> None:
         "upper": (1.0,),
         "n_centers": (6,),
     }
-    gaussian = RBFFieldPrior(**kwargs, stddev=0.5)
-    lognormal = RBFFieldPrior(**kwargs, stddev=0.5, weight_distribution="lognormal")
+    gaussian = rbf(**kwargs, stddev=0.5)
+    lognormal = rbf(**kwargs, stddev=0.5, weight_distribution="lognormal")
     s = lognormal.sample(20000, np.random.default_rng(1), "train")
     expected = np.exp(gaussian.sample(20000, np.random.default_rng(1), "train"))
     np.testing.assert_array_equal(s, expected)
@@ -641,8 +686,8 @@ def test_rbf_lognormal_sample_is_exp_of_gaussian() -> None:
 
 def test_rbf_lognormal_log_density() -> None:
     """Check log-normal log density differences against scipy, at 0, and outside."""
-    prior = RBFFieldPrior(
-        "w", ("x",), (0.0,), (1.0,), (5,), stddev=0.7, weight_distribution="lognormal"
+    prior = rbf(
+        ("x",), (0.0,), (1.0,), (5,), stddev=0.7, weight_distribution="lognormal"
     )
     theta0, theta1 = np.exp(np.random.default_rng(1).normal(size=(2, 5)))
 
@@ -662,8 +707,7 @@ def test_rbf_lognormal_log_density() -> None:
 
 def test_rbf_lognormal_field_moments() -> None:
     """Check the field's mean and variance against ``exp(s**2/2) A 1`` and ``A A^T``."""
-    prior = RBFFieldPrior(
-        "w",
+    prior = rbf(
         ("x",),
         (-6.0,),
         (6.0,),
@@ -672,7 +716,7 @@ def test_rbf_lognormal_field_moments() -> None:
         stddev=0.5,
         weight_distribution="lognormal",
     )
-    grid = RectilinearGrid((Axis("x", (-1.0, 0.25, 1.0)),))
+    grid = Grid((Axis("x", (-1.0, 0.25, 1.0)),))
     a = prior.design(grid)
     s = prior.field(prior.sample(200000, np.random.default_rng(0), "train"), grid)
     var = 0.25
@@ -700,8 +744,7 @@ def test_rbf_halfnormal_interior_mean_matches_constant(
 ) -> None:
     """Check the interior field mean against ``stddev sqrt(2/pi) eps**d M / prod(h)``."""
     axes = RBF_AXES[:d]
-    prior = RBFFieldPrior(
-        "w",
+    prior = rbf(
         axes,
         (-margin,) * d,
         (margin,) * d,
@@ -711,7 +754,7 @@ def test_rbf_halfnormal_interior_mean_matches_constant(
         stddev=0.5,
         weight_distribution="halfnormal",
     )
-    grid = RectilinearGrid(tuple(Axis(name, (0.25,)) for name in axes))
+    grid = Grid(tuple(Axis(name, (0.25,)) for name in axes))
     mean_weight = 0.5 * np.sqrt(2 / np.pi)
     assert mean_weight * prior.design(grid)[0].sum() == pytest.approx(
         mean_weight * eps**d * constant, rel=2e-3
@@ -720,8 +763,8 @@ def test_rbf_halfnormal_interior_mean_matches_constant(
 
 def test_rbf_on_time_grid() -> None:
     """Check that a prior over ``timesteps`` gives a field of shape ``(Nt,)``."""
-    prior = RBFFieldPrior("w", ("timesteps",), (-1.0,), (5.0,), (4,), "wendland", 4.0)
-    assert prior.field(np.ones(4), TimeGrid(Nt=8, dt=0.5)).shape == (8,)
+    prior = rbf(("timesteps",), (-1.0,), (5.0,), (4,), "wendland", 4.0)
+    assert prior.field(np.ones(4), time_grid(8, 0.5)).shape == (8,)
 
 
 def test_loaded_params_keeps_file_order(tmp_path: Path) -> None:
@@ -735,11 +778,11 @@ def test_loaded_params_keeps_file_order(tmp_path: Path) -> None:
     np.testing.assert_array_equal(out, rows)
 
 
-def test_loaded_params_array_variable_uses_n_values(tmp_path: Path) -> None:
-    """Check that the file of an array variable has ``n_values`` columns."""
+def test_loaded_params_array_variable_uses_flat_size(tmp_path: Path) -> None:
+    """Check that the file of an array variable has ``flat_size`` columns."""
     path = tmp_path / "p.npy"
     np.save(path, np.zeros((3, 7)), allow_pickle=False)
-    prior = LoadedParams(ARRAY_VARIABLES, {"train": path}, stddev=(1.0, 2.0))
+    prior = LoadedParams(ARRAY_VARIABLES, {"train": path}, stddev={"a": 1.0, "w": 2.0})
     assert prior.sample(3, np.random.default_rng(0), "train").shape == (3, 7)
 
 
@@ -773,9 +816,12 @@ def test_loaded_params_error_names_resolved_path(
     assert str(tmp_path.resolve() / "missing.npy") in str(excinfo.value)
 
 
-@pytest.mark.parametrize("stddev", [(0.3,), (0.3, 0.0), (0.3, -1.0)])
-def test_loaded_params_rejects_bad_stddev(stddev: tuple[float, ...]) -> None:
-    """Check that a stddev of wrong length or a value <= 0 raises."""
+@pytest.mark.parametrize(
+    "stddev",
+    [{"a": 0.3}, {"a": 0.3, "b": 0.0}, {"a": 0.3, "b": -1.0}, (0.3, 0.4)],
+)
+def test_loaded_params_rejects_bad_stddev(stddev: dict[str, float]) -> None:
+    """Check that a stddev with wrong keys, not by name, or a value <= 0 raises."""
     with pytest.raises(ValueError, match="stddev"):
         LoadedParams(
             (Variable("a"), Variable("b")), {"train": Path("x.npy")}, stddev=stddev

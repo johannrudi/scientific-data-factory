@@ -14,11 +14,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from helpers import TINY_MCMC_CONFIG, fail_if_called, write_mcmc_config
+from helpers import TINY_MCMC_CONFIG, TOY_SPEC, fail_if_called, write_mcmc_config
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Axis, RectilinearGrid, TimeGrid
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import ProvenanceError
 
@@ -40,13 +39,13 @@ def test_dry_run_writes_nothing_and_prints_paths(
     out = capsys.readouterr().out
     expected = [
         "toy_test_N4_params.npy",
-        "toy_test_N4_states_nvars1_Nt20_dt0.5.npy",
-        "toy_timesteps_Nt20_dt0.5.npy",
-        "toy_test_N4_stats_nvars1_Nt20_dt0.5.npy",
+        "toy_test_N4_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
+        "toy_timesteps_g4b28ba67.npy",
+        "toy_test_N4_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
         "toy_train_N6_params.npy",
-        "toy_train_N6_states_nvars1_Nt20_dt0.5.npy",
-        "toy_train_N6_stats_nvars1_Nt20_dt0.5.npy",
-        "toy_record_nvars1_Nt20_dt0.5.json",
+        "toy_train_N6_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
+        "toy_train_N6_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
+        "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json",
     ]
     for name in expected:
         assert f"output: {save_dir / 'toy' / name}" in out
@@ -62,10 +61,12 @@ def test_model_option_tags_states_and_reuses_params(tmp_path: Path) -> None:
     files = {name for name in names(tmp_path / "toy") if name.endswith(".npy")}
     assert files == {
         "toy_test_N4_params.npy",
-        "toy_test_N4_states_nvars3_Nt20_dt0.5.npy",
-        "toy_timesteps_Nt20_dt0.5.npy",
+        "toy_test_N4_states_nvars3_nt20_dt0.5_g4b28ba67.npy",
+        "toy_timesteps_g4b28ba67.npy",
     }
-    states = np.load(tmp_path / "toy" / "toy_test_N4_states_nvars3_Nt20_dt0.5.npy")
+    states = np.load(
+        tmp_path / "toy" / "toy_test_N4_states_nvars3_nt20_dt0.5_g4b28ba67.npy"
+    )
     assert states.shape == (4, 3, 20)
 
 
@@ -76,16 +77,16 @@ def test_help_shows_spec_defaults(
 ) -> None:
     """Check that --help shows the defaults of the spec."""
     monkeypatch.setenv("COLUMNS", "200")
-    spec = dataclasses.replace(
-        toy_spec, seed=7, n_replicas=2, grid=TimeGrid(Nt=33, dt=0.25)
-    )
+    model = toy_spec.model.with_settings({"nt": 33, "dt": 0.25})
+    spec = dataclasses.replace(toy_spec, seed=7, n_replicas=2, model=model)
     with pytest.raises(SystemExit) as exc:
         cli.run(spec, ["--help"])
     assert exc.value.code == 0
     out = capsys.readouterr().out
     assert "usage: data-factory toy" in out
+    assert "number of time points" in out
     for flag, default in [
-        ("--Nt", "33"),
+        ("--nt", "33"),
         ("--dt", "0.25"),
         ("--seed", "7"),
         ("--n-replicas", "2"),
@@ -115,7 +116,7 @@ def test_load_params(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
         np.load(directory / "toyloaded_test_N3_params.npy"), rows
     )
     assert np.load(
-        directory / "toyloaded_test_N3_stats_nvars1_Nt20_dt0.5.npy"
+        directory / "toyloaded_test_N3_stats_nvars1_nt20_dt0.5_g4b28ba67.npy"
     ).shape == (3, 2)
     with pytest.raises(FileNotFoundError, match="missing.npy"):
         cli.main(argv)
@@ -137,12 +138,12 @@ def test_replicas_in_names_and_rejected_for_deterministic(
         stem = f"toy_{split}_N{n}_R2"
         assert {
             f"{stem}_params.npy",
-            f"{stem}_states_nvars1_Nt20_dt0.5.npy",
-            f"{stem}_stats_nvars1_Nt20_dt0.5.npy",
+            f"{stem}_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
+            f"{stem}_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
         } <= files
         params = np.load(tmp_path / "toy" / f"{stem}_params.npy")
         assert params.shape == (2 * n, 2)
-    assert "toy_timesteps_Nt20_dt0.5.npy" in files
+    assert "toy_timesteps_g4b28ba67.npy" in files
     with pytest.raises(SystemExit) as exc:
         cli.main(["det", "states", "--split", "test", "--n-replicas", "2"])
     assert exc.value.code == 2
@@ -166,7 +167,7 @@ def test_listings_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
         (["toy", "params"], "--split is required"),
         (["toy", "params", "--split", "check"], "give --n-samples"),
         (["toy", "params", "--split", "Bad_Split", "--n-samples", "2"], "split"),
-        (["toy", "params", "--split", "test", "--Nt", "0"], "Nt"),
+        (["toy", "params", "--split", "test", "--nt", "0"], "nt must be at least 1"),
         (
             ["toy", "states", "--split", "test", "--n-processes", "0"],
             "n_processes must be at least 1, got 0",
@@ -195,32 +196,32 @@ def test_user_errors_exit_2(
     assert message in capsys.readouterr().err
 
 
-def test_rectilinear_grid_has_no_time_options(
-    det_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_model_without_time_grid_has_no_time_options(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Check that a rectilinear grid has no --Nt and --dt, and the dry run prints it."""
-    grid = RectilinearGrid((Axis("q", (0.0, 1.0, 3.0)), Axis("x", (0.0, 2.0))))
-    spec = dataclasses.replace(det_spec, grid=grid)
+    """Check that a model on two axes has no --nt and --dt, and the dry run prints it."""
+    spec = TOY_SPEC
+    grid = spec.model.grid
     save = ["--save-dir", str(tmp_path)]
-    for flag in ("--Nt", "--dt"):
+    for flag in ("--nt", "--dt"):
         with pytest.raises(SystemExit) as exc:
             cli.run(spec, ["states", "--split", "test", flag, "5", *save])
         assert exc.value.code == 2
         assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
     assert cli.run(spec, ["all", "--dry-run", *save]) == 0
     out = capsys.readouterr().out
-    assert "grid: q: 3 points in [0, 3], x: 2 points in [0, 2]" in out
-    tag = "_".join(grid.tag())
-    assert f"det_q_{tag}.npy" in out
-    assert f"det_x_{tag}.npy" in out
-    assert f"det_record_{tag}.json" in out
+    assert "grid: q: 4 points in [0, 3], x: 5 points in [-1, 4]" in out
+    (tag,) = grid.tag()
+    assert f"toy_q_{tag}.npy" in out
+    assert f"toy_x_{tag}.npy" in out
+    assert f"toy_record_{tag}.json" in out
 
 
 def test_n_processes_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """Check that --n-processes 2 writes the same states bytes as the default run, and a dry run prints n_processes: 2."""
     serial = tmp_path / "serial"
     parallel = tmp_path / "parallel"
-    name = "toy/toy_test_N4_states_nvars1_Nt20_dt0.5.npy"
+    name = "toy/toy_test_N4_states_nvars1_nt20_dt0.5_g4b28ba67.npy"
     base = ["toy", "all", "--split", "test"]
     assert cli.main([*base, "--save-dir", str(serial)]) == 0
     argv = [*base, "--n-processes", "2", "--save-dir", str(parallel)]
@@ -246,7 +247,7 @@ DIRTY_STATE = {
     "git_untracked": [],
 }
 DIRTY_WARNING = "warning: uncommitted changes in tracked files"
-RECORD = "toy_record_nvars1_Nt20_dt0.5.json"
+RECORD = "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json"
 
 
 def fake_git_state(directory: Path) -> dict[str, Any]:
@@ -372,7 +373,7 @@ def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
     assert cli.main(["toyloaded", "finalize", *save]) == 0
     directory = tmp_path / "out" / "toyloaded"
     record = json.loads(
-        (directory / "toyloaded_record_nvars1_Nt20_dt0.5.json").read_text()
+        (directory / "toyloaded_record_nvars1_nt20_dt0.5_g4b28ba67.json").read_text()
     )
     for split in ("test", "train"):
         sidecar = json.loads(
@@ -386,7 +387,7 @@ def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
 def test_finalize_rejects_changed_sidecar_seed(tmp_path: Path) -> None:
     """Check that an edited seed in a states sidecar makes finalize raise."""
     assert cli.main(["toy", "all", "--save-dir", str(tmp_path)]) == 0
-    path = tmp_path / "toy" / "toy_train_N6_states_nvars1_Nt20_dt0.5.json"
+    path = tmp_path / "toy" / "toy_train_N6_states_nvars1_nt20_dt0.5_g4b28ba67.json"
     sidecar = json.loads(path.read_text())
     sidecar["config"]["seed"] += 1
     path.write_text(json.dumps(sidecar, indent=2) + "\n")

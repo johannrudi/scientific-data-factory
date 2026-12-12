@@ -18,10 +18,10 @@ from typing import Any
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
+from scientific_data_factory.grid import Grid
 from scientific_data_factory.io import factory_dir
-from scientific_data_factory.model import model_options, model_tag
 from scientific_data_factory.naming import file_name
-from scientific_data_factory.provenance import spec_to_dict
+from scientific_data_factory.provenance import spec_to_dict, stage_records, stage_tag
 from scientific_data_factory.seeding import FINALIZE_STAGE, rng_for
 from scientific_data_factory.sidecar import (
     Provenance,
@@ -36,10 +36,10 @@ from scientific_data_factory.stages import (
     _expected,
     _input_entry,
     _print_block,
-    _sidecar_simulation_config,
     _sidecar_split_config,
     axis_paths,
     params_path,
+    stage_grids,
     states_path,
     stats_path,
 )
@@ -55,8 +55,7 @@ from scientific_data_factory.variable import Variable, VariableLayout
 RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
 
-_PARAMS_KEYS = ("seed", "n_replicas", "n_samples")
-_SIMULATION_KEYS = (*_PARAMS_KEYS, "grid", "model_options")
+_SPLIT_KEYS = ("seed", "n_replicas", "n_samples")
 
 
 def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
@@ -64,18 +63,17 @@ def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     Args:
         spec: Factory spec.
-        runconfig: Run config; gives ``save_dir``, ``n_replicas``, and the grid.
+        runconfig: Run config; gives ``save_dir`` and ``n_replicas``.
 
     Returns:
-        ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...][_{grid tag
-        token}...].json``, e.g. ``..._Nt2000_dt0.2.json`` for a time grid.
+        ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...].json`` with
+        the tags of the ``finalize`` stage.
     """
     name = file_name(
         spec.name,
         "record",
-        tag=model_tag(spec.model),
+        tag=stage_tag(spec, "finalize"),
         n_replicas=runconfig.n_replicas,
-        grid_tag=runconfig.grid.tag(),
         ext="json",
     )
     return factory_dir(runconfig.save_dir, spec) / name
@@ -95,8 +93,7 @@ def _runs_by_split(
 
     Raises:
         ValueError: If the runs do not cover exactly ``spec.splits`` or differ
-            in ``n_replicas``, ``grid``, ``seed``, ``save_dir``, ``store``,
-            or ``spec_hashes``.
+            in ``n_replicas``, ``seed``, ``save_dir``, or ``store``.
     """
     given = [runconfig.split for runconfig in runs]
     if sorted(given) != sorted(spec.splits):
@@ -106,7 +103,7 @@ def _runs_by_split(
         )
     first = runs[0]
     for runconfig in runs[1:]:
-        for key in ("n_replicas", "grid", "seed", "save_dir", "spec_hashes"):
+        for key in ("n_replicas", "seed", "save_dir"):
             if getattr(runconfig, key) != getattr(first, key):
                 raise ValueError(
                     f"factory {spec.name!r}: runs differ in {key}: "
@@ -124,7 +121,7 @@ def _runs_by_split(
 
 def _input_files(
     spec: FactorySpec, runs: Mapping[str, RunConfig]
-) -> list[tuple[str, str, RunConfig, Path]]:
+) -> list[tuple[str, str, RunConfig, Path, Grid | None]]:
     """Return the arrays read by ``finalize`` in the order they are checked.
 
     Args:
@@ -132,20 +129,23 @@ def _input_files(
         runs: Run config per split, in spec order.
 
     Returns:
-        ``(split, datatype, runconfig, path)`` per array: ``params``, ``states``, and
-        ``stats`` (with statistics) per split, then the shared axis files with
-        the split ``""``, the axis name as datatype, and the run config of the
-        first split.
+        ``(split, stage, runconfig, path, grid)`` per array: ``params``,
+        ``states``, and ``stats`` (with statistics) per split with the grid
+        ``None``, then the shared axis files of the ``params`` and ``states``
+        stages with the split ``""``, the run config of the first split, and
+        the grid of the axis.
     """
-    files: list[tuple[str, str, RunConfig, Path]] = []
+    files: list[tuple[str, str, RunConfig, Path, Grid | None]] = []
     for split, runconfig in runs.items():
-        files.append((split, "params", runconfig, params_path(spec, runconfig)))
-        files.append((split, "states", runconfig, states_path(spec, runconfig)))
+        files.append((split, "params", runconfig, params_path(spec, runconfig), None))
+        files.append((split, "states", runconfig, states_path(spec, runconfig), None))
         if spec.statistics is not None:
-            files.append((split, "stats", runconfig, stats_path(spec, runconfig)))
+            files.append((split, "stats", runconfig, stats_path(spec, runconfig), None))
     first = next(iter(runs.values()))
-    for axis, path in axis_paths(spec, first).items():
-        files.append(("", axis, first, path))
+    for stage in ("params", "states"):
+        for grid in stage_grids(spec, stage):
+            for path in axis_paths(spec, first, grid).values():
+                files.append(("", stage, first, path, grid))
     return files
 
 
@@ -171,7 +171,7 @@ def _print_finalize_config(
         "stage": "finalize",
         "splits": ", ".join(f"{s}={r.n_samples}" for s, r in runs.items()),
         "n_replicas": first.n_replicas,
-        "grid": first.grid.describe(),
+        "grid": spec.model.grid.describe(),
         "seed": first.seed,
         "save_dir": first.save_dir,
     }
@@ -259,38 +259,34 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     by_split = _runs_by_split(spec, runs)
     first = next(iter(by_split.values()))
     R = first.n_replicas
-    grid = first.grid
+    grid = spec.model.grid
     dry_run = any(runconfig.dry_run for runconfig in runs)
     files = _input_files(spec, by_split)
     out_path = record_path(spec, first)
     _print_finalize_config(
-        spec, by_split, [sidecar_path(path) for *_, path in files], out_path, dry_run
+        spec,
+        by_split,
+        [sidecar_path(path) for _, _, _, path, _ in files],
+        out_path,
+        dry_run,
     )
     if dry_run:
         return out_path
     if out_path.exists():
         print(f"overwriting {out_path}")
-    prov = Provenance.start(spec, first.spec_hashes)
+    prov = Provenance.start(spec)
 
     # check every array against its sidecar and the current run
     artifacts: dict[str, dict[str, Any]] = {}
     loaded_files: dict[str, dict[str, Any]] = {}
     hashes = prov.spec_hashes
-    for split, datatype, runconfig, path in files:
+    for split, stage, runconfig, path, axis_grid in files:
         # a shared axis file (split "") is checked for its grid only
-        is_axis = split == ""
-        stage = "states" if is_axis else datatype
-        if is_axis:
-            expected = {"config.grid": grid.to_dict()}
-        elif datatype == "params":
-            expected = _expected(
-                hashes["params"], _sidecar_split_config(runconfig), _PARAMS_KEYS
-            )
+        if axis_grid is not None:
+            expected = {"config.grid": axis_grid.record()}
         else:
             expected = _expected(
-                hashes[datatype],
-                _sidecar_simulation_config(spec, runconfig),
-                _SIMULATION_KEYS,
+                hashes[stage], _sidecar_split_config(runconfig), _SPLIT_KEYS
             )
         if not path.is_file():
             raise ProvenanceError(
@@ -299,12 +295,12 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             )
         sidecar = _checked_input(spec, runconfig, path, stage, expected, prov)
         entry = _input_entry(path, sidecar)
-        if is_axis:
-            artifacts.setdefault("grid", {})[datatype] = entry
+        if axis_grid is not None:
+            artifacts.setdefault("axes", {})[path.name] = entry
             continue
-        artifacts.setdefault(split, {})[datatype] = entry
+        artifacts.setdefault(split, {})[stage] = entry
         loaded = sidecar.get("config", {}).get("loaded_param_file")
-        if datatype == "params" and loaded is not None:
+        if stage == "params" and loaded is not None:
             loaded_files[split] = dict(loaded)
     # copy the loaded parameter file entries without opening the files
     for split, loaded in loaded_files.items():
@@ -324,14 +320,12 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         (
             "params",
             params_path,
-            VariableLayout(spec.prior.variables),
+            spec.prior.variable_layout,
         ),
         (
             "states",
             states_path,
-            VariableLayout(
-                tuple(Variable(n, grid.shape) for n in spec.model.state_names)
-            ),
+            VariableLayout(spec.model.state_variables),
         ),
     ]
     if spec.statistics is not None:
@@ -409,8 +403,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         "config": {
             "seed": first.seed,
             "n_replicas": R,
-            "grid": grid.to_dict(),
-            "model_options": model_options(spec.model),
+            "components": stage_records(spec, "finalize"),
             "splits": {
                 split: runconfig.n_samples for split, runconfig in by_split.items()
             },

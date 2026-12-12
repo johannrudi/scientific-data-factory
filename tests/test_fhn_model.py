@@ -12,11 +12,11 @@ import pytest
 
 from scientific_data_factory.factories.fhn.factory import SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
-from scientific_data_factory.grid import TimeGrid
+from scientific_data_factory.grid import time_grid
 
-MODEL = cast(FitzhughNagumo, SPEC.model)
+GRID = time_grid(50, 0.2)
+MODEL = replace(cast(FitzhughNagumo, SPEC.model), grid=GRID)
 LOOSE_MODEL = replace(MODEL, rtol=1e-3, atol=1e-6)
-GRID = TimeGrid(Nt=50, dt=0.2)
 INDICES = (0, 10, 25, 40, 49)
 
 # frozen with SciPy 1.18.1; regenerate with ``uv run python tests/test_fhn_model.py``
@@ -43,10 +43,10 @@ def nominal_trajectory(model: FitzhughNagumo) -> np.ndarray:
         model: Model to simulate.
 
     Returns:
-        Trajectory of shape ``(2, GRID.Nt)``.
+        Trajectory of shape ``(2, *GRID.shape)``.
     """
     param = np.array(list(model.nominal.values()), dtype=np.float64)
-    return model.simulate(param, GRID, np.random.default_rng(0))
+    return model.simulate(param, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:
@@ -74,9 +74,9 @@ def test_tight_tolerances_change_little() -> None:
 def test_nonpositive_tolerance_raises() -> None:
     """Check that a non-positive rtol or atol raises."""
     with pytest.raises(ValueError, match="positive"):
-        FitzhughNagumo(rtol=0.0)
+        FitzhughNagumo(rtol=0.0, grid=GRID)
     with pytest.raises(ValueError, match="positive"):
-        FitzhughNagumo(atol=-1e-6)
+        FitzhughNagumo(atol=-1e-6, grid=GRID)
 
 
 def print_frozen(name: str, traj: np.ndarray) -> None:
@@ -84,7 +84,7 @@ def print_frozen(name: str, traj: np.ndarray) -> None:
 
     Args:
         name: Name of the constant.
-        traj: Trajectory of shape ``(2, GRID.Nt)``.
+        traj: Trajectory of shape ``(2, *GRID.shape)``.
     """
     print(f"{name}: dict[int, list[float]] = {{")
     for idx in INDICES:

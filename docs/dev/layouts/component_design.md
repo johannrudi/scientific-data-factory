@@ -25,8 +25,9 @@ tags:
 
 - **`Axis`:** a name and a read-only `float64` array of strictly increasing points. An axis is either uniform, given by `(start, step, n)`, or explicit, given by its points.
 - **`Grid`:** the tensor product of zero or more axes. Its shape is the sizes of the axes; the points of a state or a parameter are flattened in C order.
-- **`Variable(name, grid)`:** a named quantity with one value per point of its grid; `shape` is `grid.shape`. A scalar has the empty grid; a vector without coordinates has an index axis `0..n-1`.
-- **`VariableLayout`:** the flat layout of several variables, as in the `params` and `states` files.
+- **`Variable(name, grid)`:** a named quantity with one value per point of its grid; its shape and number of values are `grid.shape` and `grid.n_points`. A scalar has the empty grid; a vector without coordinates has an index axis `0..n-1`. Its `record()` is `{"name", "grid"}`, the column entry of a sidecar.
+- **`VariableLayout`:** the flat layout of several variables, as in the `params` and `states` files, of length `flat_size`. `flatten` and `broadcast` take values by variable name: `flatten` an array per variable, `broadcast` one value per variable for all its elements.
+- **Per-variable values by name:** a prior's `mean`, `stddev`, and `bounds` are mappings by variable name; `Prior.variable_layout` is derived from `variables` and not recorded.
 - **Constructors:** `time_grid(nt, dt, t0)` gives one uniform axis `timesteps`; `index_grid(axis, n)` gives one index axis; `lattice_grid(axis_names, lower, upper, n_centers)` gives uniform axes in a box.
 - **Record, not points:** a uniform axis records `(start, step, n)`, an explicit axis its points. Equality, hashing, and the grid tag `g<sha256[:8]>` come from the record.
 
@@ -129,14 +130,15 @@ package "variable" {
   class Variable <<dc>> {
     + name : str
     + grid : Grid = Grid()
-    + /shape : tuple[int, ...]
-    + /size : int
     + record() : dict[str, Any]
   }
   class VariableLayout <<dc>> {
     + variables : tuple[Variable, ...]
-    + /names, /sizes, /n_values, /slices
+    + /names, /flat_size, /slices
+    + check_keys(values: Mapping[str, Any], label: str)
+    + flatten(values: Mapping[str, ArrayLike]) : ndarray
     + unflatten(flat: ndarray) : dict[str, ndarray]
+    + broadcast(values: Mapping[str, ArrayLike]) : ndarray
   }
 }
 
@@ -167,6 +169,7 @@ package "model" {
 package "prior" {
   abstract class Prior <<dc>> {
     + variables : tuple[Variable, ...]
+    + /variable_layout : VariableLayout {cached}
     + {abstract} sample(n_samples: int, rng: Generator, split: str) : ndarray
   }
   abstract class DensityPrior <<ABC>> {
