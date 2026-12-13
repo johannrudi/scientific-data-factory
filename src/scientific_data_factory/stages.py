@@ -21,7 +21,7 @@ import numpy as np
 from numpy.typing import DTypeLike
 from tqdm import tqdm
 
-from scientific_data_factory.factory import FactorySpec, embed
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid
 from scientific_data_factory.io import (
     ArrayStore,
@@ -46,9 +46,16 @@ from scientific_data_factory.sidecar import (
     warn_git_state,
 )
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variable import VariableLayout
 
 _RULE_WIDTH = 60
+
+
+# TODO: There is a disconnect how stages are configured, with RunConfig, and how MCMC
+# is configured, with McmcConfig. Both are really the same operation, but in a way
+# transpose of each other: stages operates on a struct-of-arrays data structure; and
+# MCMC operates on an array-of-structs data structure. This should be unified in the
+# future.
 
 
 @dataclass(frozen=True)
@@ -182,7 +189,7 @@ def stage_grids(spec: FactorySpec, stage: str) -> tuple[Grid, ...]:
         ValueError: If the stage is neither ``params`` nor ``states``.
     """
     if stage == "params":
-        candidates = [v.grid for v in spec.prior.variables]
+        candidates = [v.grid for v in spec.prior.parameters]
     elif stage == "states":
         candidates = [spec.model.grid]
     else:
@@ -541,7 +548,7 @@ def _seed_info(runconfig: RunConfig, stage: int, rule: str) -> dict[str, Any]:
 
 
 def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Draw the parameter rows of a split and save them.
+    """Draw the sampled params of a split and save them in the ``params`` file.
 
     The ``n_samples`` distinct rows come from one generator per split and do not
     depend on ``n_replicas``. Each row is repeated ``n_replicas`` times in
@@ -581,17 +588,17 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     with tqdm(total=runconfig.n_samples, desc=stage_desc) as bar:
         if accept is None:
-            param = prior.sample(runconfig.n_samples, rng, runconfig.split)
+            sampled_params = prior.sample(runconfig.n_samples, rng, runconfig.split)
             bar.update(runconfig.n_samples)
         else:
 
             def accept_with_bar_update(rows: np.ndarray) -> np.ndarray:
-                """Return the acceptance mask and count the accepted rows."""
-                mask = np.asarray(accept(rows), dtype=bool)
+                """Return the acceptance mask of the completed rows and count them."""
+                mask = np.asarray(accept(spec.complete_params(rows)), dtype=bool)
                 bar.update(int(mask.sum()))
                 return mask
 
-            param = rejection_sample(
+            sampled_params = rejection_sample(
                 lambda n: prior.sample(n, rng, runconfig.split),
                 accept_with_bar_update,
                 runconfig.n_samples,
@@ -599,12 +606,14 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     variable_layout = prior.variable_layout
     expected = (runconfig.n_samples, variable_layout.flat_size)
-    if param.shape != expected:
+    if sampled_params.shape != expected:
         raise ValueError(
-            f"factory {spec.name!r}: prior returned shape {param.shape}, "
+            f"factory {spec.name!r}: prior returned shape {sampled_params.shape}, "
             f"expected {expected}"
         )
-    out = np.repeat(param, runconfig.n_replicas, axis=0).astype(runconfig.dtype)
+    out = np.repeat(sampled_params, runconfig.n_replicas, axis=0).astype(
+        runconfig.dtype
+    )
 
     sidecar_config = _sidecar_config(spec, runconfig, "params")
     sources: list[dict[str, str]] = []
@@ -693,7 +702,9 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     prov = Provenance.start(spec)
     sidecar_config = _sidecar_config(spec, runconfig, "states")
 
-    params = _open_input(spec, runconfig, in_path, "params", n_rows=runconfig.n_rows)
+    sampled_params = _open_input(
+        spec, runconfig, in_path, "params", n_rows=runconfig.n_rows
+    )
     params_sidecar = _checked_input(
         spec,
         runconfig,
@@ -704,15 +715,15 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     )
     params_input = _input_entry(in_path, params_sidecar)
     flat_size = spec.prior.variable_layout.flat_size
-    if params.ndim != 2 or params.shape[1] != flat_size:
+    if sampled_params.ndim != 2 or sampled_params.shape[1] != flat_size:
         raise ValueError(
-            f"params file {in_path} has shape {params.shape}, expected "
+            f"params file {in_path} has shape {sampled_params.shape}, expected "
             f"({runconfig.n_rows}, {flat_size})"
         )
-    params_full = embed(spec.model, spec.prior.variables, params)
+    params = spec.complete_params(sampled_params)
     grid = spec.model.grid
     n_rows = runconfig.n_rows
-    n_state_vars = spec.model.n_states
+    n_state_vars = len(spec.model.states)
     # the model returns (n_state_vars, *grid.shape), the file holds flat points
     model_shape = (n_state_vars, *grid.shape)
     state_shape = (n_state_vars, grid.n_points)
@@ -720,7 +731,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         (min(runconfig.block_rows, n_rows), *state_shape), dtype=runconfig.dtype
     )
     failed: list[int] = []
-    columns = spec.model.state_variables
+    columns = spec.model.states
     acc = SummaryAccumulator(VariableLayout(columns))
 
     rngs = (
@@ -732,7 +743,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         )
         for i_glo in range(n_rows)
     )
-    tasks = zip(params_full, rngs)
+    tasks = zip(params, rngs)
     simulate = partial(_try_simulate, spec.model)
 
     with (
@@ -868,13 +879,13 @@ def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
                 f"axis file {axis_path} of axis {axis!r} has shape {points.shape}, "
                 f"expected ({size},)"
             )
-    model_shape = (spec.model.n_states, *grid.shape)
+    model_shape = (len(spec.model.states), *grid.shape)
     n_rows = runconfig.n_rows
     stats_shape = (statistics.n_stats,)
     block = np.empty(
         (min(runconfig.block_rows, n_rows), *stats_shape), dtype=runconfig.dtype
     )
-    columns = tuple(Variable(n) for n in statistics.names)
+    columns = statistics.variables
     acc = SummaryAccumulator(VariableLayout(columns))
 
     with (

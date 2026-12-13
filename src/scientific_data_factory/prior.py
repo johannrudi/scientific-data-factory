@@ -4,10 +4,10 @@
 
 """Priors that draw the sampled model parameters.
 
-The sampled parameters are variables (``variables.Variable``); a row of samples
-is their flat layout of length ``flat_size`` (``variables.VariableLayout``).
-Values given per variable, such as a mean or bounds, are mappings by variable
-name.
+The sampled `parameters` are variables (`variable.Variable`), a subset of the
+model's parameters; a row of `sampled_params` is their flat layout of length
+`flat_size` (`variable.VariableLayout`). Values given per parameter, such as a
+mean or bounds, are mappings by parameter name.
 """
 
 # TODO: this file has the interface Prior and it has concrete priors; the latter should
@@ -40,26 +40,26 @@ class Prior(Component):
     """Distribution of the sampled parameters.
 
     `stddev`, if present and not `None`, is the scale for nearest-parameter
-    distances: one value per variable name, or one value for every element. A
-    subclass that derives `variables` from its other fields redeclares it with
+    distances: one value per parameter name, or one value for every element. A
+    subclass that derives `parameters` from its other fields redeclares it with
     `field(init=False)`.
 
     Attributes:
-        variables: Sampled variables, in the order of the flat layout.
+        parameters: Sampled parameters, in the order of the flat layout.
     """
 
-    variables: tuple[Variable, ...]
+    parameters: tuple[Variable, ...]
 
     @cached_property
     def variable_layout(self) -> VariableLayout:
-        """Flat layout of `variables`, cached; derived, so not in the record."""
-        return VariableLayout(self.variables)
+        """Flat layout of `parameters`, cached; derived, so not in the record."""
+        return VariableLayout(self.parameters)
 
     @abstractmethod
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Return float64 parameters of shape (n_samples, flat_size).
+        """Return float64 sampled params of shape (n_samples, flat_size).
 
         Args:
             n_samples: Number of rows.
@@ -67,8 +67,8 @@ class Prior(Component):
             split: Split name.
 
         Returns:
-            Parameters of shape ``(n_samples, flat_size)``, each row in the
-            flat layout of ``variables``.
+            Sampled params of shape `(n_samples, flat_size)`, each row in the
+            flat layout of `parameters`.
         """
 
 
@@ -76,11 +76,11 @@ class DensityPrior(Prior):
     """Prior with a log density, as a posterior needs."""
 
     @abstractmethod
-    def log_density(self, theta: np.ndarray) -> float:
+    def log_density(self, sampled_params: np.ndarray) -> float:
         """Return the log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             The log density, ``-inf`` outside the support of the prior.
@@ -95,12 +95,12 @@ def rejection_sample(
     """Draw rows until exactly ``n_samples`` of them pass a filter.
 
     Args:
-        draw: Function returning ``n`` candidate rows of shape ``(n, n_params)``.
+        draw: Function returning `n` candidate rows of shape `(n, flat_size)`.
         keep: Function mapping rows to a boolean mask of the rows to keep.
         n_samples: Number of rows to return.
 
     Returns:
-        The kept rows in draw order, float64, shape ``(n_samples, n_params)``.
+        The kept rows in draw order, float64, shape `(n_samples, flat_size)`.
 
     Raises:
         ValueError: If ``n_samples < 1``.
@@ -138,7 +138,7 @@ class _GaussianBase(DensityPrior):
     variable; for scalar variables this is one Gaussian per parameter.
 
     Attributes:
-        variables: Sampled variables; any sequence is converted to a tuple.
+        parameters: Sampled parameters; any sequence is converted to a tuple.
         mean: Mean by variable name, shared by the variable's elements.
         stddev: Standard deviation by variable name, shared by the variable's
             elements.
@@ -148,65 +148,69 @@ class _GaussianBase(DensityPrior):
     stddev: Mapping[str, float]
 
     def __post_init__(self) -> None:
-        """Validate the variables, the keys, and the standard deviations.
+        """Validate the parameters, the keys, and the standard deviations.
 
         Raises:
-            ValueError: If the variables are no valid layout, the keys of
-                ``mean`` or ``stddev`` differ from the variable names, or a
+            ValueError: If the parameters are no valid layout, the keys of
+                ``mean`` or ``stddev`` differ from the parameter names, or a
                 standard deviation is not positive.
         """
-        object.__setattr__(self, "variables", tuple(self.variables))
+        object.__setattr__(self, "parameters", tuple(self.parameters))
         self.variable_layout.check_keys(self.mean, "mean")
         self.variable_layout.check_keys(self.stddev, "stddev")
         if not all(s > 0 for s in self.stddev.values()):
             raise ValueError(f"stddev must be positive, got {self.stddev}")
 
-    def objective(self, theta: np.ndarray) -> float:
+    def objective(self, sampled_params: np.ndarray) -> float:
         """Return the negative log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
-            The sum over the elements of ``(theta - mean)**2 / (2 * stddev**2)``.
+            The sum over the elements of ``(sampled_params - mean)**2 / (2 * stddev**2)``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
+            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
         """
         mean = self.variable_layout.broadcast(self.mean)
         stddev = self.variable_layout.broadcast(self.stddev)
-        if np.shape(theta) != mean.shape:
-            raise ValueError(f"theta needs shape {mean.shape}, got {np.shape(theta)}")
-        return 0.5 * float(np.sum((theta - mean) ** 2 / stddev**2))
+        if np.shape(sampled_params) != mean.shape:
+            raise ValueError(
+                f"sampled_params needs shape {mean.shape}, got {np.shape(sampled_params)}"
+            )
+        return 0.5 * float(np.sum((sampled_params - mean) ** 2 / stddev**2))
 
-    def gradient(self, theta: np.ndarray) -> np.ndarray:
+    def gradient(self, sampled_params: np.ndarray) -> np.ndarray:
         """Return the gradient of the objective.
 
         Args:
-            theta: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             The gradient of shape ``(flat_size,)``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
+            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
         """
         mean = self.variable_layout.broadcast(self.mean)
         stddev = self.variable_layout.broadcast(self.stddev)
-        if np.shape(theta) != mean.shape:
-            raise ValueError(f"theta needs shape {mean.shape}, got {np.shape(theta)}")
-        return (theta - mean) / stddev**2
+        if np.shape(sampled_params) != mean.shape:
+            raise ValueError(
+                f"sampled_params needs shape {mean.shape}, got {np.shape(sampled_params)}"
+            )
+        return (sampled_params - mean) / stddev**2
 
-    def log_density(self, theta: np.ndarray) -> float:
+    def log_density(self, sampled_params: np.ndarray) -> float:
         """Return the log density up to a constant.
 
         Args:
-            theta: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
-            Minus the objective at ``theta``.
+            Minus the objective at ``sampled_params``.
         """
-        return -self.objective(theta)
+        return -self.objective(sampled_params)
 
     def _draw(self, n: int, rng: np.random.Generator) -> np.ndarray:
         """Draw ``n`` flat rows; for scalar variables as ``rng.normal(mean, stddev)``.
@@ -238,7 +242,7 @@ class GaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 parameters of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape ``(n_samples, flat_size)``.
         """
         del split  # unused
         return self._draw(n_samples, rng)
@@ -279,7 +283,7 @@ class TruncatedGaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 parameters of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape ``(n_samples, flat_size)``.
 
         Raises:
             RuntimeError: If the bounds reject almost all draws.
@@ -292,28 +296,30 @@ class TruncatedGaussianPrior(_GaussianBase):
             n_samples,
         )
 
-    def log_density(self, theta: np.ndarray) -> float:
+    def log_density(self, sampled_params: np.ndarray) -> float:
         """Return the log density up to a constant, ``-inf`` outside the box.
 
-        The normalizing constant of the truncation does not depend on ``theta``
+        The normalizing constant of the truncation does not depend on ``sampled_params``
         and is dropped.
 
         Args:
-            theta: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
 
         Returns:
             ``-inf`` if an element lies outside the closed box of its variable,
-            else minus the objective at ``theta``.
+            else minus the objective at ``sampled_params``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(flat_size,)``.
+            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
         """
         lo, hi = self.variable_layout.broadcast(self.bounds)
-        if np.shape(theta) != lo.shape:
-            raise ValueError(f"theta needs shape {lo.shape}, got {np.shape(theta)}")
-        if not np.all((lo <= theta) & (theta <= hi)):
+        if np.shape(sampled_params) != lo.shape:
+            raise ValueError(
+                f"sampled_params needs shape {lo.shape}, got {np.shape(sampled_params)}"
+            )
+        if not np.all((lo <= sampled_params) & (sampled_params <= hi)):
             return -np.inf
-        return super().log_density(theta)
+        return super().log_density(sampled_params)
 
 
 # --------------------------------------
@@ -363,7 +369,7 @@ class GaussianFieldPrior(DensityPrior):
         nu: Smoothness, one of ``MATERN_NU``.
         jitter: Relative nugget ``jitter * stddev**2`` added to the diagonal so
             the Cholesky factorization stays stable.
-        variables: The single variable `Variable(name, grid)`, derived from
+        parameters: The single parameter `Variable(name, grid)`, derived from
             the other fields.
     """
 
@@ -374,7 +380,7 @@ class GaussianFieldPrior(DensityPrior):
     length_scale: float = 1.0
     nu: float = 1.5
     jitter: float = 1e-10
-    variables: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
+    parameters: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate the settings and derive the variable.
@@ -391,7 +397,7 @@ class GaussianFieldPrior(DensityPrior):
             )
         if self.nu not in MATERN_NU:
             raise ValueError(f"nu must be one of {MATERN_NU}, got {self.nu}")
-        object.__setattr__(self, "variables", (Variable(self.name, self.grid),))
+        object.__setattr__(self, "parameters", (Variable(self.name, self.grid),))
 
     # --------------------------------------
     # GaussianFieldPrior: Tagger interface
@@ -449,30 +455,30 @@ class GaussianFieldPrior(DensityPrior):
             split: Split name (unused).
 
         Returns:
-            Float64 parameters of shape ``(n_samples, n_points)``, each row a
+            Float64 sampled params of shape ``(n_samples, n_points)``, each row a
             field flattened in C order.
         """
         del split  # unused
         z = rng.standard_normal((n_samples, self.grid.n_points))
         return self.mean + z @ self._cholesky.T
 
-    def log_density(self, theta: np.ndarray) -> float:
+    def log_density(self, sampled_params: np.ndarray) -> float:
         """Return the log density up to a constant.
 
         Args:
-            theta: Flat field of shape ``(n_points,)``.
+            sampled_params: Flat field of shape ``(n_points,)``.
 
         Returns:
-            ``-0.5 * (theta - mean) C^{-1} (theta - mean)``.
+            ``-0.5 * (sampled_params - mean) C^{-1} (sampled_params - mean)``.
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(n_points,)``.
+            ValueError: If ``sampled_params`` does not have shape ``(n_points,)``.
         """
-        if np.shape(theta) != (self.grid.n_points,):
+        if np.shape(sampled_params) != (self.grid.n_points,):
             raise ValueError(
-                f"theta needs shape {(self.grid.n_points,)}, got {np.shape(theta)}"
+                f"sampled_params needs shape {(self.grid.n_points,)}, got {np.shape(sampled_params)}"
             )
-        y = solve_triangular(self._cholesky, theta - self.mean, lower=True)
+        y = solve_triangular(self._cholesky, sampled_params - self.mean, lower=True)
         return -0.5 * float(y @ y)
 
 
@@ -548,7 +554,7 @@ class RBFFieldPrior(DensityPrior):
             weights (whose median is 1).
         weight_distribution: Distribution of the weights, one of
             ``RBF_WEIGHT_DISTRIBUTIONS``.
-        variables: The single variable `Variable(name, grid)`, derived from
+        parameters: The single parameter `Variable(name, grid)`, derived from
             the other fields.
     """
 
@@ -558,7 +564,7 @@ class RBFFieldPrior(DensityPrior):
     length_scale: float = 1.0
     stddev: float = 1.0
     weight_distribution: str = "gaussian"
-    variables: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
+    parameters: tuple[Variable, ...] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Validate the settings and derive the variable.
@@ -585,7 +591,7 @@ class RBFFieldPrior(DensityPrior):
                 f"weight_distribution must be one of {RBF_WEIGHT_DISTRIBUTIONS}, "
                 f"got {self.weight_distribution!r}"
             )
-        object.__setattr__(self, "variables", (Variable(self.name, self.grid),))
+        object.__setattr__(self, "parameters", (Variable(self.name, self.grid),))
 
     @property
     def n_total(self) -> int:
@@ -630,11 +636,11 @@ class RBFFieldPrior(DensityPrior):
         """
         return _rbf_design(self, grid)
 
-    def field(self, theta: np.ndarray, grid: Grid) -> np.ndarray:
+    def field(self, sampled_params: np.ndarray, grid: Grid) -> np.ndarray:
         """Evaluate the expansion at the points of a grid.
 
         Args:
-            theta: Weights of shape ``(..., n_total)``.
+            sampled_params: Weights of shape ``(..., n_total)``.
             grid: Grid with every axis of the prior's grid; further axes are
                 ignored.
 
@@ -644,18 +650,18 @@ class RBFFieldPrior(DensityPrior):
             order.
 
         Raises:
-            ValueError: If the last axis of ``theta`` does not have ``n_total``
+            ValueError: If the last axis of ``sampled_params`` does not have ``n_total``
                 entries.
             KeyError: If ``grid`` has no axis of one of the names.
         """
-        theta = np.asarray(theta, dtype=np.float64)
-        if theta.shape[-1:] != (self.n_total,):
+        sampled_params = np.asarray(sampled_params, dtype=np.float64)
+        if sampled_params.shape[-1:] != (self.n_total,):
             raise ValueError(
-                f"theta needs shape (..., {self.n_total}), got {theta.shape}"
+                f"sampled_params needs shape (..., {self.n_total}), got {sampled_params.shape}"
             )
         field_shape = tuple(grid.points(n).size for n in self.grid.axis_names)
-        values = theta @ self.design(grid).T
-        return values.reshape(*theta.shape[:-1], *field_shape)
+        values = sampled_params @ self.design(grid).T
+        return values.reshape(*sampled_params.shape[:-1], *field_shape)
 
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
@@ -679,35 +685,38 @@ class RBFFieldPrior(DensityPrior):
             return np.exp(weights)
         return weights
 
-    def log_density(self, theta: np.ndarray) -> float:
+    def log_density(self, sampled_params: np.ndarray) -> float:
         """Return the log density up to a constant.
 
         Args:
-            theta: Weights of shape ``(n_total,)``.
+            sampled_params: Weights of shape ``(n_total,)``.
 
         Returns:
-            ``-0.5 * sum(theta**2) / stddev**2`` for ``gaussian`` and
+            ``-0.5 * sum(sampled_params**2) / stddev**2`` for ``gaussian`` and
             ``halfnormal`` (``-inf`` if a weight is negative), and
-            ``-0.5 * sum(log(theta)**2) / stddev**2 - sum(log(theta))`` for
+            ``-0.5 * sum(log(sampled_params)**2) / stddev**2 - sum(log(sampled_params))`` for
             ``lognormal`` (``-inf`` if a weight is not positive).
 
         Raises:
-            ValueError: If ``theta`` does not have shape ``(n_total,)``.
+            ValueError: If ``sampled_params`` does not have shape ``(n_total,)``.
         """
-        if np.shape(theta) != (self.n_total,):
+        if np.shape(sampled_params) != (self.n_total,):
             raise ValueError(
-                f"theta needs shape {(self.n_total,)}, got {np.shape(theta)}"
+                f"sampled_params needs shape {(self.n_total,)}, got {np.shape(sampled_params)}"
             )
-        if self.weight_distribution == "halfnormal" and np.any(np.less(theta, 0.0)):
+        if self.weight_distribution == "halfnormal" and np.any(
+            np.less(sampled_params, 0.0)
+        ):
             return -np.inf
         if self.weight_distribution == "lognormal":
-            if not np.all(np.greater(theta, 0.0)):
+            if not np.all(np.greater(sampled_params, 0.0)):
                 return -np.inf
-            log_theta = np.log(theta)
+            log_sampled_params = np.log(sampled_params)
             return float(
-                -0.5 * np.sum(np.square(log_theta)) / self.stddev**2 - np.sum(log_theta)
+                -0.5 * np.sum(np.square(log_sampled_params)) / self.stddev**2
+                - np.sum(log_sampled_params)
             )
-        return -0.5 * float(np.sum(np.square(theta))) / self.stddev**2
+        return -0.5 * float(np.sum(np.square(sampled_params))) / self.stddev**2
 
 
 @lru_cache(maxsize=4)
@@ -738,7 +747,7 @@ class LoadedParams(Prior):
     """Parameters loaded from files, one file per split.
 
     Attributes:
-        variables: Sampled variables; any sequence is converted to a tuple.
+        parameters: Sampled parameters; any sequence is converted to a tuple.
         param_files: Path of the parameter file for each split.
         stddev: Optional positive scale by variable name for nearest-parameter
             distances, shared by the variable's elements.
@@ -748,14 +757,14 @@ class LoadedParams(Prior):
     stddev: Mapping[str, float] | None = None
 
     def __post_init__(self) -> None:
-        """Validate the variables and the scale.
+        """Validate the parameters and the scale.
 
         Raises:
-            ValueError: If the variables are no valid layout, or ``stddev`` is
-                given and its keys differ from the variable names or a value
+            ValueError: If the parameters are no valid layout, or ``stddev`` is
+                given and its keys differ from the parameter names or a value
                 is not positive.
         """
-        object.__setattr__(self, "variables", tuple(self.variables))
+        object.__setattr__(self, "parameters", tuple(self.parameters))
         variable_layout = self.variable_layout
         if self.stddev is None:
             return
@@ -774,7 +783,7 @@ class LoadedParams(Prior):
             split: Split name.
 
         Returns:
-            Float64 parameters of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape ``(n_samples, flat_size)``.
 
         Raises:
             ValueError: If the split has no file or the shape does not match.

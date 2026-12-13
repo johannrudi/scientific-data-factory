@@ -50,7 +50,7 @@ from scientific_data_factory.subsets import (
     compute_scale,
     make_subsets,
 )
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variable import VariableLayout
 
 RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
@@ -325,7 +325,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         (
             "states",
             states_path,
-            VariableLayout(spec.model.state_variables),
+            VariableLayout(spec.model.states),
         ),
     ]
     if spec.statistics is not None:
@@ -333,7 +333,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             (
                 "stats",
                 stats_path,
-                VariableLayout(tuple(Variable(n) for n in spec.statistics.names)),
+                VariableLayout(spec.statistics.variables),
             )
         )
     arrays: dict[str, dict[str, np.ndarray]] = {}
@@ -350,7 +350,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
             spec.scaling.get(datatype, "standardize"),
         )
     # select the index sets of every subset on sample-level views
-    n_vars = spec.model.n_states
+    n_vars = len(spec.model.states)
     n_stats = spec.statistics.n_stats if spec.statistics is not None else 0
     selector = spec.index_selector
     index_sets: dict[str, dict[str, Any]] = {}

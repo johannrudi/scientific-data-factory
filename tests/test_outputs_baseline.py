@@ -53,7 +53,7 @@ RUN_NAME = "check"
 # changes their last bits, while stride 10 gives the same 2.0 * k
 MCMC_CONFIG = """\
 [observation]
-theta_true = { alpha = 0.7, beta = 0.8 }
+true_sampled_params = { alpha = 0.7, beta = 0.8 }
 state_names = ["x"]
 stride = 3
 noise = "ar1"
@@ -72,7 +72,7 @@ seed = 1
 n_walkers = 4
 move = "de"
 """
-LOGPOST_THETAS = ((0.7, 0.8), (0.5, 0.6))
+LOGPOST_SAMPLED_PARAMS = ((0.7, 0.8), (0.5, 0.6))
 
 # freeze values generated with SciPy 1.17.1 and NumPy 2.4.6; regenerate them with
 # ``uv run python tests/test_outputs_baseline.py`` on the code before plan 2026.005;
@@ -289,7 +289,7 @@ def prepare_fhn_mcmc(directory: Path) -> McmcRun:
 
 
 def log_posteriors(run: McmcRun) -> list[float]:
-    """Evaluate the log posterior of a run at ``LOGPOST_THETAS``.
+    """Evaluate the log posterior of a run at ``LOGPOST_SAMPLED_PARAMS``.
 
     Args:
         run: Prepared run.
@@ -297,7 +297,7 @@ def log_posteriors(run: McmcRun) -> list[float]:
     Returns:
         One value per point.
     """
-    return [run.log_posterior(np.array(theta)) for theta in LOGPOST_THETAS]
+    return [run.log_posterior(np.array(p)) for p in LOGPOST_SAMPLED_PARAMS]
 
 
 @pytest.fixture(scope="module")
@@ -385,7 +385,7 @@ def test_observation_matches_frozen(mcmc_run: McmcRun) -> None:
 
 def test_log_posterior_matches_frozen(mcmc_run: McmcRun) -> None:
     """Check that the log posterior at two points equals the frozen values."""
-    assert len(FROZEN_LOGPOST) == len(LOGPOST_THETAS)
+    assert len(FROZEN_LOGPOST) == len(LOGPOST_SAMPLED_PARAMS)
     # the posterior simulates on the model's whole grid since plan 2026.009, so
     # the solver ends at another time; the model's rtol=1e-6 bounds the change
     np.testing.assert_allclose(log_posteriors(mcmc_run), FROZEN_LOGPOST, rtol=1e-6)

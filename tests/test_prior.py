@@ -144,15 +144,15 @@ def test_gaussian_array_log_density_matches_scipy() -> None:
     mean = per_element(ARRAY_MEAN, ARRAY_SIZES)
     std = per_element(ARRAY_STDDEV, ARRAY_SIZES)
     rng = np.random.default_rng(1)
-    theta0, theta1 = rng.normal(size=(2, 7))
+    sampled_params0, sampled_params1 = rng.normal(size=(2, 7))
 
-    def logpdf(theta: np.ndarray) -> float:
+    def logpdf(sampled_params: np.ndarray) -> float:
         """Return the exact log density of the elementwise Gaussian."""
-        return float(np.sum(stats.norm.logpdf(theta, mean, std)))
+        return float(np.sum(stats.norm.logpdf(sampled_params, mean, std)))
 
-    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
-        logpdf(theta1) - logpdf(theta0)
-    )
+    assert prior.log_density(sampled_params1) - prior.log_density(
+        sampled_params0
+    ) == pytest.approx(logpdf(sampled_params1) - logpdf(sampled_params0))
 
 
 def test_truncated_respects_bounds_in_every_dimension() -> None:
@@ -243,12 +243,12 @@ def test_objective_and_gradient_formulas(
 
 
 def test_objective_rejects_wrong_shape() -> None:
-    """Check that objective, gradient, and log density reject a wrong theta shape."""
+    """Check that objective, gradient, and log density reject a wrong sampled_params shape."""
     gaussian = GaussianPrior(VARIABLES, MEAN, STDDEV)
     truncated = TruncatedGaussianPrior(VARIABLES, MEAN, STDDEV, WIDE)
     p = np.zeros(2)
     for call in (gaussian.objective, gaussian.gradient, truncated.log_density):
-        with pytest.raises(ValueError, match="theta needs shape"):
+        with pytest.raises(ValueError, match="sampled_params needs shape"):
             call(p)
 
 
@@ -287,7 +287,7 @@ FIELD_GRID = Grid(
 def test_field_variable_and_coordinates_in_c_order() -> None:
     """Check the variable shape and that the coordinates run in C order."""
     prior = GaussianFieldPrior("f", FIELD_GRID)
-    assert prior.variables == (Variable("f", FIELD_GRID),)
+    assert prior.parameters == (Variable("f", FIELD_GRID),)
     assert prior.variable_layout.flat_size == 20
     assert prior.tag() == FIELD_GRID.tag()
     xy = prior.coordinates()
@@ -329,19 +329,19 @@ def test_field_log_density_matches_dense_solve() -> None:
         "f", FIELD_GRID, mean=1.0, stddev=2.0, nu=2.5, jitter=1e-6
     )
     cov = prior.covariance() + 1e-6 * 4.0 * np.eye(20)
-    for theta in prior.sample(2, np.random.default_rng(1), "train"):
-        r = theta - 1.0
-        assert prior.log_density(theta) == pytest.approx(
+    for sampled_params in prior.sample(2, np.random.default_rng(1), "train"):
+        r = sampled_params - 1.0
+        assert prior.log_density(sampled_params) == pytest.approx(
             -0.5 * r @ np.linalg.solve(cov, r), rel=1e-8
         )
-    with pytest.raises(ValueError, match="theta needs shape"):
+    with pytest.raises(ValueError, match="sampled_params needs shape"):
         prior.log_density(np.zeros(5))
 
 
 def test_field_on_time_grid() -> None:
     """Check that a one-axis time grid carries a field of shape ``(Nt,)``."""
     prior = GaussianFieldPrior("f", time_grid(8, 0.5), nu=0.5)
-    assert prior.variables == (Variable("f", time_grid(8, 0.5)),)
+    assert prior.parameters == (Variable("f", time_grid(8, 0.5)),)
     assert prior.sample(3, np.random.default_rng(0), "train").shape == (3, 8)
 
 
@@ -400,7 +400,7 @@ def _rbf_closed_form(kernel: str, r: float, d: int) -> float:
 def test_rbf_variable_and_centers_in_c_order() -> None:
     """Check the variable shape and that the lattice runs in C order."""
     prior = rbf(("x", "y"), (0.0, -1.0), (1.0, 1.0), (2, 3))
-    assert prior.variables == (Variable("w", prior.grid),)
+    assert prior.parameters == (Variable("w", prior.grid),)
     assert prior.variable_layout.flat_size == 6
     assert prior.tag() == prior.grid.tag()
     np.testing.assert_array_equal(
@@ -447,15 +447,15 @@ def test_rbf_field_matches_brute_force_sum(kernel: str, d: int) -> None:
     grid = RBF_GRIDS[d]
     axes, lower, upper, n_centers = RBF_LATTICES[d]
     prior = rbf(axes, lower, upper, n_centers, kernel, length_scale=1.5)
-    theta = np.random.default_rng(0).normal(size=prior.n_total)
-    field = prior.field(theta, grid)
+    sampled_params = np.random.default_rng(0).normal(size=prior.n_total)
+    field = prior.field(sampled_params, grid)
     assert field.shape == grid.shape
     centers = prior.centers()
     for index in np.ndindex(*grid.shape):
         x = np.array([grid.points(name)[i] for name, i in zip(axes, index)])
         expected = sum(
             w * _rbf_closed_form(kernel, float(np.linalg.norm(x - c)) / 1.5, d)
-            for w, c in zip(theta, centers)
+            for w, c in zip(sampled_params, centers)
         )
         assert field[index] == pytest.approx(expected, rel=1e-12, abs=1e-12)
 
@@ -480,14 +480,14 @@ def test_rbf_field_batches_rows() -> None:
     """Check that a batch of rows gives the stacked fields; a wrong last axis raises."""
     axes, lower, upper, n_centers = RBF_LATTICES[2]
     prior = rbf(axes, lower, upper, n_centers)
-    theta = prior.sample(5, np.random.default_rng(0), "train")
-    batch = prior.field(theta, FIELD_GRID)
+    sampled_params = prior.sample(5, np.random.default_rng(0), "train")
+    batch = prior.field(sampled_params, FIELD_GRID)
     assert batch.shape == (5, 4, 5)
-    for row, field in zip(theta, batch):
+    for row, field in zip(sampled_params, batch):
         np.testing.assert_allclose(
             field, prior.field(row, FIELD_GRID), rtol=1e-12, atol=1e-15
         )
-    with pytest.raises(ValueError, match="theta needs shape"):
+    with pytest.raises(ValueError, match="sampled_params needs shape"):
         prior.field(np.zeros((5, 3)), FIELD_GRID)
 
 
@@ -516,16 +516,16 @@ def test_rbf_sample_shape_and_determinism() -> None:
 def test_rbf_log_density_matches_scipy() -> None:
     """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
     prior = rbf(("x",), (0.0,), (1.0,), (5,), stddev=1.5)
-    theta0, theta1 = np.random.default_rng(1).normal(size=(2, 5))
+    sampled_params0, sampled_params1 = np.random.default_rng(1).normal(size=(2, 5))
 
-    def logpdf(theta: np.ndarray) -> float:
+    def logpdf(sampled_params: np.ndarray) -> float:
         """Return the exact log density of the weights."""
-        return float(np.sum(stats.norm.logpdf(theta, 0.0, 1.5)))
+        return float(np.sum(stats.norm.logpdf(sampled_params, 0.0, 1.5)))
 
-    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
-        logpdf(theta1) - logpdf(theta0)
-    )
-    with pytest.raises(ValueError, match="theta needs shape"):
+    assert prior.log_density(sampled_params1) - prior.log_density(
+        sampled_params0
+    ) == pytest.approx(logpdf(sampled_params1) - logpdf(sampled_params0))
+    with pytest.raises(ValueError, match="sampled_params needs shape"):
         prior.log_density(np.zeros(4))
 
 
@@ -627,17 +627,19 @@ def test_rbf_halfnormal_log_density() -> None:
     prior = rbf(
         ("x",), (0.0,), (1.0,), (5,), stddev=1.5, weight_distribution="halfnormal"
     )
-    theta0, theta1 = np.abs(np.random.default_rng(1).normal(size=(2, 5)))
-
-    def logpdf(theta: np.ndarray) -> float:
-        """Return the exact log density of the half-normal weights."""
-        return float(np.sum(stats.halfnorm.logpdf(theta, scale=1.5)))
-
-    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
-        logpdf(theta1) - logpdf(theta0)
+    sampled_params0, sampled_params1 = np.abs(
+        np.random.default_rng(1).normal(size=(2, 5))
     )
+
+    def logpdf(sampled_params: np.ndarray) -> float:
+        """Return the exact log density of the half-normal weights."""
+        return float(np.sum(stats.halfnorm.logpdf(sampled_params, scale=1.5)))
+
+    assert prior.log_density(sampled_params1) - prior.log_density(
+        sampled_params0
+    ) == pytest.approx(logpdf(sampled_params1) - logpdf(sampled_params0))
     assert prior.log_density(np.zeros(5)) == 0.0
-    outside = theta1.copy()
+    outside = sampled_params1.copy()
     outside[2] = -1e-12
     assert prior.log_density(outside) == -np.inf
 
@@ -689,18 +691,20 @@ def test_rbf_lognormal_log_density() -> None:
     prior = rbf(
         ("x",), (0.0,), (1.0,), (5,), stddev=0.7, weight_distribution="lognormal"
     )
-    theta0, theta1 = np.exp(np.random.default_rng(1).normal(size=(2, 5)))
-
-    def logpdf(theta: np.ndarray) -> float:
-        """Return the exact log density of the log-normal weights."""
-        return float(np.sum(stats.lognorm.logpdf(theta, s=0.7)))
-
-    assert prior.log_density(theta1) - prior.log_density(theta0) == pytest.approx(
-        logpdf(theta1) - logpdf(theta0)
+    sampled_params0, sampled_params1 = np.exp(
+        np.random.default_rng(1).normal(size=(2, 5))
     )
+
+    def logpdf(sampled_params: np.ndarray) -> float:
+        """Return the exact log density of the log-normal weights."""
+        return float(np.sum(stats.lognorm.logpdf(sampled_params, s=0.7)))
+
+    assert prior.log_density(sampled_params1) - prior.log_density(
+        sampled_params0
+    ) == pytest.approx(logpdf(sampled_params1) - logpdf(sampled_params0))
     assert prior.log_density(np.ones(5)) == 0.0
     for value in (0.0, -1.0):
-        outside = theta1.copy()
+        outside = sampled_params1.copy()
         outside[2] = value
         assert prior.log_density(outside) == -np.inf
 

@@ -27,7 +27,6 @@ from helpers import (
     write_mcmc_config,
 )
 from scientific_data_factory import cli
-from scientific_data_factory.factory import embed
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import mcmc_paths
 from scientific_data_factory.naming import MCMC_DATATYPES
@@ -41,7 +40,7 @@ W_TRUE = np.array([[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]])
 # an inline copy, so that edits to other configs cannot move the gate
 MCMC_CONFIG = """\
 [observation]
-theta_true = { a = 1.1, w = { file = "w.npy" } }
+true_sampled_params = { a = 1.1, w = { file = "w.npy" } }
 state_names = ["u"]
 stride = { x = 2 }
 noise = "gaussian"
@@ -122,28 +121,30 @@ def test_file_names(ship_run: ShipRun) -> None:
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_params_columns_and_summary(ship_run: ShipRun, split: str, n: int) -> None:
     """Check the flat params and one column entry and summary entry per variable."""
-    params, sidecar = load(ship_run, f"toy_{split}_N{n}_params.npy")
-    assert params.shape == (n, 7)
-    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
+    sampled_params, sidecar = load(ship_run, f"toy_{split}_N{n}_params.npy")
+    assert sampled_params.shape == (n, 7)
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
     assert [column_shape(c) for c in sidecar["columns"]] == [(), (2, 3)]
     summary = sidecar["summary"]
     for key in ("mean", "std", "min", "max", "count_nan"):
         assert len(summary[key]) == 2, key
     # w pools its six elements
-    np.testing.assert_allclose(summary["mean"][1], params[:, 1:].mean(), rtol=1e-6)
+    np.testing.assert_allclose(
+        summary["mean"][1], sampled_params[:, 1:].mean(), rtol=1e-6
+    )
 
 
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> None:
     """Check states ``(rows, 1, 20)`` that reshape exactly to the model output."""
-    params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
+    sampled_params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
     states, sidecar = load(ship_run, f"toy_{split}_N{n}_states_{TAG}.npy")
     assert states.shape == (n, 1, 20)
-    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.model.state_variables]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.model.states]
     assert column_shape(sidecar["columns"][0]) == (4, 5)
-    full = embed(TOY_SPEC.model, TOY_SPEC.prior.variables, params)
+    params = TOY_SPEC.complete_params(sampled_params)
     for i in range(n):
-        expected = ToyModel().simulate(full[i], np.random.default_rng())
+        expected = ToyModel().simulate(params[i], np.random.default_rng())
         np.testing.assert_array_equal(
             states[i].reshape(1, 4, 5), expected.astype(np.float32)
         )
@@ -152,13 +153,13 @@ def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> N
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_stats_see_the_grid(ship_run: ShipRun, split: str, n: int) -> None:
     """Check that the statistics got shaped states: their slope along q equals a."""
-    params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
+    sampled_params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
     stats, sidecar = load(ship_run, f"toy_{split}_N{n}_stats_{TAG}.npy")
     assert stats.shape == (n, 2)
     assert sidecar["columns"] == [
         {"name": name, "grid": {"axes": []}} for name in ToyStatistics().names
     ]
-    np.testing.assert_allclose(stats[:, 1], params[:, 0], rtol=1e-5)
+    np.testing.assert_allclose(stats[:, 1], sampled_params[:, 0], rtol=1e-5)
 
 
 def test_axis_files_hold_the_points(ship_run: ShipRun) -> None:
@@ -189,7 +190,7 @@ def test_record_scales_per_variable(ship_run: ShipRun) -> None:
 
 
 def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
-    """Check the MCMC axis files, observation, chain, and theta_true from a file."""
+    """Check the MCMC axis files, observation, chain, and true_sampled_params from a file."""
     paths = ship_run.mcmc
     assert list(paths) == ["q", "x", *MCMC_DATATYPES]
     observed = TOY_GRID.subgrid({"x": 2})
@@ -206,10 +207,10 @@ def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
     chain = np.load(paths["chain"])
     assert chain.shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
-    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
-    assert recorded["theta_true"] == {
+    assert recorded["true_sampled_params"] == {
         "a": 1.1,
         "w": {"file": str(ship_run.w_path), "sha256": sha256_file(ship_run.w_path)},
     }

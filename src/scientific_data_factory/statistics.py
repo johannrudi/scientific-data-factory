@@ -10,6 +10,7 @@ import numpy as np
 
 from scientific_data_factory.components import Component
 from scientific_data_factory.grid import Grid
+from scientific_data_factory.variable import Variable
 
 
 class Statistics(Component):
@@ -19,6 +20,11 @@ class Statistics(Component):
     @abstractmethod
     def names(self) -> tuple[str, ...]:
         """Names of the statistics."""
+
+    @property
+    def variables(self) -> tuple[Variable, ...]:
+        """One scalar variable per statistic, in the order of `names`."""
+        return tuple(Variable(n) for n in self.names)
 
     @property
     def n_stats(self) -> int:

@@ -13,11 +13,11 @@ import numpy as np
 import pytest
 
 from helpers import TOY_SPEC, ToyModel
-from scientific_data_factory.factory import FactorySpec, embed
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.ode import SimulationError, solve_ode
-from scientific_data_factory.prior import LoadedParams
+from scientific_data_factory.prior import GaussianPrior, LoadedParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import (
@@ -60,19 +60,19 @@ class MarkedNanModel(Model):
         return (Variable("a"), Variable("b"))
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 0.0, "b": 0.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("x",)
+    def states(self) -> tuple[Variable, ...]:
+        """Return the state `x` on the model's grid."""
+        return (Variable("x", self.grid),)
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return NaN for the marked rows and zeros otherwise."""
         del rng  # unused
-        fill = np.nan if param[0] in (1.0, 3.0) else 0.0
+        fill = np.nan if params[0] in (1.0, 3.0) else 0.0
         return np.full((1, *self.grid.shape), fill)
 
 
@@ -88,27 +88,27 @@ class NanRhsOdeModel(Model):
         return (Variable("a"), Variable("b"))
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 0.0, "b": 1.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("y",)
+    def states(self) -> tuple[Variable, ...]:
+        """Return the state `y` on the model's grid."""
+        return (Variable("y", self.grid),)
 
-    def rhs(self, t: float, y: np.ndarray, param: np.ndarray) -> np.ndarray:
+    def rhs(self, t: float, y: np.ndarray, params: np.ndarray) -> np.ndarray:
         """Return the right-hand side."""
         del t  # unused
-        if param[0] == 2.0:
+        if params[0] == 2.0:
             return np.full_like(y, np.nan)
-        return -param[1] * y
+        return -params[1] * y
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Solve the ODE from ``y(0) = 1`` with BDF."""
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, param),
+            lambda t, y: self.rhs(t, y, params),
             [1.0],
             self.grid.points("timesteps"),
             method="BDF",
@@ -119,9 +119,9 @@ class NanRhsOdeModel(Model):
 class FlatToyModel(ToyModel):
     """Toy model that wrongly returns the flat points ``(1, n_points)``."""
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the field flattened to ``(1, n_points)``."""
-        return super().simulate(param, rng).reshape(1, -1)
+        return super().simulate(params, rng).reshape(1, -1)
 
 
 def data_files(directory: Path) -> list[str]:
@@ -139,6 +139,29 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
         model=model,
         splits={"test": n, "train": n},
     )
+
+
+def accept_b_default_and_positive_a(params: np.ndarray) -> np.ndarray:
+    """Return a mask of the full rows with `a > 0`, asserting the default `b`."""
+    assert params.shape[1:] == (2,), f"expected full params (n, 2), got {params.shape}"
+    assert np.all(params[:, 1] == 1.0), (
+        f"expected the default b = 1, got {params[:, 1]}"
+    )
+    return params[:, 0] > 0.0
+
+
+def test_accept_sees_the_defaults_of_unsampled_parameters(tmp_path: Path) -> None:
+    """Check that accept gets full params with the default of an unsampled parameter."""
+    spec = FactorySpec(
+        name="partial",
+        prior=GaussianPrior((Variable("a"),), {"a": 0.0}, {"a": 1.0}),
+        model=NanRhsOdeModel(),
+        accept=accept_b_default_and_positive_a,
+        splits={"test": 8, "train": 8},
+    )
+    sampled_params = np.load(generate_params(spec, build_runconfig(spec, tmp_path)))
+    assert sampled_params.shape == (8, 1)
+    assert np.all(sampled_params > 0.0)
 
 
 def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
@@ -192,14 +215,14 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     spec = TOY_SPEC
     grid = spec.model.grid
     runconfig = build_runconfig(spec, tmp_path)
-    params = np.load(generate_params(spec, runconfig))
+    sampled_params = np.load(generate_params(spec, runconfig))
     states = np.load(generate_states(spec, runconfig))
     # the states hold the model output flattened over the 4 x 5 points
     n = spec.splits["test"]
     assert states.shape == (n, 1, 20)
-    full = embed(spec.model, spec.prior.variables, params)
+    params = spec.complete_params(sampled_params)
     for i in range(n):
-        expected = spec.model.simulate(full[i], np.random.default_rng())
+        expected = spec.model.simulate(params[i], np.random.default_rng())
         np.testing.assert_array_equal(
             states[i].reshape(1, 4, 5), expected.astype(np.float32)
         )
@@ -224,7 +247,7 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     stats = np.load(stats_path)
     np.testing.assert_allclose(stats[:, 0], states.mean(axis=(1, 2)), rtol=1e-5)
     # the slope along q recovers the scalar a, the first flat column
-    np.testing.assert_allclose(stats[:, 1], params[:, 0], rtol=1e-4)
+    np.testing.assert_allclose(stats[:, 1], sampled_params[:, 0], rtol=1e-4)
     inputs = read_sidecar(stats_path)["activity"]["inputs"]
     assert [entry["file"] for entry in inputs] == [
         states_path(spec, runconfig).name,
@@ -238,7 +261,7 @@ def test_params_write_the_axis_files_of_the_prior_grids(tmp_path: Path) -> None:
     runconfig = build_runconfig(spec, tmp_path)
     params_file = generate_params(spec, runconfig)
     (grid,) = stage_grids(spec, "params")
-    assert grid == spec.prior.variables[1].grid
+    assert grid == spec.prior.parameters[1].grid
     paths = axis_paths(spec, runconfig, grid)
     assert data_files(tmp_path / "toy") == sorted(
         [params_file.name, *(p.name for p in paths.values())]

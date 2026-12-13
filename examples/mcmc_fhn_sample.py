@@ -27,7 +27,7 @@ from scientific_data_factory.posterior import (
 )
 from scientific_data_factory.samplers.base import EmceeConfig, run_sampler
 
-FHN_THETA_TRUE = np.array([0.4, 0.4])
+FHN_TRUE_SAMPLED_PARAMS = np.array([0.4, 0.4])
 MCMC_N_STEPS = 200
 MCMC_DISCARD = 100
 
@@ -40,15 +40,17 @@ if __name__ == "__main__":
     noise = AR1Noise(noise_level=0.05, rho=0.7)
 
     # manufacture observational data
-    theta_true = FHN_THETA_TRUE
-    obs = manufacture_observation(spec, observation_operator, noise, theta_true, seed=0)
+    true_sampled_params = FHN_TRUE_SAMPLED_PARAMS
+    obs = manufacture_observation(
+        spec, observation_operator, noise, true_sampled_params, seed=0
+    )
 
     # create the log-posterior
     log_post = LogPosterior(spec, observation_operator, noise, obs)
-    print("Log-posterior variables:")
-    print(" ", [v.name for v in log_post.variables])
-    print(f"Log-posterior at the true theta {theta_true}:")
-    print(" ", log_post(theta_true))
+    print("Log-posterior parameters:")
+    print(" ", [v.name for v in log_post.parameters])
+    print(f"Log-posterior at the true sampled params {true_sampled_params}:")
+    print(" ", log_post(true_sampled_params))
 
     # run the MCMC sampler with multiple walkers and parallel proccesses
     result = run_sampler(
@@ -60,10 +62,10 @@ if __name__ == "__main__":
     )
 
     # get the MCMC chain
-    chain = result.chain[MCMC_DISCARD:].reshape(-1, len(theta_true))
+    chain = result.chain[MCMC_DISCARD:].reshape(-1, len(true_sampled_params))
 
     # print the results: mean, std, and summary
     print(f"MCMC mean and std (discard={MCMC_DISCARD}):")
-    print(" ", chain.mean(axis=0), chain.std(axis=0), theta_true)
+    print(" ", chain.mean(axis=0), chain.std(axis=0), true_sampled_params)
     print(f"MCMC summary (discard={MCMC_DISCARD}):")
     print(" ", summarize(result.chain, discard=MCMC_DISCARD))

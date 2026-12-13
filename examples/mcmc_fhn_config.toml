@@ -8,7 +8,7 @@
 #   uv run data-factory fhn mcmc --config examples/mcmc_fhn_config.toml --run-name fhnreddemcee --save-dir runs
 
 [observation]
-theta_true = { alpha = 0.4, beta = 0.4 }
+true_sampled_params = { alpha = 0.4, beta = 0.4 }
 state_names = ["x"]
 stride = 10
 noise = "ar1"

@@ -75,18 +75,18 @@ class LineModel(Model):
         return (Variable("a"), Variable("b"))
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 0.0, "b": 1.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("x",)
+    def states(self) -> tuple[Variable, ...]:
+        """Return the state `x` on the model's grid."""
+        return (Variable("x", self.grid),)
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the line."""
-        return (param[0] + param[1] * self.grid.points("timesteps"))[np.newaxis, :]
+        return (params[0] + params[1] * self.grid.points("timesteps"))[np.newaxis, :]
 
 
 @dataclass(frozen=True)

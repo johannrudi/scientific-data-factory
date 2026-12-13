@@ -2,7 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Interface of a forward model with simulate(), a mapping from parameters to states."""
+"""Interface of a forward model with simulate(), a mapping from parameters to states.
+
+A model declares its `parameters` and `states` as variables and the `defaults`
+of its parameters. `params` is a full flat parameter vector in the layout of
+`parameters`; `default_params` is the one filled with the defaults.
+"""
 
 # TODO: this file has interfaces and implementations of it -> see todo in prior.py
 
@@ -10,9 +15,11 @@ import dataclasses
 from abc import abstractmethod
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, ClassVar, Self
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 from scientific_data_factory.components import Component, Setting
 from scientific_data_factory.grid import Grid, time_grid, time_settings
@@ -49,11 +56,11 @@ def _setting_token(name: str, value: Any) -> str:
 
 @dataclass(frozen=True)
 class Model(Component):
-    """Forward model mapping a parameter vector to states.
+    """Forward model mapping a full parameter vector `params` to states.
 
-    Models own a grid, and they address grid axes by name
-    (`grid.points("timesteps")`). `setting_fields` and `stochastic` describe
-    the class's code: they are read on the class, and a subclass changes them.
+    Models own a `grid`, and grid axes are addressed by name (e.g.,
+    `grid.points("timesteps")`). `setting_fields` and `stochastic` are adjusted by
+    subclasses.
 
     Attributes:
         setting_fields: Fields that are settings: command-line flags, file name
@@ -67,102 +74,80 @@ class Model(Component):
     stochastic: ClassVar[bool] = False
     grid: Grid = field(kw_only=True)
 
-    # TODO: the reasong for nominal (from which parameter derives) and state_names
-    # (from which state_variables derive) are not clear, the choice of names is
-    # confusing; simpler would be if the model has "parameters" and "states" that are
-    # tuples of Variables, and everything else should follow from that
+    def __post_init__(self) -> None:
+        """Check the declared parameters, defaults, and states.
+
+        Raises:
+            ValueError: If the parameters or the states are no valid layout,
+                the keys of `defaults` differ from the parameter names, a
+                default does not broadcast to its parameter's grid, or a state
+                is not on `grid`.
+        """
+        name = type(self).__name__
+        for what, variables in (
+            ("parameters", self.parameters),
+            ("states", self.states),
+        ):
+            try:
+                VariableLayout(variables)
+            except ValueError as err:
+                raise ValueError(f"{name} {what}: {err}") from err
+        VariableLayout(self.parameters).check_keys(self.defaults, f"{name} defaults")
+        for v in self.parameters:
+            shape = np.shape(self.defaults[v.name])
+            try:
+                np.broadcast_to(np.empty(shape), v.grid.shape)
+            except ValueError as err:
+                raise ValueError(
+                    f"{name} default of {v.name!r} has shape {shape}, which does not "
+                    f"broadcast to the grid shape {v.grid.shape}"
+                ) from err
+        off_grid = [v.name for v in self.states if v.grid != self.grid]
+        if off_grid:
+            raise ValueError(
+                f"{name} states {off_grid} are not on the model's grid "
+                f"({self.grid.describe()})"
+            )
 
     @property
     @abstractmethod
-    def nominal(self) -> Mapping[str, float]:
-        """Fill value per parameter, keys in the order of `parameters`."""
-
-    @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Model parameters, in the order of the full flat parameter vector.
-
-        By default one scalar parameter per `nominal` key; a model with array
-        parameters overrides this.
-        """
-        return tuple(Variable(n) for n in self.nominal)
+        """Parameters, in the layout of the full flat parameter vector `params`."""
 
     @property
     @abstractmethod
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state variables."""
+    def defaults(self) -> Mapping[str, ArrayLike]:
+        """Default per parameter name: a scalar or an array that broadcasts to its grid."""
 
     @property
-    def state_variables(self) -> tuple[Variable, ...]:
-        """State variables, each on the model's grid."""
-        return tuple(Variable(n, self.grid) for n in self.state_names)
+    @abstractmethod
+    def states(self) -> tuple[Variable, ...]:
+        """State variables, each on `grid`, in the order of the rows of `simulate`."""
 
-    @property
-    def n_parameters(self) -> int:
-        """Number of parameter variables.
-
-        The flat length is ``VariableLayout(self.parameters).flat_size``.
-        """
-        return len(self.parameters)
-
-    @property
-    def n_states(self) -> int:
-        """Number of state variables."""
-        return len(self.state_names)
+    @cached_property
+    def default_params(self) -> np.ndarray:
+        """Full parameter vector of the defaults, float64 and read-only, cached."""
+        values = {
+            v.name: np.broadcast_to(
+                np.asarray(self.defaults[v.name], dtype=np.float64), v.grid.shape
+            )
+            for v in self.parameters
+        }
+        params = VariableLayout(self.parameters).flatten(values)
+        params.flags.writeable = False
+        return params
 
     @abstractmethod
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Map one full parameter vector to the states on the model's grid.
 
         Args:
-            param: Full flat parameter vector in the layout of ``parameters``.
+            params: Full flat parameter vector in the layout of `parameters`.
             rng: Random number generator for stochastic models.
 
         Returns:
-            States of shape ``(n_state_vars, *grid.shape)``.
+            States of shape `(n_state_vars, *grid.shape)`, one row per state.
         """
-
-    # TODO: the name "variables" is used without a connection to parameters (it is
-    # implicit in the docstring); this introduces a new concept that is actually
-    # strongly coupled to how parameters are defined.
-
-    def check_sampled_variables(self, variables: tuple[Variable, ...]) -> None:
-        """Check the sampled variables of a prior against the parameters.
-
-        Args:
-            variables: Sampled variables, in the flat layout of the prior.
-
-        Raises:
-            ValueError: If the variables or the parameters are no valid layout,
-                the ``nominal`` keys differ from the parameter names or their
-                order, or a variable is no parameter on an equal grid.
-        """
-        layouts: list[VariableLayout] = []
-        for what, given in (
-            ("prior variables", variables),
-            ("model parameters", self.parameters),
-        ):
-            try:
-                layouts.append(VariableLayout(given))
-            except ValueError as err:
-                raise ValueError(f"{what}: {err}") from err
-        parameters = {v.name: v for v in layouts[1].variables}
-        if list(self.nominal) != list(parameters):
-            raise ValueError(
-                f"nominal keys {list(self.nominal)} differ from the model "
-                f"parameters {list(parameters)}"
-            )
-        for v in layouts[0].variables:
-            if v.name not in parameters:
-                raise ValueError(
-                    f"prior variable {v.name!r} is no model parameter; known: "
-                    f"{list(parameters)}"
-                )
-            if v.grid != parameters[v.name].grid:
-                raise ValueError(
-                    f"prior variable {v.name!r} has the grid ({v.grid.describe()}), "
-                    f"the model parameter has the grid "
-                    f"({parameters[v.name].grid.describe()})"
-                )
 
     # --------------------------------------
     # Model: Settable interface
@@ -234,16 +219,18 @@ class TimeModel(Model):
     """
 
     def __post_init__(self) -> None:
-        """Check the grid.
+        """Check the grid, then the declarations via the parent class.
 
         Raises:
-            ValueError: If the grid is not one uniform axis ``timesteps``.
+            ValueError: If the grid is not one uniform axis ``timesteps``, or a
+                declaration is invalid.
         """
         if time_settings(self.grid) is None:
             raise ValueError(
                 f"{type(self).__name__} needs a grid made by time_grid, got the grid "
                 f"({self.grid.describe()})"
             )
+        super().__post_init__()
 
     # --------------------------------------
     # TimeModel: Settable interface

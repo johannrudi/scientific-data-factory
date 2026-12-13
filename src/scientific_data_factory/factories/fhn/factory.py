@@ -20,7 +20,7 @@ from scientific_data_factory.variable import Variable
 SPEC = FactorySpec(
     name="fhn",
     prior=TruncatedGaussianPrior(
-        variables=(Variable("alpha"), Variable("beta")),
+        parameters=(Variable("alpha"), Variable("beta")),
         mean={"alpha": 0.4, "beta": 0.4},
         stddev={"alpha": 0.3, "beta": 0.4},
         bounds={"alpha": (-0.2, 1.0), "beta": (-0.4, 1.2)},
@@ -34,7 +34,7 @@ SG_SPEC = dataclasses.replace(
     SPEC,
     name="fhnsg",
     prior=LoadedParams(
-        variables=(Variable("alpha"), Variable("beta")),
+        parameters=(Variable("alpha"), Variable("beta")),
         param_files={
             "test": Path("params/sg_2d_l20_n210.npy"),  # TODO: placeholder path
             "train": Path("params/sg_2d_l200_n20100.npy"),  # TODO: placeholder path

@@ -40,8 +40,8 @@ class GaussianTarget:
     width: float = 10.0
 
     @property
-    def n_params(self) -> int:
-        """Number of parameters, 2."""
+    def n_sampled_params(self) -> int:
+        """Number of sampled params, 2."""
         return 2
 
     @property
@@ -51,49 +51,51 @@ class GaussianTarget:
         off = self.corr * sd0 * sd1
         return np.array([[sd0**2, off], [off, sd1**2]])
 
-    def log_prior(self, theta: np.ndarray) -> float:
+    def log_prior(self, sampled_params: np.ndarray) -> float:
         """Return the log density of the box prior up to a constant.
 
         Args:
-            theta: Parameter vector of shape ``(2,)``.
+            sampled_params: Sampled params of shape `(2,)`.
 
         Returns:
             ``0.0`` inside the closed box ``mean ± width * sd``, ``-inf`` outside.
         """
-        theta = np.asarray(theta, dtype=np.float64)
+        sampled_params = np.asarray(sampled_params, dtype=np.float64)
         mean = np.asarray(self.mean)
         half = self.width * np.asarray(self.sd)
-        inside = np.all((theta >= mean - half) & (theta <= mean + half))
+        inside = np.all(
+            (sampled_params >= mean - half) & (sampled_params <= mean + half)
+        )
         return 0.0 if inside else -np.inf
 
-    def log_likelihood(self, theta: np.ndarray) -> float:
+    def log_likelihood(self, sampled_params: np.ndarray) -> float:
         """Return the exact bivariate Gaussian log density, constant included.
 
         Args:
-            theta: Parameter vector of shape ``(2,)``.
+            sampled_params: Sampled params of shape `(2,)`.
 
         Returns:
-            The log density at ``theta``.
+            The log density at `sampled_params`.
         """
-        z = np.asarray(theta, dtype=np.float64) - np.asarray(self.mean)
+        z = np.asarray(sampled_params, dtype=np.float64) - np.asarray(self.mean)
         cov = self.cov
         _, logdet = np.linalg.slogdet(cov)
         quad = float(z @ np.linalg.solve(cov, z))
         return -0.5 * quad - np.log(2.0 * np.pi) - 0.5 * float(logdet)
 
-    def __call__(self, theta: np.ndarray) -> float:
+    def __call__(self, sampled_params: np.ndarray) -> float:
         """Return the log posterior, as ``LogPosterior.__call__``.
 
         Args:
-            theta: Parameter vector of shape ``(2,)``.
+            sampled_params: Sampled params of shape `(2,)`.
 
         Returns:
             ``log_prior + log_likelihood``, ``-inf`` outside the box.
         """
-        lp = self.log_prior(theta)
+        lp = self.log_prior(sampled_params)
         if not np.isfinite(lp):
             return -np.inf
-        return lp + self.log_likelihood(theta)
+        return lp + self.log_likelihood(sampled_params)
 
     def initial_points(self, n: int, seed: int) -> np.ndarray:
         """Draw starting points uniformly from the box ``mean ± 3 * sd``.
@@ -170,27 +172,27 @@ class ToyModel(Model):
         return TOY_PARAMETERS
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the fill value per parameter."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default per parameter."""
         return {"a": 1.0, "w": 0.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("u",)
+    def states(self) -> tuple[Variable, ...]:
+        """Return the state `u` on the model's grid."""
+        return (Variable("u", self.grid),)
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return the field of shape ``(1, len(q), len(x))``.
 
         Args:
-            param: Full parameter vector in the flat layout of ``parameters``.
+            params: Full parameter vector in the flat layout of `parameters`.
             rng: Random number generator (unused).
 
         Returns:
             The field ``u``, shape ``(1, *grid.shape)``.
         """
         del rng  # unused
-        values = VariableLayout(self.parameters).unflatten(np.asarray(param))
+        values = VariableLayout(self.parameters).unflatten(np.asarray(params))
         weight = float(np.sum(values["w"] * np.arange(1.0, 7.0).reshape(2, 3)))
         q = self.grid.points("q")[:, np.newaxis]
         x = self.grid.points("x")[np.newaxis, :]
@@ -246,7 +248,7 @@ TOY_SPEC = FactorySpec(
 # tiny fhn MCMC run: 10 observed points, 4 emcee walkers, 20 steps
 TINY_MCMC_CONFIG = """\
 [observation]
-theta_true = { alpha = 0.7, beta = 0.8 }
+true_sampled_params = { alpha = 0.7, beta = 0.8 }
 state_names = ["x"]
 stride = 10
 noise = "ar1"

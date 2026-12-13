@@ -11,6 +11,7 @@ from typing import ClassVar
 import numpy as np
 
 from scientific_data_factory.model import TimeModel
+from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -36,28 +37,33 @@ class AR1(TimeModel):
             raise ValueError(f"n_vars must be at least 1, got {self.n_vars}")
 
     @property
-    def nominal(self) -> Mapping[str, float]:
-        """Nominal values of the scalar parameters `rho` and `sigma`."""
+    def parameters(self) -> tuple[Variable, ...]:
+        """Scalar parameters `rho` and `sigma`."""
+        return (Variable("rho"), Variable("sigma"))
+
+    @property
+    def defaults(self) -> Mapping[str, float]:
+        """Default values of `rho` and `sigma`."""
         return {"rho": 0.7, "sigma": 0.07}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state variables, ``("v0", "v1", ...)``."""
-        return tuple(f"v{i}" for i in range(self.n_vars))
+    def states(self) -> tuple[Variable, ...]:
+        """State variables `v0`, `v1`, ... on the model's grid, `n_vars` of them."""
+        return tuple(Variable(f"v{i}", self.grid) for i in range(self.n_vars))
 
     @staticmethod
-    def parameters_valid(param: np.ndarray) -> np.ndarray:
-        """Check ``abs(rho) < 1`` and ``sigma > 0``.
+    def parameters_valid(params: np.ndarray) -> np.ndarray:
+        """Check `abs(rho) < 1` and `sigma > 0`.
 
         Args:
-            param: Full parameter vectors ``(rho, sigma)``, shape ``(..., 2)``.
+            params: Full parameter vectors `(rho, sigma)`, shape `(..., 2)`.
 
         Returns:
-            Boolean array of shape ``param.shape[:-1]``.
+            Boolean array of shape `params.shape[:-1]`.
         """
-        return (np.abs(param[..., 0]) < 1.0) & (param[..., 1] > 0.0)
+        return (np.abs(params[..., 0]) < 1.0) & (params[..., 1] > 0.0)
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Creates auto-correlated identically distributed noise using an
         Autoregressive model (AR 1).
 
@@ -70,7 +76,7 @@ class AR1(TimeModel):
             eps     ~ N(0, sigma^2/dt^2 * (1 - rho^2))
 
         Args:
-            param: Full parameter vector ``[rho, sigma]``.
+            params: Full parameter vector `[rho, sigma]`.
             rng: Random number generator of the noise.
 
         Returns:
@@ -88,7 +94,7 @@ class AR1(TimeModel):
         dt = float(timesteps[1] - timesteps[0])
         Nt = len(timesteps)
         n_vars = self.n_vars
-        correlation_factor, noise_std = param
+        correlation_factor, noise_std = params
 
         std_total = noise_std / dt
         std_iid = noise_std / dt * np.sqrt(1.0 - correlation_factor**2)

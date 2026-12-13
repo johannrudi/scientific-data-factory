@@ -2,15 +2,15 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests of the model interface: grid, settings, tags, and sampled variables."""
+"""Tests of the model interface: declarations, defaults, grid, settings, and tags."""
 
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 import pytest
 
-from helpers import TOY_GRID, ToyModel, shaped
+from helpers import TOY_GRID, TOY_PARAMETERS, ToyModel
 from scientific_data_factory.components import Setting
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
@@ -31,18 +31,58 @@ class SettingModel(Model):
     setting_fields: ClassVar[tuple[str, ...]] = ("nvars", "step")
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the fill value of ``a``."""
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameter `a`."""
+        return (Variable("a"),)
+
+    @property
+    def defaults(self) -> dict[str, float]:
+        """Return the default of `a`."""
         return {"a": 1.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return one state name per variable."""
-        return tuple(f"v{i}" for i in range(self.nvars))
+    def states(self) -> tuple[Variable, ...]:
+        """Return one state per `nvars` on the model's grid."""
+        return tuple(Variable(f"v{i}", self.grid) for i in range(self.nvars))
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((self.nvars, *self.grid.shape))
+
+
+@dataclass(frozen=True)
+class DeclaredModel(Model):
+    """Model whose declarations are fields, to test the checks of the interface.
+
+    Attributes:
+        declared_parameters: Returned by `parameters`.
+        declared_defaults: `(name, default)` pairs, returned by `defaults` as a dict.
+        declared_states: Returned by `states`.
+    """
+
+    declared_parameters: tuple[Variable, ...] = TOY_PARAMETERS
+    declared_defaults: tuple[tuple[str, Any], ...] = (("a", 1.0), ("w", 0.0))
+    declared_states: tuple[Variable, ...] = (Variable("u", TOY_GRID),)
+    grid: Grid = field(default=TOY_GRID, kw_only=True)
+
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the declared parameters."""
+        return self.declared_parameters
+
+    @property
+    def defaults(self) -> dict[str, Any]:
+        """Return the declared defaults."""
+        return dict(self.declared_defaults)
+
+    @property
+    def states(self) -> tuple[Variable, ...]:
+        """Return the declared states."""
+        return self.declared_states
+
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+        """Return a zero trajectory."""
+        return np.zeros((len(self.states), *self.grid.shape))
 
 
 @dataclass(frozen=True)
@@ -69,7 +109,7 @@ def test_grid_is_required_and_owned() -> None:
     with pytest.raises(TypeError, match="grid"):
         FitzhughNagumo()  # ty: ignore[missing-argument]
     model = FitzhughNagumo(grid=TIME_GRID)
-    assert model.state_variables == (Variable("x", TIME_GRID), Variable("y", TIME_GRID))
+    assert model.states == (Variable("x", TIME_GRID), Variable("y", TIME_GRID))
     assert ToyModel().grid == TOY_GRID
 
 
@@ -81,13 +121,46 @@ def test_time_model_rejects_other_grids() -> None:
         AR1(grid=Grid())
 
 
-def test_counts() -> None:
-    """Check that the counts are the numbers of variables, not of values."""
-    assert (ToyModel().n_parameters, ToyModel().n_states) == (2, 1)
+def test_declarations_of_the_factory_models() -> None:
+    """Check the parameters, defaults, and states of the factory models."""
     fhn = FitzhughNagumo(grid=TIME_GRID)
-    assert (fhn.n_parameters, fhn.n_states) == (3, 2)
+    assert [v.name for v in fhn.parameters] == ["alpha", "beta", "gamma"]
+    assert [v.name for v in fhn.states] == ["x", "y"]
     ar1 = AR1(n_vars=4, grid=TIME_GRID)
-    assert (ar1.n_parameters, ar1.n_states) == (2, 4)
+    assert [v.name for v in ar1.states] == ["v0", "v1", "v2", "v3"]
+    assert (len(ToyModel().parameters), len(ToyModel().states)) == (2, 1)
+
+
+def test_default_params() -> None:
+    """Check that each default broadcasts to its grid, in the parameters' layout."""
+    np.testing.assert_array_equal(
+        FitzhughNagumo(grid=TIME_GRID).default_params, [0.7, 0.8, 3.0]
+    )
+    np.testing.assert_array_equal(ToyModel().default_params, [1.0, *[0.0] * 6])
+    model = DeclaredModel(declared_defaults=(("w", (1.0, 2.0, 3.0)), ("a", 2.0)))
+    params = model.default_params
+    np.testing.assert_array_equal(params, [2.0, 1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
+    assert params.dtype == np.float64
+    assert not params.flags.writeable
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "match"),
+    [
+        ({"declared_defaults": (("a", 1.0),)}, "defaults must have the keys"),
+        ({"declared_defaults": (("a", 1.0), ("w", (1.0, 2.0)))}, "does not broadcast"),
+        (
+            {"declared_parameters": (Variable("a"), Variable("a"))},
+            "parameters: duplicate",
+        ),
+        ({"declared_states": ()}, "states: a variable layout needs"),
+        ({"declared_states": (Variable("u", time_grid(3, 1.0)),)}, "not on the model"),
+    ],
+)
+def test_declarations_are_checked(kwargs: dict[str, Any], match: str) -> None:
+    """Check that wrong defaults, duplicate parameters, and wrong states are rejected."""
+    with pytest.raises(ValueError, match=match):
+        DeclaredModel(**kwargs)
 
 
 def test_statistics_count() -> None:
@@ -135,16 +208,3 @@ def test_settings_read_the_class() -> None:
     model = SettingModel()
     object.__setattr__(model, "setting_fields", ())
     assert model.tag() == ("nvars1", "step0.5")
-
-
-def test_check_sampled_variables() -> None:
-    """Check that the prior's variables must be parameters on equal grids."""
-    model = ToyModel()
-    model.check_sampled_variables((Variable("a"), shaped("w", 2, 3)))
-    model.check_sampled_variables((shaped("w", 2, 3),))
-    with pytest.raises(ValueError, match="'z' is no model parameter"):
-        model.check_sampled_variables((Variable("z"),))
-    with pytest.raises(ValueError, match="'w' has the grid"):
-        model.check_sampled_variables((shaped("w", 3, 2),))
-    with pytest.raises(ValueError, match="prior variables: .*duplicate"):
-        model.check_sampled_variables((Variable("a"), Variable("a")))

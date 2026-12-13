@@ -17,7 +17,7 @@ from scientific_data_factory.variable import Variable
 SPEC = FactorySpec(
     name="lorenz63",
     prior=TruncatedGaussianPrior(
-        variables=(Variable("sigma"), Variable("rho"), Variable("beta")),
+        parameters=(Variable("sigma"), Variable("rho"), Variable("beta")),
         mean={"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0},
         stddev={"sigma": 3.0, "rho": 8.4, "beta": 0.8},
         bounds={"sigma": (0.0, 20.0), "rho": (0.0, 56.0), "beta": (0.0, 5.4)},

@@ -17,7 +17,7 @@ The config file is TOML with the tables ``[observation]``, ``[simulation]``
 and ``[sampler]``::
 
     [observation]
-    theta_true = { alpha = 0.4, beta = 0.4 }
+    true_sampled_params = { alpha = 0.4, beta = 0.4 }
     state_names = ["x"]
     stride = 10
     noise = "ar1"
@@ -39,10 +39,10 @@ and ``[sampler]``::
 
 ``stride`` is an integer for a grid with one axis, or a table of strides per
 axis, for example ``stride = { qt = 2 }``; an axis not listed has stride 1.
-Each ``theta_true`` entry is a float for a scalar variable, a nested array of
-floats of the variable's shape, or ``{ file = "<path>" }``, a ``.npy`` file
-relative to the config file, for example
-``theta_true = { a = 0.4, f = { file = "f.npy" } }``.
+Each ``true_sampled_params`` entry is a float for a scalar parameter, a nested
+array of floats of the parameter's shape, or ``{ file = "<path>" }``, a ``.npy``
+file relative to the config file, for example
+``true_sampled_params = { a = 0.4, f = { file = "f.npy" } }``.
 """
 
 import dataclasses
@@ -89,7 +89,7 @@ RHAT_WARN = 1.1
 
 _TOP_KEYS = ("observation", "simulation", "sampler")
 _OBSERVATION_KEYS = (
-    "theta_true",
+    "true_sampled_params",
     "state_names",
     "stride",
     "noise",
@@ -106,8 +106,8 @@ _REPRODUCIBLE = "the observation seed with this config reproduces this file exac
 # --------------------------------------
 
 
-class ThetaTrueFile(NamedTuple):
-    """The ``.npy`` file a ``theta_true`` entry was read from.
+class TrueSampledParamsFile(NamedTuple):
+    """The ``.npy`` file a ``true_sampled_params`` entry was read from.
 
     Attributes:
         path: Path of the file, relative to the working directory.
@@ -125,28 +125,28 @@ class McmcConfig:
     Attributes:
         observation_operator: Observed state variables and strides.
         noise: Noise model of the manufactured observation.
-        theta_true: True sampled parameters in the flat layout of
-            ``spec.prior.variables``.
+        true_sampled_params: True sampled params in the flat layout of
+            `spec.prior.parameters`.
         observation_seed: Seed of the observation noise.
         sampler: Sampler config; its type selects the package.
         n_steps: Number of steps per chain.
         sampler_seed: Seed of the initial points and of the sampler.
         n_processes: Number of processes of the sampler.
-        theta_true_files: The file of each ``theta_true`` variable read from
-            a ``.npy`` file, by variable name.
+        true_sampled_params_files: The file of each `true_sampled_params`
+            entry read from a `.npy` file, by parameter name.
         simulation: Model settings of the ``[simulation]`` table, applied with
             ``spec.model.with_settings``; empty keeps the model of the spec.
     """
 
     observation_operator: ObservationOperator
     noise: Noise
-    theta_true: tuple[float, ...]
+    true_sampled_params: tuple[float, ...]
     observation_seed: int
     sampler: SamplerConfig
     n_steps: int
     sampler_seed: int
     n_processes: int = 1
-    theta_true_files: Mapping[str, ThetaTrueFile] = dataclasses.field(
+    true_sampled_params_files: Mapping[str, TrueSampledParamsFile] = dataclasses.field(
         default_factory=dict
     )
     simulation: Mapping[str, int | float | str] = dataclasses.field(
@@ -369,10 +369,10 @@ def _read_nested_floats(
     ]
 
 
-def _read_theta_file(
+def _read_true_sampled_params_file(
     reader: _ConfigReader, table: dict[str, Any], key: str, variable: Variable
-) -> tuple[np.ndarray, ThetaTrueFile]:
-    """Read the ``.npy`` file of a ``{ file = "<path>" }`` entry of ``theta_true``.
+) -> tuple[np.ndarray, TrueSampledParamsFile]:
+    """Read the ``.npy`` file of a ``{ file = "<path>" }`` entry of ``true_sampled_params``.
 
     The file is read once; the values and the sha256 come from the same bytes.
 
@@ -408,49 +408,49 @@ def _read_theta_file(
             f"{path} has shape {array.shape}, expected {variable.grid.shape} of variable "
             f"{variable.name!r}",
         )
-    return array.astype(np.float64), ThetaTrueFile(
+    return array.astype(np.float64), TrueSampledParamsFile(
         path, hashlib.sha256(data).hexdigest()
     )
 
 
-def _read_theta_true(
+def _read_true_sampled_params(
     reader: _ConfigReader, value: Any, spec: FactorySpec
-) -> tuple[tuple[float, ...], dict[str, ThetaTrueFile]]:
-    """Read ``observation.theta_true``, one entry per prior variable.
+) -> tuple[tuple[float, ...], dict[str, TrueSampledParamsFile]]:
+    """Read ``observation.true_sampled_params``, one entry per prior parameter.
 
     Args:
         reader: Reader of the config file.
-        value: Parsed ``theta_true`` table.
-        spec: Factory spec whose prior declares the variables.
+        value: Parsed ``true_sampled_params`` table.
+        spec: Factory spec whose prior declares the parameters.
 
     Returns:
-        ``theta_true`` in the flat layout of ``spec.prior.variables``, and the
-        file of each variable read from a ``.npy`` file.
+        ``true_sampled_params`` in the flat layout of `spec.prior.parameters`,
+        and the file of each parameter read from a ``.npy`` file.
 
     Raises:
-        ValueError: If the names differ from the prior's variables, or an
-            entry is not a float, nested arrays of floats of the variable's
+        ValueError: If the names differ from the prior's parameters, or an
+            entry is not a float, nested arrays of floats of the parameter's
             shape, or a valid ``{ file = "<path>" }``, or a value is not finite.
     """
-    theta = reader.table(value, "observation.theta_true")
+    entries = reader.table(value, "observation.true_sampled_params")
     variable_layout = spec.prior.variable_layout
     names = variable_layout.names
-    missing = [n for n in names if n not in theta]
-    extra = [n for n in theta if n not in names]
+    missing = [n for n in names if n not in entries]
+    extra = [n for n in entries if n not in names]
     if missing or extra:
         raise reader.error(
-            "observation.theta_true",
+            "observation.true_sampled_params",
             f"names differ from the prior names {list(names)}: missing {missing}, "
             f"extra {extra}",
         )
     values: dict[str, np.ndarray] = {}
-    files: dict[str, ThetaTrueFile] = {}
+    files: dict[str, TrueSampledParamsFile] = {}
     for variable in variable_layout.variables:
-        key = f"observation.theta_true.{variable.name}"
-        entry = theta[variable.name]
+        key = f"observation.true_sampled_params.{variable.name}"
+        entry = entries[variable.name]
         if isinstance(entry, dict):
-            values[variable.name], files[variable.name] = _read_theta_file(
-                reader, entry, key, variable
+            values[variable.name], files[variable.name] = (
+                _read_true_sampled_params_file(reader, entry, key, variable)
             )
         else:
             values[variable.name] = np.array(
@@ -512,27 +512,29 @@ def _read_strides(
 def _read_observation(
     reader: _ConfigReader, table: dict[str, Any], spec: FactorySpec
 ) -> tuple[
-    ObservationOperator, Noise, tuple[float, ...], dict[str, ThetaTrueFile], int
+    ObservationOperator, Noise, tuple[float, ...], dict[str, TrueSampledParamsFile], int
 ]:
     """Read the ``[observation]`` table.
 
     Args:
         reader: Reader of the config file.
         table: Parsed ``[observation]`` table.
-        spec: Factory spec whose prior declares the variables and whose
+        spec: Factory spec whose prior declares the parameters and whose
             model's grid names the axes.
 
     Returns:
-        The observation operator, the noise model, ``theta_true`` in the flat
-        layout of ``spec.prior.variables``, the ``theta_true`` files by
-        variable name, and the observation seed.
+        The observation operator, the noise model, ``true_sampled_params`` in
+        the flat layout of `spec.prior.parameters`, the ``true_sampled_params``
+        files by parameter name, and the observation seed.
 
     Raises:
         ValueError: If a key is unknown, missing, or has a wrong value.
     """
     required = tuple(k for k in _OBSERVATION_KEYS if k != "rho")
     reader.keys(table, "observation", _OBSERVATION_KEYS, required)
-    theta_true, theta_true_files = _read_theta_true(reader, table["theta_true"], spec)
+    true_sampled_params, true_sampled_params_files = _read_true_sampled_params(
+        reader, table["true_sampled_params"], spec
+    )
 
     # read the observation operator
     state_names = table["state_names"]
@@ -572,7 +574,7 @@ def _read_observation(
         raise reader.error("observation", str(exc)) from exc
 
     seed = reader.seed(table["seed"], "observation.seed")
-    return operator, noise, theta_true, theta_true_files, seed
+    return operator, noise, true_sampled_params, true_sampled_params_files, seed
 
 
 def _read_simulation(
@@ -693,20 +695,20 @@ def _read_sampler(
     return sampler, n_steps, seed, n_processes
 
 
-def _validates(sampler: SamplerConfig, n_params: int, n_steps: int) -> bool:
-    """Return whether ``sampler.validate(n_params, n_steps)`` passes."""
+def _validates(sampler: SamplerConfig, n_sampled_params: int, n_steps: int) -> bool:
+    """Return whether `sampler.validate(n_sampled_params, n_steps)` passes."""
     try:
-        sampler.validate(n_params, n_steps)
+        sampler.validate(n_sampled_params, n_steps)
     except ValueError:
         return False
     return True
 
 
 def _describe_layout(variable_layout: VariableLayout) -> str:
-    """Return the prior's flat length and its variables, for an error message.
+    """Return the prior's flat length and its parameters, for an error message.
 
     Args:
-        variable_layout: Layout of the prior's variables.
+        variable_layout: Layout of the prior's parameters.
 
     Returns:
         For example ``the prior's flat layout has 7 values: a, w of shape (2, 3)``.
@@ -729,16 +731,17 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
 
     Args:
         path: Path of the TOML file.
-        spec: Factory spec whose prior declares the variables of ``theta_true``
-            and whose model's grid names the axes of ``stride``.
+        spec: Factory spec whose prior declares the parameters of
+            ``true_sampled_params`` and whose model's grid names the axes of
+            ``stride``.
 
     Returns:
         The config of the run.
 
     Raises:
         ValueError: If the file is no valid TOML, or a key is unknown, missing,
-            or of a wrong type, the ``theta_true`` names differ from the prior's
-            variables, a ``theta_true`` value has a wrong shape or its file
+            or of a wrong type, the ``true_sampled_params`` names differ from the
+            prior's parameters, a ``true_sampled_params`` value has a wrong shape or its file
             cannot be read, ``stride`` names an unknown axis, ``rho`` is given
             for gaussian noise, a sampler key belongs to another package, or the
             sampler config does not validate. The message has the form
@@ -754,7 +757,13 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
         raise ValueError(f"{path}: invalid TOML: {exc}") from exc
     reader.keys(data, "", _TOP_KEYS, ("observation", "sampler"))
 
-    operator, noise, theta_true, theta_true_files, observation_seed = _read_observation(
+    (
+        operator,
+        noise,
+        true_sampled_params,
+        true_sampled_params_files,
+        observation_seed,
+    ) = _read_observation(
         reader, reader.table(data["observation"], "observation"), spec
     )
     simulation = (
@@ -779,20 +788,20 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     except ValueError as exc:
         message = str(exc)
         if _validates(sampler, 0, n_steps):
-            # name the variables only when the count of values caused the error
+            # name the parameters only when the count of values caused the error
             message += f" ({_describe_layout(variable_layout)})"
         raise reader.error("sampler", message) from exc
 
     return McmcConfig(
         observation_operator=operator,
         noise=noise,
-        theta_true=theta_true,
+        true_sampled_params=true_sampled_params,
         observation_seed=observation_seed,
         sampler=sampler,
         n_steps=n_steps,
         sampler_seed=sampler_seed,
         n_processes=n_processes,
-        theta_true_files=theta_true_files,
+        true_sampled_params_files=true_sampled_params_files,
         simulation=simulation,
     )
 
@@ -837,9 +846,9 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
         TypeError: If the spec has no prior density or a stochastic model
             (``ar1``, ``fhnsg``).
         ValueError: If a state name is unknown, a stride names an unknown axis,
-            the strides leave fewer than 2 points, ``theta_true`` is outside
+            the strides leave fewer than 2 points, ``true_sampled_params`` is outside
             the support, or an observed variable is constant.
-        SimulationError: If the solver fails at ``theta_true``.
+        SimulationError: If the solver fails at ``true_sampled_params``.
         ImportError: If the sampler package is not installed.
     """
     if config.simulation:
@@ -851,7 +860,7 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
         spec,
         config.observation_operator,
         config.noise,
-        np.array(config.theta_true, dtype=np.float64),
+        np.array(config.true_sampled_params, dtype=np.float64),
         config.observation_seed,
     )
     log_posterior = LogPosterior(
@@ -898,10 +907,10 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
     config = run.config
     operator = config.observation_operator
     variable_layout = spec.prior.variable_layout
-    values = variable_layout.unflatten(np.array(config.theta_true))
+    values = variable_layout.unflatten(np.array(config.true_sampled_params))
     lines = {
         "factory": spec.name,
-        "theta_true": ", ".join(
+        "true_sampled_params": ", ".join(
             (
                 f"{v.name}={float(values[v.name])}"
                 if not v.grid.shape
@@ -953,8 +962,8 @@ def _noise_entry(noise: Noise) -> dict[str, Any]:
     )
 
 
-def _theta_true_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
-    """Return ``theta_true`` per variable as JSON values.
+def _true_sampled_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
+    """Return ``true_sampled_params`` per variable as JSON values.
 
     Args:
         config: Config of the run.
@@ -965,11 +974,11 @@ def _theta_true_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
         ``.npy`` file, else a float for a scalar or nested lists of floats.
     """
     values = spec.prior.variable_layout.unflatten(
-        np.array(config.theta_true, dtype=np.float64)
+        np.array(config.true_sampled_params, dtype=np.float64)
     )
     entry: dict[str, Any] = {}
     for name, value in values.items():
-        file = config.theta_true_files.get(name)
+        file = config.true_sampled_params_files.get(name)
         entry[name] = (
             value.tolist()
             if file is None
@@ -1019,7 +1028,7 @@ def _sidecar_config(
             "strides": dict(config.observation_operator.strides),
             **_noise_entry(config.noise),
             "sigma": obs.sigma.tolist(),
-            "theta_true": _theta_true_entry(config, spec),
+            "true_sampled_params": _true_sampled_params_entry(config, spec),
             "rtol": None if obs.rtol is None else float(obs.rtol),
             "atol": None if obs.atol is None else float(obs.atol),
         },

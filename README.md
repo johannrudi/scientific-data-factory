@@ -97,7 +97,7 @@ Files are written to `<save-dir>/<factory>/`, by default `./generated_data/<fact
 
 Shapes, with `rows = n_samples * n_replicas`:
 
-- `params`: `(rows, flat_size)`, the sampled parameters concatenated, each array parameter flattened in C order (`flat_size` is the number of parameters when all are scalars)
+- `params`: `(rows, flat_size)`, the sampled params: the values of the prior's parameters concatenated, each array parameter flattened in C order (`flat_size` is the number of sampled parameters when all are scalars); the model's other parameters keep their defaults and are not stored
 - `states`: `(rows, n_state_vars, n_points)`, the grid points flattened in C order (`n_points = nt` for a time grid)
 - `stats`: `(rows, n_stats)`
 - axis files such as `timesteps`: `(n_axis_points,)`, float64
@@ -128,12 +128,14 @@ from pathlib import Path
 import numpy as np
 
 files = Path("generated_data/fhn")
-param = np.load(files / "fhn_train_N20000_params.npy")
+sampled_params = np.load(files / "fhn_train_N20000_params.npy")
 record = json.loads((files / "fhn_record_nt2000_dt0.2_g8d4e389d.json").read_text())
 lo, hi = record["subsets"]["validation"]["rows"]
-param_val = param[lo:hi]
+sampled_params_val = sampled_params[lo:hi]
 s = record["scales"]["params"]
-param_val_scaled = (param_val + np.array(s["add"])) * np.array(s["mult"])
+sampled_params_val_scaled = (sampled_params_val + np.array(s["add"])) * np.array(
+    s["mult"]
+)
 rep = record["index_sets"]["validation"]["representative"]["rows"]  # absolute rows
 
 # with replicas, the same fields are row ranges and absolute rows; to group replicas, reshape

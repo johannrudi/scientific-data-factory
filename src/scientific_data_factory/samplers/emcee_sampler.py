@@ -50,7 +50,7 @@ def run(
         - ``version``: Version of emcee.
         - ``move``: Name of the move, one of ``EMCEE_MOVES``.
     """
-    d = target.n_params
+    d = target.n_sampled_params
     initial = target.initial_points(config.n_walkers, seed)
     (s,) = package_seeds(seed, 1)
     with process_pool(n_processes) as pool:

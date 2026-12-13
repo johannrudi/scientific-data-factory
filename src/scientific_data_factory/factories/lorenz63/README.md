@@ -44,7 +44,7 @@ The acceptance filter (`accept` in the spec) then keeps only rows with all param
 
 | Property              | Value                                                                                           |
 | --------------------- | ----------------------------------------------------------------------------------------------- |
-| Full parameter vector | `(sigma, rho, beta)`, nominal `(10, 28, 8/3)`; all three are sampled                            |
+| Full parameter vector | `(sigma, rho, beta)`, defaults `(10, 28, 8/3)`; all three are sampled                           |
 | State variables       | `x`, `y`, `z`                                                                                   |
 | Initial condition     | `(x, y, z) = (0, 1, 1)`                                                                         |
 | Solver                | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |

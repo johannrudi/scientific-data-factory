@@ -487,7 +487,7 @@ def test_mcmc_invalid_run_name_exits_2(
 
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize(
-    ("factory", "theta", "fragment"),
+    ("factory", "true_sampled_params", "fragment"),
     [
         ("ar1", "{ rho = 0.7, sigma = 0.07 }", "stochastic"),
         ("fhnsg", "{ alpha = 0.7, beta = 0.8 }", "log_density"),
@@ -499,13 +499,13 @@ def test_mcmc_rejects_ar1_and_fhnsg(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     factory: str,
-    theta: str,
+    true_sampled_params: str,
     fragment: str,
     dry_run: bool,
 ) -> None:
     """Check that ar1 and fhnsg exit with status 2, also with --dry-run."""
     monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
-    text = TINY_MCMC_CONFIG.replace("{ alpha = 0.7, beta = 0.8 }", theta)
+    text = TINY_MCMC_CONFIG.replace("{ alpha = 0.7, beta = 0.8 }", true_sampled_params)
     config = write_mcmc_config(tmp_path, text)
     extra = ["--dry-run"] if dry_run else []
     err = expect_exit_2(mcmc_argv(factory, config, tmp_path / "out", *extra), capsys)
@@ -520,7 +520,7 @@ def test_mcmc_config_error_exits_2(
     text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 1")
     config = write_mcmc_config(tmp_path, text)
     err = expect_exit_2(mcmc_argv("fhn", config, tmp_path / "out"), capsys)
-    assert "observation.theta_true.alpha: expected a float" in err
+    assert "observation.true_sampled_params.alpha: expected a float" in err
     assert "write 1.0" in err
     missing = tmp_path / "missing.toml"
     err = expect_exit_2(mcmc_argv("fhn", missing, tmp_path / "out"), capsys)
@@ -533,7 +533,7 @@ def test_mcmc_usage_error_comes_before_dirty_tree_check(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Check that theta_true outside the support exits 2 before the dirty-tree check."""
+    """Check that true_sampled_params outside the support exits 2 before the dirty-tree check."""
     monkeypatch.setattr(cli, "confirm_clean_tree", fail_if_called)
     text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 5.0")
     config = write_mcmc_config(tmp_path, text)

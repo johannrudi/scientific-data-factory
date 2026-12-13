@@ -261,7 +261,7 @@ def test_reddemcee_keeps_cold_chain() -> None:
     """The stored log posterior equals the target at every step, as only at beta = 1."""
     result = run_small("reddemcee")
     values = np.array(
-        [[TARGET(theta) for theta in step] for step in result.chain], dtype=np.float64
+        [[TARGET(p) for p in step] for step in result.chain], dtype=np.float64
     )
     np.testing.assert_allclose(result.log_posterior, values, rtol=1e-12, atol=1e-12)
     assert result.info["betas"][0] == 1.0

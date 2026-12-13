@@ -17,7 +17,7 @@ from scientific_data_factory.variable import Variable
 SPEC = FactorySpec(
     name="ar1",
     prior=GaussianPrior(
-        variables=(Variable("rho"), Variable("sigma")),
+        parameters=(Variable("rho"), Variable("sigma")),
         mean={"rho": 0.7, "sigma": 0.07},
         stddev={"rho": 0.05, "sigma": 0.01},
     ),

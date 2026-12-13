@@ -11,6 +11,7 @@ import numpy as np
 
 from scientific_data_factory.model import TimeModel
 from scientific_data_factory.ode import solve_ode
+from scientific_data_factory.variable import Variable
 
 
 @dataclass(frozen=True)
@@ -45,28 +46,33 @@ class Lorenz63(TimeModel):
             )
 
     @property
-    def nominal(self) -> Mapping[str, float]:
-        """Nominal values of the scalar parameters `sigma`, `rho`, `beta`."""
+    def parameters(self) -> tuple[Variable, ...]:
+        """Scalar parameters `sigma`, `rho`, `beta`."""
+        return (Variable("sigma"), Variable("rho"), Variable("beta"))
+
+    @property
+    def defaults(self) -> Mapping[str, float]:
+        """Default values of `sigma`, `rho`, `beta`."""
         return {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Names of the state variables, ``("x", "y", "z")``."""
-        return ("x", "y", "z")
+    def states(self) -> tuple[Variable, ...]:
+        """State variables `x`, `y`, `z` on the model's grid."""
+        return tuple(Variable(n, self.grid) for n in ("x", "y", "z"))
 
     @staticmethod
-    def parameters_valid(param: np.ndarray) -> np.ndarray:
+    def parameters_valid(params: np.ndarray) -> np.ndarray:
         """Check that all parameters are positive.
 
         Args:
-            param: Full parameter vectors ``(sigma, rho, beta)``, shape ``(..., 3)``.
+            params: Full parameter vectors `(sigma, rho, beta)`, shape `(..., 3)`.
 
         Returns:
-            Boolean array of shape ``param.shape[:-1]``.
+            Boolean array of shape `params.shape[:-1]`.
         """
-        return np.all(param > 0, axis=-1)
+        return np.all(params > 0, axis=-1)
 
-    def rhs(self, t: float, y: np.ndarray, param: np.ndarray) -> np.ndarray:
+    def rhs(self, t: float, y: np.ndarray, params: np.ndarray) -> np.ndarray:
         """Computes the right-hand side of the ODE.
 
         d/dt x = sigma * (y - x)
@@ -76,22 +82,22 @@ class Lorenz63(TimeModel):
         Args:
             t: Current time (unused).
             y: Current state vector ``[x, y, z]``.
-            param: Full parameter vector ``[sigma, rho, beta]``.
+            params: Full parameter vector `[sigma, rho, beta]`.
 
         Returns:
             The time derivative ``[dx/dt, dy/dt, dz/dt]``.
         """
         del t  # unused
-        x_dt = param[0] * (y[1] - y[0])
-        y_dt = y[0] * (param[1] - y[2]) - y[1]
-        z_dt = y[0] * y[1] - param[2] * y[2]
+        x_dt = params[0] * (y[1] - y[0])
+        y_dt = y[0] * (params[1] - y[2]) - y[1]
+        z_dt = y[0] * y[1] - params[2] * y[2]
         return np.array([x_dt, y_dt, z_dt])
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Solve the ODE for one full parameter vector.
 
         Args:
-            param: Full parameter vector ``[sigma, rho, beta]``.
+            params: Full parameter vector `[sigma, rho, beta]`.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
@@ -102,7 +108,7 @@ class Lorenz63(TimeModel):
         """
         del rng  # unused
         return solve_ode(
-            rhs=lambda t, y: self.rhs(t, y, param),
+            rhs=lambda t, y: self.rhs(t, y, params),
             y0=np.array(self.initial_condition, dtype=np.float64),
             timesteps_eval=self.grid.points("timesteps"),
             method="BDF",

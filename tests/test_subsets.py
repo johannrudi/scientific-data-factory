@@ -41,7 +41,7 @@ AB = VariableLayout((Variable("a"), Variable("b")))
 class NoScalePrior(Prior):
     """Prior without a stddev attribute."""
 
-    variables: tuple[Variable, ...] = (Variable("a"), Variable("b"))
+    parameters: tuple[Variable, ...] = (Variable("a"), Variable("b"))
 
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str

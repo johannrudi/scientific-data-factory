@@ -4,13 +4,16 @@
 
 """Specification of a data factory: prior, model, and statistics.
 
-The interface of each component lives in the module of the same name
-(``prior``, ``model``, ``statistics``).
+The interface of each component lives in the module of the same name (`prior`,
+`model`, `statistics`). The spec relates the prior and the model:
+`prior.parameters` is a subset of `model.parameters`, and `complete_params` turns
+`sampled_params` into the full `params`.
 """
 
 import numbers
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
 import numpy as np
 
@@ -20,7 +23,7 @@ from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.prior import LoadedParams, Prior
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variable import VariableLayout
 
 SCALED_DATATYPES = ("params", "states", "stats")
 
@@ -34,7 +37,10 @@ class FactorySpec:
         prior: Prior of the sampled parameters.
         model: Forward model that takes parameters and simulates states.
         statistics: Optional summary statistics.
-        accept: Optional filter returning a boolean mask over parameter rows.
+        accept: Optional filter mapping full `params` of shape `(n, flat_size)`
+            to a boolean mask of the rows to keep; it sees the model's
+            defaults of the parameters the prior does not sample. Defaults
+            that read a model setting are not part of the params-stage hash.
         splits: Number of distinct parameter samples per split.
         seed: Base seed.
         n_replicas: Replicas per parameter sample.
@@ -77,10 +83,7 @@ class FactorySpec:
         """
         check_identifier(self.name, "factory name")
         self._check_components()
-        try:
-            self.model.check_sampled_variables(self.prior.variables)
-        except ValueError as err:
-            raise ValueError(f"factory {self.name!r}: {err}") from err
+        self._check_sampled_parameters()
         if self.accept is not None and isinstance(self.prior, LoadedParams):
             raise ValueError(
                 f"factory {self.name!r}: accept cannot be used with loaded parameters"
@@ -155,55 +158,66 @@ class FactorySpec:
             except TypeError as err:
                 raise TypeError(f"factory {self.name!r}: {err}") from err
 
+    def _check_sampled_parameters(self) -> None:
+        """Check that the prior's parameters are model parameters, in any order.
 
-# TODO: the embed() function uses "sampled" and "variables" to refer to sampled subsets
-# of parameters; this is another confusing part that repeats a todo inside model.py.
-# In addition, this embed function takes ownership of something that the model should be
-# defining: parameters and which parameters are sampled. Or at least the boundary of
-# ownership needs to be clear, currently it is not.
+        Raises:
+            ValueError: If the prior's parameters are no valid layout, or one
+                is no model parameter or has a different grid.
+        """
+        try:
+            VariableLayout(self.prior.parameters)
+        except ValueError as err:
+            raise ValueError(f"factory {self.name!r}: prior parameters: {err}") from err
+        model_parameters = {v.name: v for v in self.model.parameters}
+        for v in self.prior.parameters:
+            if v.name not in model_parameters:
+                raise ValueError(
+                    f"factory {self.name!r}: prior parameter {v.name!r} is no model "
+                    f"parameter; known: {list(model_parameters)}"
+                )
+            if v.grid != model_parameters[v.name].grid:
+                raise ValueError(
+                    f"factory {self.name!r}: prior parameter {v.name!r} has the grid "
+                    f"({v.grid.describe()}), the model parameter has the grid "
+                    f"({model_parameters[v.name].grid.describe()})"
+                )
 
-
-def embed(
-    model: Model,
-    sampled: tuple[Variable, ...],
-    param: np.ndarray,
-) -> np.ndarray:
-    """Embed sampled variables into the full parameter vector of a model.
-
-    Every element gets the fill value ``model.nominal`` of its parameter; then
-    the slices of the sampled variables are overwritten.
-
-    Args:
-        model: Model whose ``parameters`` and ``nominal`` define the full vector.
-        sampled: Sampled variables, in the flat layout of the last axis of ``param``.
-        param: Sampled values of shape ``(..., VariableLayout(sampled).flat_size)``.
-
-    Returns:
-        Float64 array of shape ``(..., VariableLayout(model.parameters).flat_size)``.
-
-    Raises:
-        ValueError: If a sampled variable is no model parameter on an equal
-            grid, or the last axis of ``param`` has the wrong length.
-    """
-    full_layout = VariableLayout(model.parameters)
-    sampled_layout = VariableLayout(sampled)
-    grids = {v.name: v.grid for v in full_layout.variables}
-    wrong = [v.name for v in sampled_layout.variables if grids.get(v.name) != v.grid]
-    if wrong:
-        raise ValueError(
-            f"sampled variables {wrong} are no model parameters on an equal grid; "
-            f"known: {list(full_layout.names)}"
+    @cached_property
+    def _sampled_index(self) -> np.ndarray:
+        """Index in the full `params` of each element of `sampled_params`, cached."""
+        model_slices = VariableLayout(self.model.parameters).slices
+        return np.concatenate(
+            [
+                np.arange(model_slices[v.name].start, model_slices[v.name].stop)
+                for v in self.prior.parameters
+            ]
         )
-    param = np.asarray(param, dtype=np.float64)
-    if param.ndim < 1 or param.shape[-1] != sampled_layout.flat_size:
-        raise ValueError(
-            f"param needs a last axis of {sampled_layout.flat_size} values, "
-            f"got shape {param.shape}"
-        )
-    full_slices = full_layout.slices
-    full = np.empty((*param.shape[:-1], full_layout.flat_size), dtype=np.float64)
-    for name, part in full_slices.items():
-        full[..., part] = model.nominal[name]
-    for name, part in sampled_layout.slices.items():
-        full[..., full_slices[name]] = param[..., part]
-    return full
+
+    def complete_params(self, sampled_params: np.ndarray) -> np.ndarray:
+        """Complete sampled params to full params with the model's defaults.
+
+        Args:
+            sampled_params: Values of shape `(..., prior.variable_layout.flat_size)`
+                in the flat layout of `prior.parameters`.
+
+        Returns:
+            Float64 params of shape `(..., model.default_params.size)` in the
+            flat layout of `model.parameters`: `model.default_params` with the
+            sampled elements overwritten.
+
+        Raises:
+            ValueError: If the last axis of `sampled_params` has the wrong length.
+        """
+        sampled_params = np.asarray(sampled_params, dtype=np.float64)
+        index = self._sampled_index
+        if sampled_params.ndim < 1 or sampled_params.shape[-1] != index.size:
+            raise ValueError(
+                f"factory {self.name!r}: sampled_params needs a last axis of "
+                f"{index.size} values, got shape {sampled_params.shape}"
+            )
+        default_params = self.model.default_params
+        params = np.empty((*sampled_params.shape[:-1], default_params.size))
+        params[...] = default_params
+        params[..., index] = sampled_params
+        return params

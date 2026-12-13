@@ -8,7 +8,7 @@
 #   uv run data-factory lorenz63 mcmc --config examples/mcmc_lorenz63_config.toml --run-name lorenz63reddemcee --save-dir runs
 
 [observation]
-theta_true = { sigma = 10.0, rho = 28.0, beta = 2.66666 }
+true_sampled_params = { sigma = 10.0, rho = 28.0, beta = 2.66666 }
 state_names = ["x", "y", "z"]
 stride = 10
 noise = "ar1"

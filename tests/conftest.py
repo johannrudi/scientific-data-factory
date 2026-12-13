@@ -32,21 +32,26 @@ class ToyModel(TimeModel):
     stochastic: ClassVar[bool] = True
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
+    def parameters(self) -> tuple[Variable, ...]:
+        """Return the scalar parameters `a`, `b`, `c`."""
+        return (Variable("a"), Variable("b"), Variable("c"))
+
+    @property
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 1.0, "b": 2.0, "c": 3.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return one name per state variable."""
-        return tuple(f"v{i}" for i in range(self.n_vars))
+    def states(self) -> tuple[Variable, ...]:
+        """Return one state variable per `n_vars` on the model's grid."""
+        return tuple(Variable(f"v{i}", self.grid) for i in range(self.n_vars))
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return ``a + b * t`` plus standard normal noise per state variable."""
         timesteps = self.grid.points("timesteps")
         return (
-            param[0]
-            + param[1] * timesteps
+            params[0]
+            + params[1] * timesteps
             + rng.normal(size=(self.n_vars, len(timesteps)))
         )
 
@@ -58,10 +63,10 @@ class DeterministicToyModel(ToyModel):
     setting_fields: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return ``a + b * t`` per state variable."""
         timesteps = self.grid.points("timesteps")
-        line = param[0] + param[1] * timesteps
+        line = params[0] + params[1] * timesteps
         return np.broadcast_to(line, (self.n_vars, len(timesteps))).copy()
 
 

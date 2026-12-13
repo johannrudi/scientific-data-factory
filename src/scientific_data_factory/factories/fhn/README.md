@@ -29,7 +29,7 @@ The FitzHugh-Nagumo neuron model, a two-variable reduction of the Hodgkin-Huxley
 | `alpha`   | excitation threshold |  0.4 | 0.3 | `[-0.2, 1.0]` |
 | `beta`    | recovery rate        |  0.4 | 0.4 | `[-0.4, 1.2]` |
 
-Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The third model parameter, `gamma`, is not sampled and keeps its nominal value 3.0.
+Each bound lies two standard deviations from the mean, so about 95% of the draws per parameter fall inside the box. The third model parameter, `gamma`, is not sampled and keeps its default value 3.0.
 
 The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and checks the equilibrium conditions listed under [Model](#model), but it is not wired into `accept`, so the samples cover the whole box, including parameters that violate these conditions.
 
@@ -52,18 +52,18 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 \end{aligned}
 ```
 
-| Symbol  | Name in code       | Meaning               | Value                 |
-| ------- | ------------------ | --------------------- | --------------------- |
-| `alpha` | `nominal["alpha"]` | excitation threshold  | sampled (nominal 0.7) |
-| `beta`  | `nominal["beta"]`  | recovery rate         | sampled (nominal 0.8) |
-| `gamma` | `nominal["gamma"]` | time-scale separation | fixed, 3.0            |
-| `zeta`  | `stimulus`         | external stimulus     | fixed, -0.4           |
+| Symbol  | Name in code        | Meaning               | Value                 |
+| ------- | ------------------- | --------------------- | --------------------- |
+| `alpha` | `defaults["alpha"]` | excitation threshold  | sampled (default 0.7) |
+| `beta`  | `defaults["beta"]`  | recovery rate         | sampled (default 0.8) |
+| `gamma` | `defaults["gamma"]` | time-scale separation | fixed, 3.0            |
+| `zeta`  | `stimulus`          | external stimulus     | fixed, -0.4           |
 
 `parameters_valid` checks the conditions on the equilibrium point stated in the model docstring: `1 - 2/3 * beta < alpha < 1`, `0 < beta < 1`, and `beta < gamma^2`. As noted above, neither factory applies this check.
 
 | Property | Value |
 |---|---|
-| Full parameter vector | `(alpha, beta, gamma)`; the sampled `(alpha, beta)` are embedded into the nominal vector, so `gamma = 3.0` |
+| Full parameter vector | `(alpha, beta, gamma)`; `spec.complete_params` writes the sampled `(alpha, beta)` into `default_params`, so `gamma = 3.0` |
 | State variables | `x` (voltage), `y` (recovery) |
 | Initial condition | `(x, y) = (0, 0)` |
 | Solver | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |

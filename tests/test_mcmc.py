@@ -33,7 +33,7 @@ from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import (
     McmcConfig,
     McmcRun,
-    ThetaTrueFile,
+    TrueSampledParamsFile,
     execute_mcmc,
     load_mcmc_config,
     mcmc_paths,
@@ -121,8 +121,8 @@ def tiny_run(tmp_path_factory: pytest.TempPathFactory) -> TinyRun:
     return TinyRun(config_path, save_dir, paths)
 
 
-def test_load_config_orders_theta_true_by_prior_names(tmp_path: Path) -> None:
-    """Check that theta_true follows the prior names, not the order in the file."""
+def test_load_config_orders_true_sampled_params_by_prior_names(tmp_path: Path) -> None:
+    """Check that true_sampled_params follows the prior names, not the order in the file."""
     text = TINY_MCMC_CONFIG.replace(
         "{ alpha = 0.7, beta = 0.8 }", "{ beta = 0.8, alpha = 0.7 }"
     )
@@ -130,7 +130,7 @@ def test_load_config_orders_theta_true_by_prior_names(tmp_path: Path) -> None:
     assert config == McmcConfig(
         observation_operator=ObservationOperator(("x",), (("timesteps", 10),)),
         noise=AR1Noise(0.05, 0.7),
-        theta_true=(0.7, 0.8),
+        true_sampled_params=(0.7, 0.8),
         observation_seed=0,
         sampler=EmceeConfig(n_walkers=4, move="de"),
         n_steps=20,
@@ -165,7 +165,7 @@ REDDEMCEE_SWEEP = [
         ([('move = "de"', 'move = "de"\nn_temps = 4')], "sampler.n_temps", "reddemcee"),
         (
             [("beta = 0.8", "gamma = 0.8")],
-            "observation.theta_true",
+            "observation.true_sampled_params",
             "missing ['beta'], extra ['gamma']",
         ),
         ([("stride = 10", 'stride = "10"')], "observation.stride", "the string '10'"),
@@ -181,12 +181,12 @@ REDDEMCEE_SWEEP = [
         ),
         (
             [("alpha = 0.7", "alpha = nan")],
-            "observation.theta_true.alpha",
+            "observation.true_sampled_params.alpha",
             "values must be finite",
         ),
         (
             [("alpha = 0.7", "alpha = 1")],
-            "observation.theta_true.alpha",
+            "observation.true_sampled_params.alpha",
             "expected a float, got the integer 1; write 1.0",
         ),
         (
@@ -211,11 +211,11 @@ REDDEMCEE_SWEEP = [
         "missing-key",
         "rho-with-gaussian",
         "n-temps-with-emcee",
-        "theta-names",
+        "true-sampled-params-names",
         "wrong-type",
         "stride-unknown-axis",
         "stride-table-float",
-        "theta-nan",
+        "true-sampled-params-nan",
         "int-for-float",
         "bool-for-int",
         "too-few-walkers",
@@ -263,7 +263,13 @@ def test_load_config_rejects_bad_keys(
             ValueError,
             "need at least 2",
         ),
-        (FHN_SPEC, {"theta_true": (5.0, 0.8)}, None, ValueError, "outside the support"),
+        (
+            FHN_SPEC,
+            {"true_sampled_params": (5.0, 0.8)},
+            None,
+            ValueError,
+            "outside the support",
+        ),
         (FHN_SPEC, {}, "emcee", ImportError, "uv sync --extra mcmc"),
     ],
     ids=["ar1", "fhnsg", "unknown-state", "one-point", "outside-support", "no-pkg"],
@@ -334,7 +340,7 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
             assert len(sidecar["summary"]["count_nan"]) == len(columns)
     observation = read_sidecar(paths["observation"])
     assert "reproducible" in observation["config"]
-    assert observation["config"]["observation"]["theta_true"] == {
+    assert observation["config"]["observation"]["true_sampled_params"] == {
         "alpha": 0.7,
         "beta": 0.8,
     }
@@ -435,7 +441,7 @@ def test_dry_run_writes_nothing(
     for path in paths.values():
         assert f"output: {path}" in out
     assert "dry run: nothing written" in out
-    assert "theta_true: alpha=0.7, beta=0.8" in out
+    assert "true_sampled_params: alpha=0.7, beta=0.8" in out
     assert not save_dir.exists()
 
 
@@ -532,7 +538,7 @@ def test_stride_table_equals_integer(tmp_path: Path) -> None:
 # toy MCMC run on two axes: 12 observed points, 7 sampled values, 14 walkers
 TOY_MCMC_CONFIG = """\
 [observation]
-theta_true = { a = 1.1, w = [[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]] }
+true_sampled_params = { a = 1.1, w = [[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]] }
 state_names = ["u"]
 stride = { x = 2 }
 noise = "gaussian"
@@ -552,8 +558,8 @@ TOY_FILE_CONFIG = TOY_MCMC_CONFIG.replace(
 )
 
 
-def test_load_toy_config_theta_true_inline_and_file(tmp_path: Path) -> None:
-    """Check an inline array and a ``.npy`` file give the same flat theta_true."""
+def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> None:
+    """Check an inline array and a ``.npy`` file give the same flat true_sampled_params."""
     np.save(tmp_path / "w.npy", TOY_W)
     inline = load_mcmc_config(
         write_mcmc_config(tmp_path, TOY_MCMC_CONFIG, "inline.toml"), TOY_SPEC
@@ -562,12 +568,12 @@ def test_load_toy_config_theta_true_inline_and_file(tmp_path: Path) -> None:
         write_mcmc_config(tmp_path, TOY_FILE_CONFIG, "file.toml"), TOY_SPEC
     )
     expected = (1.1, *TOY_W.ravel().tolist())
-    assert inline.theta_true == from_file.theta_true == expected
+    assert inline.true_sampled_params == from_file.true_sampled_params == expected
     assert inline.observation_operator.strides == (("x", 2),)
     assert inline.simulation == {}
-    assert inline.theta_true_files == {}
-    assert from_file.theta_true_files == {
-        "w": ThetaTrueFile(tmp_path / "w.npy", sha256_file(tmp_path / "w.npy"))
+    assert inline.true_sampled_params_files == {}
+    assert from_file.true_sampled_params_files == {
+        "w": TrueSampledParamsFile(tmp_path / "w.npy", sha256_file(tmp_path / "w.npy"))
     }
 
 
@@ -576,32 +582,32 @@ def test_load_toy_config_theta_true_inline_and_file(tmp_path: Path) -> None:
     [
         (
             [("[0.0, 0.1, -0.4]", "[0.0, 0.1]")],
-            "observation.theta_true.w[1]",
+            "observation.true_sampled_params.w[1]",
             "expected an array of 3 entries, got 2",
         ),
         (
             [("[0.0, 0.1, -0.4]", "[0.0, 1, -0.4]")],
-            "observation.theta_true.w[1][1]",
+            "observation.true_sampled_params.w[1][1]",
             "expected a float, got the integer 1",
         ),
         (
             [("a = 1.1", "a = [1.1]")],
-            "observation.theta_true.a",
+            "observation.true_sampled_params.a",
             "expected a float, got an array",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "missing.npy" }')],
-            "observation.theta_true.w.file",
+            "observation.true_sampled_params.w.file",
             "cannot read",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "wT.npy" }')],
-            "observation.theta_true.w.file",
+            "observation.true_sampled_params.w.file",
             "has shape (3, 2), expected (2, 3) of variable 'w'",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "w.npy", x = 1 }')],
-            "observation.theta_true.w.x",
+            "observation.true_sampled_params.w.x",
             "unknown key",
         ),
         (
@@ -644,10 +650,10 @@ def test_load_toy_config_rejects(
     assert fragment in message
 
 
-def test_toy_run_writes_axis_files_and_array_theta(
+def test_toy_run_writes_axis_files_and_array_sampled_params(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Check a toy run: observed axis files, shapes, columns, and theta_true.w by file."""
+    """Check a toy run: observed axis files, shapes, columns, and true_sampled_params.w by file."""
     np.save(tmp_path / "w.npy", TOY_W)
     config_path = write_mcmc_config(tmp_path, TOY_FILE_CONFIG, "toy.toml")
     run = prepare_mcmc(TOY_SPEC, load_mcmc_config(config_path, TOY_SPEC))
@@ -666,12 +672,12 @@ def test_toy_run_writes_axis_files_and_array_theta(
     ]
     assert np.load(paths["chain"]).shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
-    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.variables]
+    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
     assert len(sidecar["summary"]["diagnostics"]["split_rhat"]) == 7
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
     assert recorded["rtol"] is None and recorded["atol"] is None
-    assert recorded["theta_true"] == {
+    assert recorded["true_sampled_params"] == {
         "a": 1.1,
         "w": {
             "file": str(tmp_path / "w.npy"),
@@ -691,6 +697,6 @@ def test_print_toy_config_shows_array_shape(
     run = prepare_mcmc(TOY_SPEC, load_mcmc_config(config_path, TOY_SPEC))
     print_mcmc_config(run, mcmc_paths(run.spec, "toy", tmp_path), dry_run=True)
     out = capsys.readouterr().out
-    assert "theta_true: a=1.1, w: shape (2, 3)" in out
+    assert "true_sampled_params: a=1.1, w: shape (2, 3)" in out
     assert "observation: state_names=['u'], strides={'x': 2}" in out
     assert "observed_grid: q: 4 points in [0, 3], x: 3 points in [-1, 4]" in out

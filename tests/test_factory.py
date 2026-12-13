@@ -14,7 +14,7 @@ import pytest
 
 from helpers import shaped
 from scientific_data_factory.factories import FACTORIES, fhn
-from scientific_data_factory.factory import FactorySpec, embed
+from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grid import Grid, time_grid
 from scientific_data_factory.model import Model
 from scientific_data_factory.prior import GaussianPrior, LoadedParams
@@ -38,16 +38,16 @@ class DummyModel(Model):
         return (Variable("a"), Variable("b"), Variable("c"))
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 1.0, "b": 2.0, "c": 3.0}
 
     @property
-    def state_names(self) -> tuple[str, ...]:
-        """Return the state names."""
-        return ("x",)
+    def states(self) -> tuple[Variable, ...]:
+        """Return the state `x` on the model's grid."""
+        return (Variable("x", self.grid),)
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((1, *self.grid.shape))
 
@@ -69,23 +69,13 @@ class ArrayDummy(DummyModel):
         return (Variable("a"), shaped("w", 2, 3))
 
     @property
-    def nominal(self) -> dict[str, float]:
-        """Return the fill values."""
+    def defaults(self) -> dict[str, float]:
+        """Return the default parameters."""
         return {"a": 1.0, "w": -1.0}
 
 
-@dataclass(frozen=True)
-class MisorderedDummy(DummyModel):
-    """Dummy model whose ``nominal`` keys differ in order from its parameters."""
-
-    @property
-    def nominal(self) -> dict[str, float]:
-        """Return the nominal parameters in the wrong order."""
-        return {"b": 2.0, "a": 1.0, "c": 3.0}
-
-
 PRIOR = GaussianPrior(
-    variables=(Variable("a"), Variable("c")),
+    parameters=(Variable("a"), Variable("c")),
     mean={"a": 0.0, "c": 0.0},
     stddev={"a": 1.0, "c": 1.0},
 )
@@ -97,39 +87,41 @@ def make_spec(**kwargs: Any) -> FactorySpec:
     return FactorySpec(**{**base, **kwargs})
 
 
-def test_embed_single_and_batch() -> None:
-    """Check that embed fills sampled entries into the nominal vector."""
-    sampled = (Variable("c"), Variable("a"))
-    np.testing.assert_array_equal(
-        embed(DummyModel(), sampled, np.array([30.0, 10.0])), [10, 2, 30]
+def gaussian(*parameters: Variable) -> GaussianPrior:
+    """Return a standard Gaussian prior on some parameters."""
+    names = [v.name for v in parameters]
+    return GaussianPrior(
+        parameters, dict.fromkeys(names, 0.0), dict.fromkeys(names, 1.0)
     )
-    batch = embed(DummyModel(), sampled, np.array([[30.0, 10.0], [31.0, 11.0]]))
+
+
+def test_complete_params_single_and_batch() -> None:
+    """Check that sampled params fill the defaults by name, in any order."""
+    spec = make_spec(prior=gaussian(Variable("c"), Variable("a")))
+    np.testing.assert_array_equal(
+        spec.complete_params(np.array([30.0, 10.0])), [10, 2, 30]
+    )
+    batch = spec.complete_params(np.array([[30.0, 10.0], [31.0, 11.0]]))
     assert batch.shape == (2, 3)
     assert batch.dtype == np.float64
     np.testing.assert_array_equal(batch, [[10, 2, 30], [11, 2, 31]])
 
 
-def test_embed_array_parameter() -> None:
-    """Check that embed fills an array parameter and keeps the fill value elsewhere."""
+def test_complete_params_array_parameter() -> None:
+    """Check that an array parameter is filled and the defaults stay elsewhere."""
     w = np.arange(6.0)
-    full = embed(ArrayDummy(), (shaped("w", 2, 3),), w[None])
-    np.testing.assert_array_equal(full, [[1.0, *w]])
-    filled = embed(ArrayDummy(), (Variable("a"),), np.array([5.0]))
-    np.testing.assert_array_equal(filled, [5.0] + [-1.0] * 6)
+    spec = make_spec(model=ArrayDummy(), prior=gaussian(shaped("w", 2, 3)))
+    np.testing.assert_array_equal(spec.complete_params(w[None]), [[1.0, *w]])
+    spec = make_spec(model=ArrayDummy(), prior=gaussian(Variable("a")))
+    np.testing.assert_array_equal(
+        spec.complete_params(np.array([5.0])), [5.0] + [-1.0] * 6
+    )
 
 
-@pytest.mark.parametrize(
-    ("sampled", "values", "match"),
-    [
-        ((Variable("zz"),), [1.0], "zz"),
-        ((shaped("a", 2),), [1.0, 2.0], "equal grid"),
-        ((Variable("a"),), [1.0, 2.0], "last axis of 1"),
-    ],
-)
-def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) -> None:
-    """Check that embed rejects an unknown name, a wrong shape, and a wrong length."""
-    with pytest.raises(ValueError, match=match):
-        embed(DummyModel(), sampled, np.array(values))
+def test_complete_params_rejects_a_wrong_length() -> None:
+    """Check that the last axis must have the length of the prior's layout."""
+    with pytest.raises(ValueError, match="last axis of 2"):
+        make_spec().complete_params(np.array([1.0, 2.0, 3.0]))
 
 
 @pytest.mark.parametrize(
@@ -137,22 +129,13 @@ def test_embed_rejects(sampled: tuple[Variable, ...], values: list, match: str) 
     [
         ({"name": "Bad_Name"}, "factory name"),
         (
-            {
-                "prior": GaussianPrior(
-                    variables=(Variable("zz"),), mean={"zz": 0.0}, stddev={"zz": 1.0}
-                )
-            },
-            "prior variable 'zz' is no model parameter",
+            {"prior": gaussian(Variable("zz"))},
+            "prior parameter 'zz' is no model parameter",
         ),
         (
-            {
-                "prior": GaussianPrior(
-                    variables=(shaped("a", 2),), mean={"a": 0.0}, stddev={"a": 1.0}
-                )
-            },
-            r"^factory 'dummy': prior variable 'a' has the grid \(i0: 2 points",
+            {"prior": gaussian(shaped("a", 2))},
+            r"^factory 'dummy': prior parameter 'a' has the grid \(i0: 2 points",
         ),
-        ({"model": MisorderedDummy()}, "nominal keys"),
         (
             {
                 "accept": lambda p: np.ones(len(p), dtype=bool),
@@ -201,14 +184,14 @@ def test_spec_accepts(kwargs: dict) -> None:
 class DuckModel:
     """Model with every member of ``Model`` that does not subclass it."""
 
-    nominal: dict[str, float] = dataclasses.field(
+    defaults: dict[str, float] = dataclasses.field(
         default_factory=lambda: {"a": 1.0, "b": 2.0, "c": 3.0}
     )
     parameters: tuple[Variable, ...] = (Variable("a"), Variable("b"), Variable("c"))
-    state_names: tuple[str, ...] = ("x",)
+    states: tuple[Variable, ...] = (Variable("x", GRID),)
     grid: Grid = GRID
 
-    def simulate(self, param: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((1, *self.grid.shape))
 

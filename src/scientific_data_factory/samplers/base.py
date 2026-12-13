@@ -32,37 +32,37 @@ class Target(Protocol):
     """What run_sampler uses of a LogPosterior."""
 
     @property
-    def n_params(self) -> int:
+    def n_sampled_params(self) -> int:
         """Number of sampled values, the length of the flat parameter vector."""
         ...
 
-    def log_prior(self, theta: np.ndarray) -> float:
+    def log_prior(self, sampled_params: np.ndarray) -> float:
         """Return the log prior density, ``-inf`` outside the support.
 
         Args:
-            theta: Parameter vector of shape ``(n_params,)``.
+            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
 
         Returns:
             The log prior density.
         """
         ...
 
-    def log_likelihood(self, theta: np.ndarray) -> float:
+    def log_likelihood(self, sampled_params: np.ndarray) -> float:
         """Return the log-likelihood.
 
         Args:
-            theta: Parameter vector of shape ``(n_params,)``.
+            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
 
         Returns:
             The log-likelihood.
         """
         ...
 
-    def __call__(self, theta: np.ndarray) -> float:
+    def __call__(self, sampled_params: np.ndarray) -> float:
         """Return the log posterior.
 
         Args:
-            theta: Parameter vector of shape ``(n_params,)``.
+            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
 
         Returns:
             ``log_prior + log_likelihood``, ``-inf`` outside the support.
@@ -77,7 +77,7 @@ class Target(Protocol):
             seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
 
         Returns:
-            Float64 points of shape ``(n, n_params)``.
+            Float64 points of shape ``(n, n_sampled_params)``.
         """
         ...
 
@@ -134,16 +134,16 @@ class SamplerConfig(Component):
     package: ClassVar[str]
 
     @abstractmethod
-    def validate(self, n_params: int, n_steps: int) -> None:
+    def validate(self, n_sampled_params: int, n_steps: int) -> None:
         """Check the config against the number of parameters and steps.
 
         Args:
-            n_params: Number of sampled values, the length of the flat
+            n_sampled_params: Number of sampled values, the length of the flat
                 parameter vector.
             n_steps: Number of steps per chain.
 
         Raises:
-            ValueError: If the config does not fit ``n_params`` or ``n_steps``.
+            ValueError: If the config does not fit ``n_sampled_params`` or ``n_steps``.
         """
 
 
@@ -173,22 +173,22 @@ class EmceeConfig(SamplerConfig):
                 f"unknown move {self.move!r}; known: {', '.join(EMCEE_MOVES)}"
             )
 
-    def validate(self, n_params: int, n_steps: int) -> None:
+    def validate(self, n_sampled_params: int, n_steps: int) -> None:
         """Check the config against the number of parameters and steps.
 
         Args:
-            n_params: Number of sampled values, the length of the flat
+            n_sampled_params: Number of sampled values, the length of the flat
                 parameter vector.
             n_steps: Number of steps per chain.
 
         Raises:
-            ValueError: If ``n_walkers < 2 * n_params`` (emcee's requirement).
+            ValueError: If ``n_walkers < 2 * n_sampled_params`` (emcee's requirement).
         """
         del n_steps  # unused
-        if self.n_walkers < 2 * n_params:
+        if self.n_walkers < 2 * n_sampled_params:
             raise ValueError(
                 "n_walkers must be at least twice the number of sampled values, "
-                f"2 * {n_params} = {2 * n_params}, for emcee; got {self.n_walkers}"
+                f"2 * {n_sampled_params} = {2 * n_sampled_params}, for emcee; got {self.n_walkers}"
             )
 
 
@@ -217,18 +217,18 @@ class ReddemceeConfig(SamplerConfig):
         _check_at_least(self.n_temps, 2, "n_temps")
         _check_at_least(self.steps_per_sweep, 1, "steps_per_sweep")
 
-    def validate(self, n_params: int, n_steps: int) -> None:
+    def validate(self, n_sampled_params: int, n_steps: int) -> None:
         """Check the config against the number of parameters and steps.
 
         Args:
-            n_params: Number of sampled values, the length of the flat
+            n_sampled_params: Number of sampled values, the length of the flat
                 parameter vector.
             n_steps: Number of steps per chain.
 
         Raises:
             ValueError: If ``n_steps`` is not a multiple of ``steps_per_sweep``.
         """
-        del n_params  # unused
+        del n_sampled_params  # unused
         if n_steps % self.steps_per_sweep != 0:
             raise ValueError(
                 f"n_steps {n_steps} is not a multiple of steps_per_sweep "
@@ -263,11 +263,11 @@ class PintsConfig(SamplerConfig):
             )
         _check_at_least(self.n_chains, 1, "n_chains")
 
-    def validate(self, n_params: int, n_steps: int) -> None:
+    def validate(self, n_sampled_params: int, n_steps: int) -> None:
         """Check nothing beyond ``__post_init__``; PINTS checks its chain minimums.
 
         Args:
-            n_params: Number of sampled values, the length of the flat
+            n_sampled_params: Number of sampled values, the length of the flat
                 parameter vector.
             n_steps: Number of steps per chain.
         """
@@ -335,7 +335,7 @@ def run_sampler(
 ) -> SamplerResult:
     """Run the package of a config on a target.
 
-    Calls ``config.validate(target.n_params, n_steps)`` and
+    Calls ``config.validate(target.n_sampled_params, n_steps)`` and
     ``require_package(config)``, then imports the adapter module of the
     package lazily and calls its ``run``.
 
@@ -361,7 +361,7 @@ def run_sampler(
     """
     _check_at_least(n_steps, 1, "n_steps")
     _check_at_least(n_processes, 1, "n_processes")
-    config.validate(target.n_params, n_steps)
+    config.validate(target.n_sampled_params, n_steps)
     require_package(config)
     # import the adapter lazily, so base needs no sampler package
     adapter = importlib.import_module(

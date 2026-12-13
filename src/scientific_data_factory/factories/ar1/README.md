@@ -38,11 +38,11 @@ y_i &= \rho\, y_{i-1} + \varepsilon_i, \qquad \varepsilon_i \sim \mathcal{N}\!\l
 \end{aligned}
 ```
 
-The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` has marginal standard deviation `sigma / dt` (0.35 with the nominal values and `dt = 0.2`), and the lag-`k` correlation is `rho^k`. The model needs at least two time points to infer `dt`.
+The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` has marginal standard deviation `sigma / dt` (0.35 with the default values and `dt = 0.2`), and the lag-`k` correlation is `rho^k`. The model needs at least two time points to infer `dt`.
 
 | Property              | Value                                                                                                                     |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Full parameter vector | `(rho, sigma)`, nominal `(0.7, 0.07)`; both are sampled                                                                   |
+| Full parameter vector | `(rho, sigma)`, defaults `(0.7, 0.07)`; both are sampled                                                                  |
 | State variables       | `v0, …, v{n_vars-1}`, all independent with the same parameters                                                            |
 | Model settings        | `n_vars` (CLI `--n-vars`), default 1, at least 1, in file names as `nvars{n}`; and `nt`, `dt` of the time grid           |
 | Stochastic            | yes; each row (sample `j`, replica `k`) draws its noise from its own generator `rng_for(seed, split, STATES_STAGE, j, k)` |

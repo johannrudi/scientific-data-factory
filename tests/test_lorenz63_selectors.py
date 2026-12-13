@@ -157,7 +157,7 @@ def test_selector_skips_unknown_subset() -> None:
 
 def test_selector_rejects_non_gaussian_prior() -> None:
     """Check that a prior other than the two Gaussians raises TypeError."""
-    prior = LoadedParams(SPEC.prior.variables, {}, stddev=dict(PRIOR.stddev))
+    prior = LoadedParams(SPEC.prior.parameters, {}, stddev=dict(PRIOR.stddev))
     data = dataset_slice(prior, [[10.0, 28.0, 2.0]])
     with pytest.raises(TypeError, match="LoadedParams"):
         select_indices(data, np.random.default_rng(0))

@@ -4,14 +4,11 @@
 
 """Named variables on grids and their layout in a flat vector.
 
-A ``Variable`` is one named quantity with one value per point of its grid;
-``Variable(name)`` is a scalar on the empty grid, a state variable lives on the
-model's grid, and a vector without coordinates on an index grid.
+A `Variable` is one named quantity with one or more values that are supported on a grid.
+`Variable(name)` is a scalar where the grid is empty.
 
-A ``VariableLayout`` concatenates variables in order, each flattened in C order,
-into a flat vector of length ``flat_size``. The ``params`` file, the full
-parameter vector, ``theta``, and the chain use this layout; the variables live
-in the metadata, one ``Variable.record()`` per column.
+A ``VariableLayout`` concatenates variables in order, each flattened in C row-major
+order, into a flat vector of length ``flat_size``.
 """
 
 from collections.abc import Mapping

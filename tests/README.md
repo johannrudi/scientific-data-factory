@@ -14,7 +14,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory, the model on `TOY_GRID`, a `Grid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`theta_true` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `[simulation]` with `nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `shaped(name, *shape)` builds a variable on index axes `i0`, `i1`, ..., and `with_nt(spec, nt)` gives a spec whose model has `nt` time points. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, params, subset)` builds a `DatasetSlice` with the given parameter rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory, the model on `TOY_GRID`, a `Grid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`true_sampled_params` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `[simulation]` with `nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `shaped(name, *shape)` builds a variable on index axes `i0`, `i1`, ..., and `with_nt(spec, nt)` gives a spec whose model has `nt` time points. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -47,14 +47,14 @@ Code under test: `diagnostics.py` (`integrated_autocorr_time`, `effective_sample
 
 ### `test_factory.py`
 
-Code under test: `factory.py` (`FactorySpec`, `embed`) and the registry in `factories/__init__.py`.
+Code under test: `factory.py` (`FactorySpec`, `complete_params`) and the registry in `factories/__init__.py`.
 
 | Test | Checks that |
 |---|---|
-| `test_embed_single_and_batch` | `embed` fills sampled entries into the nominal vector. |
-| `test_embed_array_parameter` | `embed` fills an array parameter and keeps the fill value of the others. |
-| `test_embed_rejects` | `embed` rejects an unknown name, a wrong shape, and a wrong length. |
-| `test_spec_rejects` | An inconsistent spec raises, including an unknown prior variable, a shape mismatch, and misordered `nominal` keys. |
+| `test_complete_params_single_and_batch` | `complete_params` writes sampled params, in any order, into the model's defaults by name, for one vector and a batch. |
+| `test_complete_params_array_parameter` | `complete_params` fills an array parameter and keeps the defaults of the others. |
+| `test_complete_params_rejects_a_wrong_length` | `complete_params` rejects a last axis that differs from the prior's layout. |
+| `test_spec_rejects` | An inconsistent spec raises, including a prior parameter that is no model parameter and one on another grid. |
 | `test_spec_rejects_components_without_interface` | A model with every member of `Model` that does not subclass it and statistics that are no `Statistics` raise `TypeError` naming the interface to subclass. |
 | `test_spec_rejects_components_that_are_no_frozen_dataclass` | The spec runs `check_frozen` on its components and names the field of an undecorated model. |
 | `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
@@ -127,9 +127,9 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 
 | Test | Checks that |
 |---|---|
-| `test_load_config_orders_theta_true_by_prior_names` | `theta_true` follows the prior names, not the order in the file, and the other fields are read. |
-| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other theta names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `theta_true`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
-| `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `theta_true` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
+| `test_load_config_orders_true_sampled_params_by_prior_names` | `true_sampled_params` follows the prior names, not the order in the file, and the other fields are read. |
+| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other `true_sampled_params` names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `true_sampled_params`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
+| `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `true_sampled_params` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
 | `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
 | `test_sidecar_records_sampler_name` | For emcee, reddemcee, and pints, every sidecar's `config.sampler` holds the package name and all keys of the sampler config, defaults included; the sampler is a stand-in. |
 | `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
@@ -141,27 +141,28 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_load_config_rejects_simulation` | An unknown key, a float for `nt`, an integer for `dt`, and `nt = 0` in `[simulation]` raise `ValueError` naming the dotted key. |
 | `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
 | `test_stride_table_equals_integer` | `stride = { timesteps = 10 }` gives the same config as `stride = 10`. |
-| `test_load_toy_config_theta_true_inline_and_file` | An inline nested array and a `.npy` file give the same flat `theta_true`; the file is recorded with its resolved path and sha256, and the stride table becomes `(("x", 2),)`. |
+| `test_load_toy_config_true_sampled_params_inline_and_file` | An inline nested array and a `.npy` file give the same flat `true_sampled_params`; the file is recorded with its resolved path and sha256, and the stride table becomes `(("x", 2),)`. |
 | `test_load_toy_config_rejects` | A short row, an integer in an array, an array for a scalar, a missing file, a file of the wrong shape, an extra key next to `file`, an integer stride on two axes, and a `[simulation]` table on a rectilinear grid raise `ValueError` naming the file and the dotted key. |
-| `test_toy_run_writes_axis_files_and_array_theta` | A toy run with emcee writes the `q` and `x` files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` of shape `[4, 3]`, a chain with last axis 7 and per-element diagnostics, the strides, `null` tolerances, and `theta_true.w` as file and sha256, and prints one diagnostics line per variable. |
+| `test_toy_run_writes_axis_files_and_array_sampled_params` | A toy run with emcee writes the `q` and `x` files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` of shape `[4, 3]`, a chain with last axis 7 and per-element diagnostics, the strides, `null` tolerances, and `true_sampled_params.w` as file and sha256, and prints one diagnostics line per variable. |
 | `test_print_toy_config_shows_array_shape` | The printout shows a scalar by value, an array variable by shape, the strides, and the observed grid. |
 
 ### `test_model.py`
 
-Code under test: `model.py` (`Model`, `TimeModel`: `settings`, `with_settings`, `tag`, `check_sampled_variables`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, and models with an int, a float, and a tuple setting.
+Code under test: `model.py` (`Model`, `TimeModel`: the declarations `parameters`, `defaults`, `states` and their checks, `default_params`, `settings`, `with_settings`, `tag`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, a model whose declarations are fields, and models with an int, a float, and a tuple setting.
 
 | Test | Checks that |
 |---|---|
 | `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the deterministic models keep them, and `AR1` and the setting models override them. |
-| `test_grid_is_required_and_owned` | A model needs its keyword-only `grid`, and its states have the shape `(n_states, *grid.shape)`. |
+| `test_grid_is_required_and_owned` | A model needs its keyword-only `grid`, and its states are variables on it. |
 | `test_time_model_rejects_other_grids` | A `TimeModel` rejects a grid not made by `time_grid`. |
-| `test_counts` | `n_parameters` and `n_states` count variables, not values: 2 and 1 for the toy model with the array `w`. |
+| `test_declarations_of_the_factory_models` | The factory models and the toy model declare the expected parameters and states. |
+| `test_default_params` | `default_params` broadcasts each default to its parameter's grid in the layout of the parameters, whatever the key order, as a read-only float64 vector. |
+| `test_declarations_are_checked` | Defaults with missing keys or a shape that does not broadcast, duplicate parameters, no states, and a state off the model's grid raise `ValueError`. |
 | `test_statistics_count` | `SpikeStatistics().n_stats` is 2, counted from its `names` property. |
 | `test_settings_of_fields_and_time_grid` | `settings` describes the setting fields, plus `nt` and `dt` for a time model, with types and defaults. |
 | `test_with_settings` | `with_settings` replaces fields and rebuilds the time grid with its `t0`, and rejects unknown names and bad values. |
 | `test_tag` | The tag has one token per setting, then the grid tag. |
 | `test_settings_read_the_class` | An instance attribute named `setting_fields` is ignored. |
-| `test_check_sampled_variables` | The prior's variables must be parameters of the model on equal grids. |
 
 ### `test_naming.py`
 
@@ -219,7 +220,7 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 
 | Test | Checks that |
 |---|---|
-| `test_log_posterior_peaks_near_theta_true` | The maximum on a 5x5 grid of step 0.02 around `theta_true` is within one grid step, and the grid is not flat. |
+| `test_log_posterior_peaks_near_true_sampled_params` | The maximum on a 5x5 grid of step 0.02 around `true_sampled_params` is within one grid step, and the grid is not flat. |
 | `test_minus_inf_outside_support` | Points outside the box (`fhn`, `lorenz63`) or rejected by `accept` (`lorenz63`) give `-inf`. |
 | `test_simulation_error_gives_minus_inf` | A model raising `SimulationError` gives `-inf`, and a point outside the box gives `-inf` without evaluating the model. |
 | `test_pickles_into_pool` | A process pool gives exactly the serial log posterior values. |
@@ -228,7 +229,7 @@ Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufact
 | `test_log_posterior_rejects_other_operator_or_noise` | Another stride or noise model than the observation's raises `ValueError`. |
 | `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the time axis, and rejects a stride below 1 and an axis listed twice. |
 | `test_observation_operator_strides_per_axis` | On two axes the subgrid copies the points bit for bit, `apply` flattens the grid points, and an unknown axis raises. |
-| `test_observation_on_grid_without_tolerances` | A model without `rtol` and `atol` on two axes gives an observation with `None` tolerances, `n_params` and `variables` of the array prior, a finite log posterior, and AR(1) noise raises. |
+| `test_observation_on_grid_without_tolerances` | A model without `rtol` and `atol` on two axes gives an observation with `None` tolerances, `n_sampled_params` and `parameters` of the array prior, a finite log posterior, and AR(1) noise raises. |
 | `test_unknown_state_name_raises` | An unknown state name raises naming it and the known names. |
 | `test_operator_errors_raise_before_any_solve` | A stride leaving one point and an unknown state name raise `ValueError` before any solve. |
 | `test_rejects_loaded_prior_and_stochastic_model` | The `fhnsg` and `ar1` specs raise `TypeError`. |
@@ -255,7 +256,7 @@ Code under test: `prior.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussia
 | `test_rejection_sample_redraws_until_full` | `rejection_sample` redraws until `n_samples` rows are kept. |
 | `test_rejection_sample_rejects_empty_request` | `rejection_sample` raises for `n_samples` below 1. |
 | `test_objective_and_gradient_formulas` | Objective and gradient match the formulas. |
-| `test_objective_rejects_wrong_shape` | Objective, gradient, and the truncated log density reject a wrong `theta` shape. |
+| `test_objective_rejects_wrong_shape` | Objective, gradient, and the truncated log density reject a wrong `sampled_params` shape. |
 | `test_log_density_is_negative_objective` | The Gaussian and truncated log density inside the box equal minus the objective. |
 | `test_truncated_log_density_is_minus_inf_outside_box` | The truncated log density is `-inf` outside the box and finite on the boundary. |
 | `test_field_variable_and_coordinates_in_c_order` | The field variable has the grid's shape and the coordinates run in C order. |
@@ -379,6 +380,7 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 
 | Test | Checks that |
 |---|---|
+| `test_accept_sees_the_defaults_of_unsampled_parameters` | `accept` receives full params, with the default of the parameter the prior does not sample, and filters the sampled params. |
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_params_write_the_axis_files_of_the_prior_grids` | `params` writes the axis files of the grid of an array variable of the prior. |
 | `test_sidecar_config_has_the_stage_components` | Each sidecar records the components of its stage under `config.components`. |
@@ -468,7 +470,7 @@ Code under test: `factories/fhn/model.py` (`FitzhughNagumo`).
 
 | Test | Checks that |
 |---|---|
-| `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_simulate_matches_frozen_trajectory` | The trajectory at the default params equals the frozen values. |
 | `test_loose_tolerances_match_frozen_trajectory` | The former loose tolerances (`rtol=1e-3`, `atol=1e-6`) still give the frozen loose values. |
 | `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
 | `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
@@ -479,7 +481,7 @@ Code under test: `factories/lorenz63/model.py` (`Lorenz63`).
 
 | Test | Checks that |
 |---|---|
-| `test_simulate_matches_frozen_trajectory` | The nominal trajectory equals the frozen values. |
+| `test_simulate_matches_frozen_trajectory` | The trajectory at the default params equals the frozen values. |
 | `test_loose_tolerances_match_frozen_trajectory` | The former loose tolerances (`rtol=1e-3`, `atol=1e-6`) still give the frozen loose values. |
 | `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
 | `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
@@ -542,7 +544,7 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_mcmc_invalid_run_name_exits_2` | An invalid `--run-name` or config stem exits with 2, the stem case suggesting `--run-name`. |
 | `test_mcmc_rejects_ar1_and_fhnsg` | `ar1` and `fhnsg` exit with 2, also with `--dry-run`. |
 | `test_mcmc_config_error_exits_2` | A config error exits with 2 naming the dotted key, and a missing config file exits with 2 naming the path. |
-| `test_mcmc_usage_error_comes_before_dirty_tree_check` | `theta_true` outside the support exits with 2 before the dirty-tree check. |
+| `test_mcmc_usage_error_comes_before_dirty_tree_check` | `true_sampled_params` outside the support exits with 2 before the dirty-tree check. |
 | `test_mcmc_dry_run_validates_and_writes_nothing` | `--dry-run` prints the paths, samples nothing, skips the dirty-tree check, and writes nothing. |
 | `test_mcmc_runtime_error_is_not_exit_2` | An existing run raises `FileExistsError` instead of exiting with 2. |
 
@@ -582,7 +584,7 @@ Code under test: `generate_params`, `generate_states`, and `generate_stats` in `
 | `test_mcmc_file_names_match_frozen` | `mcmc_paths` gives the frozen file names in order. |
 | `test_observed_timesteps_match_frozen` | The 67 observed time points equal the frozen values bit for bit. |
 | `test_observation_matches_frozen` | Five values of the observation equal the frozen values. |
-| `test_log_posterior_matches_frozen` | The log posterior at `theta_true` and at one other point equals the frozen values. |
+| `test_log_posterior_matches_frozen` | The log posterior at `true_sampled_params` and at one other point equals the frozen values. |
 
 ### `test_states_parallel.py`
 
@@ -603,7 +605,7 @@ Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`st
 
 ### `test_grid_end_to_end.py`
 
-Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `record.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `theta_true.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
+Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `record.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `true_sampled_params.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
 
 | Test | Checks that |
 |---|---|
@@ -613,7 +615,7 @@ Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `
 | `test_stats_see_the_grid` | `stats` is `(rows, 2)` with scalar column entries, and the slope along `q` equals `a`, so the statistics got shaped states and the grid. |
 | `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid in its config. |
 | `test_record_scales_per_variable` | The record scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its config, and one artifact per axis. |
-| `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `theta_true.w` as file and sha256. |
+| `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `true_sampled_params.w` as file and sha256. |
 
 ## Test documentation
 

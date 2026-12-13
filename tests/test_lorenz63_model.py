@@ -36,8 +36,8 @@ FROZEN: dict[int, list[float]] = {
 }
 
 
-def nominal_trajectory(model: Lorenz63) -> np.ndarray:
-    """Simulate the model at the nominal parameters on the short grid.
+def default_trajectory(model: Lorenz63) -> np.ndarray:
+    """Simulate the model at its default params on the short grid.
 
     Args:
         model: Model to simulate.
@@ -45,28 +45,27 @@ def nominal_trajectory(model: Lorenz63) -> np.ndarray:
     Returns:
         Trajectory of shape ``(3, *GRID.shape)``.
     """
-    param = np.array(list(model.nominal.values()), dtype=np.float64)
-    return model.simulate(param, np.random.default_rng(0))
+    return model.simulate(model.default_params, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:
-    """Check that the nominal trajectory equals the frozen values."""
-    y = nominal_trajectory(MODEL)
+    """Check that the default trajectory equals the frozen values."""
+    y = default_trajectory(MODEL)
     for i in INDICES:
         np.testing.assert_allclose(y[:, i], FROZEN[i], rtol=1e-10)
 
 
 def test_loose_tolerances_match_frozen_trajectory() -> None:
     """Check that the former loose tolerances still give the frozen loose values."""
-    y = nominal_trajectory(LOOSE_MODEL)
+    y = default_trajectory(LOOSE_MODEL)
     for i in INDICES:
         np.testing.assert_allclose(y[:, i], FROZEN_LOOSE[i], rtol=1e-10)
 
 
 def test_tight_tolerances_change_little() -> None:
     """Check that tight tolerances give a close but not identical trajectory."""
-    default = nominal_trajectory(MODEL)
-    tight = nominal_trajectory(replace(MODEL, rtol=1e-8, atol=1e-10))
+    default = default_trajectory(MODEL)
+    tight = default_trajectory(replace(MODEL, rtol=1e-8, atol=1e-10))
     assert not np.array_equal(default, tight)
     assert np.max(np.abs(default - tight)) / np.max(np.abs(tight)) < 5e-2
 
@@ -93,5 +92,5 @@ def print_frozen(name: str, traj: np.ndarray) -> None:
 
 
 if __name__ == "__main__":
-    print_frozen("FROZEN_LOOSE", nominal_trajectory(LOOSE_MODEL))
-    print_frozen("FROZEN", nominal_trajectory(MODEL))
+    print_frozen("FROZEN_LOOSE", default_trajectory(LOOSE_MODEL))
+    print_frozen("FROZEN", default_trajectory(MODEL))

@@ -174,7 +174,7 @@ def test_equal_fields_different_class_differ() -> None:
     class Twin(GaussianPrior):
         """Gaussian prior with a different class."""
 
-    twin = dataclasses.replace(spec, prior=Twin(gaussian.variables, mean, stddev))
+    twin = dataclasses.replace(spec, prior=Twin(gaussian.parameters, mean, stddev))
     assert stage_spec_hashes(twin) != stage_spec_hashes(other)
     for stage in STAGE_SPEC_FIELDS:
         assert stage_spec_sha256(twin, stage) != stage_spec_sha256(other, stage)

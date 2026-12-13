@@ -40,15 +40,15 @@ class _PintsLogPDF(pints.LogPDF):
         """Return the number of parameters.
 
         Returns:
-            ``target.n_params``.
+            ``target.n_sampled_params``.
         """
-        return self._target.n_params
+        return self._target.n_sampled_params
 
     def __call__(self, x: np.ndarray) -> float:
         """Return the log posterior.
 
         Args:
-            x: Parameter vector of shape ``(n_params,)``.
+            x: Parameter vector of shape ``(n_sampled_params,)``.
 
         Returns:
             ``target(np.asarray(x))``.
