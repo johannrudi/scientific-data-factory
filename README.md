@@ -149,7 +149,22 @@ state_by_sample = state.reshape(-1, R, *state.shape[1:])  # (n_samples, R, n_var
 
 `finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--n-samples`, `--n-replicas`, model settings such as `--nt`/`--dt`, `--seed`, `--save-dir`). Each stage hashes only the spec fields its output depends on (see `provenance.STAGE_SPEC_FIELDS`), with the model settings applied, so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. The record name has no split sizes, so a check run into the default directory would overwrite the real record: run checks with `--save-dir`.
 
+---
+
 ## Development
+
+### Set up a development environment
+
+Obtain a clone of the [Scientific Data Factory git repository]. This project is managed with [uv]. The development dependencies are declared as a *dependency group*, so they are installed by `uv` instead of `pip`:
+
+```sh
+uv sync
+```
+
+### Commands for development
+
+This creates `.venv` from the pinned versions in `uv.lock` and installs the default `dev` group, which covers formatting, linting, and testing.
+
 
 See `AGENTS.md` for the checks to run after changing code. All make targets run their tools through `uv run`; `make help` lists them:
 
@@ -166,6 +181,41 @@ See `AGENTS.md` for the checks to run after changing code. All make targets run 
 
 Select tests with `TESTS="<files or node ids>"` and pass extra `pytest` options with `PYTEST_FLAGS`, for example `make test TESTS=tests/test_grid.py PYTEST_FLAGS=-x`.
 
+### Building a distribution
+
+```sh
+make build
+```
+
+### Style
+
+This project uses the conventions of the [Google Python Style Guide].
+
+<!--
+---
+
+## Releases
+
+Every released version is listed in [`CHANGELOG.md`](CHANGELOG.md), each entry summarizing what changed and linking to its full notes in [`docs/releases/`](docs/releases/). Those notes add the per-commit changelog and the changed files of the release.
+
+---
+
+## Citing
+
+Citation metadata is provided in [`CITATION.cff`](CITATION.cff), which GitHub renders under "Cite this repository". Releases are archived on [Zenodo], which mints a DOI for each version.
+-->
+
+---
+
 ## License
 
-The code, tests, benchmarks, example notebooks, and every file in the built package (this README, the factory READMEs, and `pyproject.toml`) are licensed under GPL-3.0-only, see `LICENSE`. The other Markdown documentation is licensed under CC-BY-4.0, and the other configuration files (`.gitignore`, `Makefile`, `REUSE.toml`, `uv.lock`) are licensed under CC0-1.0; the license texts are in `LICENSES/`. Every file carries its copyright and license as an SPDX header following the [REUSE specification](https://reuse.software/spec/); files that cannot hold one are covered by `REUSE.toml`.
+Licensed under the [GPL-3.0-only](LICENSE). Images are licensed under CC-BY-4.0. Examples adapted from other projects keep the license of their source. The license texts are in [`LICENSES/`](LICENSES/).
+
+Every file carries its copyright and license as an SPDX header, a `.license` file, or an entry in `REUSE.toml`, following the [REUSE specification].
+
+<!-- REFERENCES -->
+
+[Google Python Style Guide]: https://google.github.io/styleguide/pyguide.html
+[REUSE specification]: https://reuse.software/spec/
+[Scientific Data Factory git repository]: https://github.com/johannrudi/scientific-data-factory/
+[uv]: https://docs.astral.sh/uv/
