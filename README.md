@@ -196,13 +196,13 @@ This project uses the conventions of the [Google Python Style Guide].
 
 ## Releases
 
-Every released version is listed in [`CHANGELOG.md`](CHANGELOG.md), each entry summarizing what changed and linking to its full notes in [`docs/releases/`](docs/releases/). Those notes add the per-commit changelog and the changed files of the release.
+TODO
 
 ---
 
 ## Citing
 
-Citation metadata is provided in [`CITATION.cff`](CITATION.cff), which GitHub renders under "Cite this repository". Releases are archived on [Zenodo], which mints a DOI for each version.
+TODO
 -->
 
 ---
