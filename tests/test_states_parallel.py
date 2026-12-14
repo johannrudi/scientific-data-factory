@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests that the ``states`` files do not depend on the process count.
+"""Tests that the `states` files do not depend on the process count.
 
 The ship gate runs the real factories in spawned worker processes, which can
 unpickle their package-level models. 38 rows in blocks of 6 rows end with a
@@ -36,16 +36,16 @@ CASES = [(n, 1) for n in DETERMINISTIC] + [
 def build_runconfig(
     spec: FactorySpec, n_replicas: int, save_dir: Path, n_processes: int
 ) -> RunConfig:
-    """Return the run config of the tests, with ``N_ROWS`` rows.
+    """Return the run config of the tests, with `N_ROWS` rows.
 
     Args:
         spec: Factory spec.
-        n_replicas: Replicas per sample, a divisor of ``N_ROWS``.
+        n_replicas: Replicas per sample, a divisor of `N_ROWS`.
         save_dir: Root directory of the generated files.
-        n_processes: Number of processes of the ``states`` stage.
+        n_processes: Number of processes of the `states` stage.
 
     Returns:
-        The run config of split ``check``.
+        The run config of split `check`.
     """
     return RunConfig(
         split="check",
@@ -65,17 +65,17 @@ def states_in_copy(
     save_dir: Path,
     n_processes: int,
 ) -> tuple[bytes, dict[str, Any]]:
-    """Copy the params of a directory to another and run ``states`` there.
+    """Copy the params of a directory to another and run `states` there.
 
     Args:
         spec: Factory spec.
         n_replicas: Replicas per sample.
-        params_dir: Root directory holding the ``params`` file and its sidecar.
+        params_dir: Root directory holding the `params` file and its sidecar.
         save_dir: New root directory of the run.
-        n_processes: Number of processes of the ``states`` stage.
+        n_processes: Number of processes of the `states` stage.
 
     Returns:
-        The bytes of the ``states`` file and its sidecar.
+        The bytes of the `states` file and its sidecar.
     """
     shutil.copytree(params_dir, save_dir)
     path = generate_states(

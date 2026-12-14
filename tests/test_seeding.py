@@ -26,7 +26,7 @@ NT = 50
 def run_ar1(
     save_dir: Path, split: str = "test", seed: int = 0, n_replicas: int = 1
 ) -> tuple[Path, Path]:
-    """Run ``ar1 all`` for one split and return the paths of its files.
+    """Run `ar1 all` for one split and return the paths of its files.
 
     Args:
         save_dir: Save directory of the run.
@@ -35,7 +35,7 @@ def run_ar1(
         n_replicas: Replicas per sample.
 
     Returns:
-        The paths of the ``params`` and ``states`` files.
+        The paths of the `params` and `states` files.
     """
     opts = ["--split", split, "--n-samples", str(N_SAMPLES), "--nt", str(NT)]
     opts += ["--seed", str(seed), "--n-replicas", str(n_replicas)]
@@ -47,13 +47,13 @@ def run_ar1(
 
 
 def load_ar1(paths: tuple[Path, Path]) -> tuple[np.ndarray, np.ndarray]:
-    """Load the ``params`` and ``states`` arrays of an ``ar1`` run.
+    """Load the `params` and `states` arrays of an `ar1` run.
 
     Args:
-        paths: The paths returned by ``run_ar1``.
+        paths: The paths returned by `run_ar1`.
 
     Returns:
-        The ``params`` and ``states`` arrays.
+        The `params` and `states` arrays.
     """
     params_file, states_file = paths
     return (

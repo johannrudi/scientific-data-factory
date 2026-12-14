@@ -7,8 +7,8 @@
 The values were generated before parameters and states were generalized to
 shaped variables on grids (plan 2026.005) and guard that the time series
 factories keep their file names and values. The states values are frozen in
-``test_states_baseline.py``; this file freezes the names of all files, the
-``params``, ``timesteps``, and ``stats`` values, and for ``fhn`` the observed
+`test_states_baseline.py`; this file freezes the names of all files, the
+`params`, `timesteps`, and `stats` values, and for `fhn` the observed
 time points, the observation, and the log posterior of a short MCMC config.
 """
 
@@ -75,7 +75,7 @@ move = "de"
 LOGPOST_SAMPLED_PARAMS = ((0.7, 0.8), (0.5, 0.6))
 
 # freeze values generated with SciPy 1.17.1 and NumPy 2.4.6; regenerate them with
-# ``uv run python tests/test_outputs_baseline.py`` on the code before plan 2026.005;
+# `uv run python tests/test_outputs_baseline.py` on the code before plan 2026.005;
 # float32 values are frozen as their float64 conversion
 # the file names follow plan 2026.009: the model's settings and its grid tag
 FROZEN_FILE_NAMES: dict[str, list[str]] = {
@@ -223,14 +223,14 @@ class StagePaths(NamedTuple):
 
 
 def run_stages(spec: FactorySpec, save_dir: Path) -> StagePaths:
-    """Run the ``params``, ``states``, and ``stats`` stages of the baseline.
+    """Run the `params`, `states`, and `stats` stages of the baseline.
 
     Args:
-        spec: Factory spec; its model runs on ``NT`` time points.
+        spec: Factory spec; its model runs on `NT` time points.
         save_dir: Root directory of the generated files.
 
     Returns:
-        The path written by each stage; ``stats`` is ``None`` for a factory
+        The path written by each stage; `stats` is `None` for a factory
         without statistics.
     """
     spec = with_nt(spec, NT)
@@ -261,7 +261,7 @@ def file_names(directory: Path) -> list[str]:
 
 
 def load_timesteps(paths: StagePaths, name: str) -> np.ndarray:
-    """Load the ``timesteps`` file next to the ``params`` file of a factory.
+    """Load the `timesteps` file next to the `params` file of a factory.
 
     Args:
         paths: Paths written by the stages.
@@ -275,7 +275,7 @@ def load_timesteps(paths: StagePaths, name: str) -> np.ndarray:
 
 
 def prepare_fhn_mcmc(directory: Path) -> McmcRun:
-    """Write the baseline MCMC config and prepare its ``fhn`` run.
+    """Write the baseline MCMC config and prepare its `fhn` run.
 
     Args:
         directory: Directory of the config file.
@@ -289,7 +289,7 @@ def prepare_fhn_mcmc(directory: Path) -> McmcRun:
 
 
 def log_posteriors(run: McmcRun) -> list[float]:
-    """Evaluate the log posterior of a run at ``LOGPOST_SAMPLED_PARAMS``.
+    """Evaluate the log posterior of a run at `LOGPOST_SAMPLED_PARAMS`.
 
     Args:
         run: Prepared run.
@@ -309,7 +309,7 @@ def stage_paths(tmp_path_factory: pytest.TempPathFactory) -> dict[str, StagePath
 
 @pytest.fixture(scope="module")
 def mcmc_run(tmp_path_factory: pytest.TempPathFactory) -> McmcRun:
-    """Prepare the baseline ``fhn`` MCMC run once."""
+    """Prepare the baseline `fhn` MCMC run once."""
     return prepare_fhn_mcmc(tmp_path_factory.mktemp("mcmc"))
 
 
@@ -321,14 +321,14 @@ def test_file_names_match_frozen(name: str, stage_paths: dict[str, StagePaths]) 
 
 
 def test_stats_only_for_fhn(stage_paths: dict[str, StagePaths]) -> None:
-    """Check that only ``fhn`` writes a ``stats`` file."""
+    """Check that only `fhn` writes a `stats` file."""
     written = {name for name, paths in stage_paths.items() if paths.stats}
     assert written == {"fhn"}
 
 
 @pytest.mark.parametrize("name", N_REPLICAS)
 def test_params_match_frozen(name: str, stage_paths: dict[str, StagePaths]) -> None:
-    """Check that rows 0 and 3 of the ``params`` file equal the frozen values exactly."""
+    """Check that rows 0 and 3 of the `params` file equal the frozen values exactly."""
     params = np.load(stage_paths[name].params)
     assert params.shape[0] == N_SAMPLES * N_REPLICAS[name]
     assert params.dtype == np.float32
@@ -339,7 +339,7 @@ def test_params_match_frozen(name: str, stage_paths: dict[str, StagePaths]) -> N
 
 @pytest.mark.parametrize("name", N_REPLICAS)
 def test_timesteps_match_frozen(name: str, stage_paths: dict[str, StagePaths]) -> None:
-    """Check that the float64 ``timesteps`` file equals the frozen values exactly."""
+    """Check that the float64 `timesteps` file equals the frozen values exactly."""
     timesteps = load_timesteps(stage_paths[name], name)
     assert timesteps.shape == (NT,)
     assert timesteps.dtype == np.float64
@@ -349,7 +349,7 @@ def test_timesteps_match_frozen(name: str, stage_paths: dict[str, StagePaths]) -
 
 
 def test_stats_match_frozen(stage_paths: dict[str, StagePaths]) -> None:
-    """Check that rows 0 and 3 of the ``fhn`` ``stats`` file equal the frozen values."""
+    """Check that rows 0 and 3 of the `fhn` `stats` file equal the frozen values."""
     path = stage_paths["fhn"].stats
     assert path is not None
     stats = np.load(path)
@@ -360,7 +360,7 @@ def test_stats_match_frozen(stage_paths: dict[str, StagePaths]) -> None:
 
 
 def test_mcmc_file_names_match_frozen(tmp_path: Path) -> None:
-    """Check that the ``fhn`` MCMC run names its files as frozen."""
+    """Check that the `fhn` MCMC run names its files as frozen."""
     paths = mcmc_paths(FHN_SPEC, RUN_NAME, tmp_path)
     assert [p.name for p in paths.values()] == FROZEN_MCMC_FILE_NAMES
 

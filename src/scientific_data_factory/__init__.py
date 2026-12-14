@@ -11,17 +11,17 @@
 
 
 def __getattr__(name: str) -> str:
-    """Return the package version on first access of ``__version__``.
+    """Return the package version on first access of `__version__`.
 
     Args:
         name: Attribute name.
 
     Returns:
-        The installed version of ``scientific-data-factory``, or ``"unknown"``
+        The installed version of `scientific-data-factory`, or `"unknown"`
         if the package is not installed.
 
     Raises:
-        AttributeError: If ``name`` is not ``__version__``.
+        AttributeError: If `name` is not `__version__`.
     """
     if name != "__version__":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

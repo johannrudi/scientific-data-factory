@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests for the sampler configs, ``run_sampler``, and the three adapters."""
+"""Tests for the sampler configs, `run_sampler`, and the three adapters."""
 
 import json
 import sys
@@ -51,10 +51,10 @@ class RecordingPTSampler(reddemcee.PTSampler):
     """reddemcee's sampler recording its log densities and its random streams.
 
     Attributes:
-        records: One dict per instance, with the ``log_like`` and ``log_prior``
-            arguments, the ``sampler`` itself, and, once sampling starts, the
-            ``move_state`` of the stream the moves draw from and the
-            ``global_state`` of NumPy.
+        records: One dict per instance, with the `log_like` and `log_prior`
+            arguments, the `sampler` itself, and, once sampling starts, the
+            `move_state` of the stream the moves draw from and the
+            `global_state` of NumPy.
     """
 
     records: ClassVar[list[dict[str, Any]]] = []
@@ -74,7 +74,7 @@ class RecordingPTSampler(reddemcee.PTSampler):
             ndim: Number of parameters.
             log_like: Log-likelihood.
             log_prior: Log prior.
-            **kwargs: Further arguments of ``PTSampler``.
+            **kwargs: Further arguments of `PTSampler`.
         """
         self.record: dict[str, Any] = {
             "log_like": log_like,
@@ -91,7 +91,7 @@ class RecordingPTSampler(reddemcee.PTSampler):
             map_fn: Map function of the sampler.
 
         Returns:
-            The model of ``PTSampler._create_model``.
+            The model of `PTSampler._create_model`.
         """
         model = super()._create_model(map_fn)
         self.record["move_state"] = model.random.get_state()
@@ -100,26 +100,26 @@ class RecordingPTSampler(reddemcee.PTSampler):
 
 
 def hot_betas(self: reddemcee.PTSampler, **kwargs: Any) -> np.ndarray:
-    """Return a ladder history whose first row ends at ``beta = 0.5``.
+    """Return a ladder history whose first row ends at `beta = 0.5`.
 
     Args:
         self: The sampler.
-        **kwargs: Ignored arguments of ``get_betas``.
+        **kwargs: Ignored arguments of `get_betas`.
 
     Returns:
-        Betas of shape ``(2, 2)``, ``(n_temps, n_sweeps)``.
+        Betas of shape `(2, 2)`, `(n_temps, n_sweeps)`.
     """
     return np.array([[1.0, 0.5], [0.1, 0.2]])
 
 
 def first_draws(state: Any) -> np.ndarray:
-    """Return the first 5 uniform draws of a ``RandomState`` state.
+    """Return the first 5 uniform draws of a `RandomState` state.
 
     Args:
-        state: State tuple of ``RandomState.get_state``.
+        state: State tuple of `RandomState.get_state`.
 
     Returns:
-        Five draws in ``[0, 1)``.
+        Five draws in `[0, 1)`.
     """
     rs = np.random.RandomState()
     rs.set_state(state)
@@ -127,7 +127,7 @@ def first_draws(state: Any) -> np.ndarray:
 
 
 def assert_same_state(a: Any, b: Any) -> None:
-    """Assert that two ``RandomState`` states have the same keys and position.
+    """Assert that two `RandomState` states have the same keys and position.
 
     Args:
         a: First state tuple.
@@ -141,12 +141,12 @@ def run_small(package: str, seed: int = 0, n_processes: int = 1) -> SamplerResul
     """Run a package with its small budget on the Gaussian target.
 
     Args:
-        package: ``"emcee"``, ``"reddemcee"``, or ``"pints"``.
+        package: `"emcee"`, `"reddemcee"`, or `"pints"`.
         seed: Seed of the run.
         n_processes: Number of processes.
 
     Returns:
-        The result of ``run_sampler`` with ``progress=False``.
+        The result of `run_sampler` with `progress=False`.
     """
     config, n_steps = SMALL[package]
     return run_sampler(
@@ -215,7 +215,7 @@ def test_pints_parallel_is_reproducible() -> None:
 
 @pytest.mark.parametrize("package", ["reddemcee", "pints"])
 def test_global_numpy_state_is_restored(package: str) -> None:
-    """A run leaves ``np.random``'s global state unchanged."""
+    """A run leaves `np.random`'s global state unchanged."""
     np.random.seed(123)
     before = np.random.get_state(legacy=False)
     run_small(package)
@@ -248,7 +248,7 @@ def test_result_layout(package: str) -> None:
 def test_progress_false_is_quiet(
     package: str, capfd: pytest.CaptureFixture[str]
 ) -> None:
-    """With ``progress=False`` a run writes nothing to stdout or stderr."""
+    """With `progress=False` a run writes nothing to stdout or stderr."""
     # capfd also replaces sys.stdout and sys.stderr, so it covers capsys
     capfd.readouterr()
     run_small(package)
@@ -304,7 +304,7 @@ def test_pints_without_rate_counts_moves() -> None:
 
 
 def test_package_seeds_are_distinct_and_reproducible() -> None:
-    """``package_seeds`` gives distinct, reproducible seeds, stable first entry."""
+    """`package_seeds` gives distinct, reproducible seeds, stable first entry."""
     pair = package_seeds(7, 2)
     assert len(pair) == 2
     assert pair[0] != pair[1]
@@ -332,7 +332,7 @@ def test_reddemcee_streams_differ(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_reddemcee_gets_likelihood_and_prior(monkeypatch: pytest.MonkeyPatch) -> None:
-    """reddemcee's ``log_like`` and ``log_prior`` get the target's own functions."""
+    """reddemcee's `log_like` and `log_prior` get the target's own functions."""
     monkeypatch.setattr(RecordingPTSampler, "records", [])
     monkeypatch.setattr(reddemcee_sampler.reddemcee, "PTSampler", RecordingPTSampler)
     run_small("reddemcee")
@@ -342,7 +342,7 @@ def test_reddemcee_gets_likelihood_and_prior(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_seeded_global_numpy_restores_on_error() -> None:
-    """``seeded_global_numpy`` restores the global state when its body raises."""
+    """`seeded_global_numpy` restores the global state when its body raises."""
     np.random.seed(321)
     before = np.random.get_state()
     with pytest.raises(RuntimeError, match="inside"), seeded_global_numpy(1):
@@ -352,7 +352,7 @@ def test_seeded_global_numpy_restores_on_error() -> None:
 
 
 def test_reddemcee_rejects_hot_chain(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A ladder whose index 0 does not end at ``beta = 1`` raises ``RuntimeError``."""
+    """A ladder whose index 0 does not end at `beta = 1` raises `RuntimeError`."""
     monkeypatch.setattr(reddemcee.PTSampler, "get_betas", hot_betas)
     with pytest.raises(RuntimeError, match="not the cold chain"):
         run_small("reddemcee")
@@ -397,7 +397,7 @@ def test_registry_keys_are_the_packages() -> None:
 
 
 def test_missing_package_names_extra(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A missing package raises ``ImportError`` naming the extra."""
+    """A missing package raises `ImportError` naming the extra."""
     monkeypatch.setitem(sys.modules, "emcee", None)
     with pytest.raises(ImportError) as excinfo:
         run_sampler(TARGET, EmceeConfig(), 10, seed=0, progress=False)

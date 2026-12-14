@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Storage-neutral array stores; ``NpyStore`` is the only implementation in M1."""
+"""Storage-neutral array stores; `NpyStore` is the only implementation in M1."""
 
 import hashlib
 import os
@@ -63,7 +63,7 @@ class ArrayWriter(Protocol):
 
         Args:
             rows: Row slice with explicit start and stop.
-            block: Data with ``block.shape[0] == rows.stop - rows.start``.
+            block: Data with `block.shape[0] == rows.stop - rows.start`.
         """
         ...
 
@@ -84,7 +84,7 @@ class ArrayWriter(Protocol):
         """Description of the finished array, with its sha256.
 
         Raises:
-            RuntimeError: If ``close()`` has not succeeded.
+            RuntimeError: If `close()` has not succeeded.
         """
         ...
 
@@ -109,7 +109,7 @@ class ArrayStore(Protocol):
             shape: Array shape.
             dtype: Array dtype.
             summary: Accumulator fed with the stored values of every written
-                block (after the cast to the file dtype); not fed if ``None``.
+                block (after the cast to the file dtype); not fed if `None`.
 
         Returns:
             A writer for the array.
@@ -123,7 +123,7 @@ class ArrayStore(Protocol):
 
         Args:
             path: Path of the array.
-            n_rows: Expected number of rows; not checked if ``None``.
+            n_rows: Expected number of rows; not checked if `None`.
             mmap: Open as a read-only memory map.
 
         Returns:
@@ -133,7 +133,7 @@ class ArrayStore(Protocol):
 
 
 class NpyWriter:
-    """Writer for a ``.npy`` file that appears under its final name only on close."""
+    """Writer for a `.npy` file that appears under its final name only on close."""
 
     def __init__(
         self,
@@ -149,7 +149,7 @@ class NpyWriter:
             shape: Array shape.
             dtype: Array dtype.
             summary: Accumulator fed with the stored values of every written
-                block (after the cast to the file dtype); not fed if ``None``.
+                block (after the cast to the file dtype); not fed if `None`.
         """
         self._path = path
         self._summary = summary
@@ -166,7 +166,7 @@ class NpyWriter:
 
         Args:
             rows: Row slice with explicit start and stop.
-            block: Data of shape ``(rows.stop - rows.start, *shape[1:])``.
+            block: Data of shape `(rows.stop - rows.start, *shape[1:])`.
 
         Raises:
             ValueError: If the block shape does not match the slice.
@@ -208,7 +208,7 @@ class NpyWriter:
         """Description of the finished array, with its sha256.
 
         Raises:
-            RuntimeError: If ``close()`` has not succeeded.
+            RuntimeError: If `close()` has not succeeded.
         """
         if self._info is None:
             raise RuntimeError(f"array is not finished: {self._path}")
@@ -216,7 +216,7 @@ class NpyWriter:
 
 
 class NpyStore:
-    """Array store for ``.npy`` files."""
+    """Array store for `.npy` files."""
 
     format = "npy"
     ext = "npy"
@@ -235,10 +235,10 @@ class NpyStore:
             shape: Array shape.
             dtype: Array dtype.
             summary: Accumulator fed with the stored values of every written
-                block (after the cast to the file dtype); not fed if ``None``.
+                block (after the cast to the file dtype); not fed if `None`.
 
         Returns:
-            A writer; the file appears at ``path`` on ``close``.
+            A writer; the file appears at `path` on `close`.
         """
         path.parent.mkdir(parents=True, exist_ok=True)
         return NpyWriter(path, shape, dtype, summary=summary)
@@ -250,7 +250,7 @@ class NpyStore:
 
         Args:
             path: Path of the file.
-            n_rows: Expected number of rows; not checked if ``None``.
+            n_rows: Expected number of rows; not checked if `None`.
             mmap: Open as a read-only memory map.
 
         Returns:
@@ -258,7 +258,7 @@ class NpyStore:
 
         Raises:
             FileNotFoundError: If the file does not exist.
-            ValueError: If the number of rows differs from ``n_rows``.
+            ValueError: If the number of rows differs from `n_rows`.
         """
         if not path.is_file():
             raise FileNotFoundError(f"array file not found: {path.resolve()}")
@@ -286,7 +286,7 @@ def writing(
         shape: Array shape.
         dtype: Array dtype.
         summary: Accumulator fed with the stored values of every written
-            block (after the cast to the file dtype); not fed if ``None``.
+            block (after the cast to the file dtype); not fed if `None`.
 
     Yields:
         The writer.
@@ -308,6 +308,6 @@ def factory_dir(save_dir: Path, spec: FactorySpec) -> Path:
         spec: Factory spec.
 
     Returns:
-        ``save_dir / spec.name``.
+        `save_dir / spec.name`.
     """
     return save_dir / spec.name

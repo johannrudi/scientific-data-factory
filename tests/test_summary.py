@@ -22,8 +22,8 @@ def reference(data: np.ndarray, axis: tuple[int, ...]) -> dict[str, Any]:
         axis: Axes pooled into each column.
 
     Returns:
-        Dict with ``mean``, ``std``, ``min``, ``max`` over finite values and
-        ``count_nan`` over non-finite values.
+        Dict with `mean`, `std`, `min`, `max` over finite values and
+        `count_nan` over non-finite values.
     """
     x = np.where(np.isfinite(data), data.astype(np.float64), np.nan)
     return {
@@ -42,7 +42,7 @@ def accumulate(
 
     Args:
         data: Array whose first axis holds the rows.
-        variable_layout: Layout of the flat vectors in ``data``.
+        variable_layout: Layout of the flat vectors in `data`.
         block: Number of rows per block.
 
     Returns:

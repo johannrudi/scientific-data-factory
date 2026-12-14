@@ -36,9 +36,9 @@ class Statistics(Component):
         """Map the states of one row to a statistics vector.
 
         Args:
-            state: States of shape ``(n_state_vars, *grid.shape)``.
+            state: States of shape `(n_state_vars, *grid.shape)`.
             grid: Grid of the states, the model's grid.
 
         Returns:
-            Statistics of shape ``(n_stats,)``.
+            Statistics of shape `(n_stats,)`.
         """

@@ -5,45 +5,45 @@
 """Prepare and collect MCMC runs at the representative points of a data set subset.
 
 The script works for any factory whose data set has a record with a
-``representative`` index set for the subset. The factory is read from the
-record of the data set (its ``factory`` entry), so it always matches the data.
-The base config must have exactly one single-line ``true_sampled_params = { ... }``,
+`representative` index set for the subset. The factory is read from the
+record of the data set (its `factory` entry), so it always matches the data.
+The base config must have exactly one single-line `true_sampled_params = { ... }`,
 whose names are the parameter names of the data set; its values are replaced
 per point.
 
 The sampling itself runs outside this script, through
-``examples/mcmc_representative_samples_run.sh``, which calls this script
+`examples/mcmc_representative_samples_run.sh`, which calls this script
 before and after the runs.
 
 Prepare (default):
 
 - read the representative points from the record of the data set
-  (``index_sets[subset]["representative"]["rows"]``) and the params file of the
+  (`index_sets[subset]["representative"]["rows"]`) and the params file of the
   split that holds the subset
-- check that the base config has one ``true_sampled_params`` line, that it is a valid
-  config of the factory (as ``data-factory <factory> mcmc`` reads it), and that
+- check that the base config has one `true_sampled_params` line, that it is a valid
+  config of the factory (as `data-factory <factory> mcmc` reads it), and that
   the factory's prior has the parameter names of the data set
-- write one config per point to ``<save-dir>/<factory>/configs/{run_prefix}{row}.toml``,
-  the base TOML with only the ``true_sampled_params`` line replaced; the config's stem is
-  the run name, so every run's sidecar records the ``true_sampled_params`` that it used
+- write one config per point to `<save-dir>/<factory>/configs/{run_prefix}{row}.toml`,
+  the base TOML with only the `true_sampled_params` line replaced; the config's stem is
+  the run name, so every run's sidecar records the `true_sampled_params` that it used
 - write the list of the config paths, one per line, to
-  ``<save-dir>/<factory>/configs/{run_prefix}_list.txt``
-- write the index ``{factory}_mcmc_{run_prefix}_index.json`` in
-  ``<save-dir>/<factory>/``, which lists every point with its run and config
+  `<save-dir>/<factory>/configs/{run_prefix}_list.txt`
+- write the index `{factory}_mcmc_{run_prefix}_index.json` in
+  `<save-dir>/<factory>/`, which lists every point with its run and config
 
-Collect (``--collect``):
+Collect (`--collect`):
 
 - set the status of every point in the index from the files of its run:
-  ``complete`` (chain sidecar exists), ``failed`` (``logs/<run>.status`` holds
-  a nonzero exit code), ``interrupted`` (log without status), or ``not run``
+  `complete` (chain sidecar exists), `failed` (`logs/<run>.status` holds
+  a nonzero exit code), `interrupted` (log without status), or `not run`
 - add the posterior mean and std, the diagnostics, and the acceptance of every
   complete run to the index, and rewrite it
 - write a plain text table of all runs to
-  ``{factory}_mcmc_{run_prefix}_summary.txt`` in ``<save-dir>/<factory>/``
+  `{factory}_mcmc_{run_prefix}_summary.txt` in `<save-dir>/<factory>/`
 
-Print (``--print factory`` or ``--print n_processes``):
+Print (`--print factory` or `--print n_processes`):
 
-- print the factory of the data set, or ``sampler.n_processes`` of the base
+- print the factory of the data set, or `sampler.n_processes` of the base
   config (1 if absent), for the shell script
 
 Run from the root directory:
@@ -85,8 +85,8 @@ def parse_args() -> argparse.Namespace:
     """Parse the command-line arguments.
 
     Returns:
-        The parsed arguments, with ``mode`` set to ``prepare``, ``collect``,
-        ``factory``, or ``n_processes``.
+        The parsed arguments, with `mode` set to `prepare`, `collect`,
+        `factory`, or `n_processes`.
     """
     parser = argparse.ArgumentParser(
         description="Prepare or collect MCMC runs at the representative points "
@@ -151,7 +151,7 @@ def read_record(data_dir: Path) -> dict[str, Any]:
         data_dir: Directory of the generated data set.
 
     Returns:
-        The content of the record, whose ``factory`` entry names the factory.
+        The content of the record, whose `factory` entry names the factory.
 
     Raises:
         FileNotFoundError: If there is not exactly one record file.
@@ -171,7 +171,7 @@ def read_n_processes(base_config: Path) -> int:
         base_config: Path of the TOML config.
 
     Returns:
-        ``sampler.n_processes``, or 1 if absent, as ``data-factory mcmc`` does.
+        `sampler.n_processes`, or 1 if absent, as `data-factory mcmc` does.
     """
     data = tomllib.loads(base_config.read_text())
     return int(data.get("sampler", {}).get("n_processes", 1))
@@ -185,7 +185,7 @@ def read_representative_points(
     Args:
         data_dir: Directory of the generated data set.
         record: Content of the record of the data set.
-        subset: Subset name of the record, such as ``test``.
+        subset: Subset name of the record, such as `test`.
 
     Returns:
         The parameter names, the absolute rows in the split's params file, and
@@ -217,14 +217,14 @@ def read_representative_points(
 
 
 def format_true_sampled_params(names: list[str], sampled_params: np.ndarray) -> str:
-    """Format sampled params as the TOML ``true_sampled_params`` line.
+    """Format sampled params as the TOML `true_sampled_params` line.
 
     Args:
         names: Parameter names.
         sampled_params: Sampled params, shape `(n_sampled_params,)`.
 
     Returns:
-        The line ``true_sampled_params = { name = value, ... }``, with TOML floats.
+        The line `true_sampled_params = { name = value, ... }`, with TOML floats.
     """
     # repr of a python float is a valid toml float and round-trips exactly
     entries = ", ".join(
@@ -273,8 +273,8 @@ def write_point_config(base_text: str, line: str, path: Path) -> None:
 
     Args:
         base_text: Content of the base config file, checked by
-            ``check_base_config``.
-        line: The ``true_sampled_params`` line of the point.
+            `check_base_config`.
+        line: The `true_sampled_params` line of the point.
         path: Path of the config file to write.
 
     Raises:
@@ -312,7 +312,7 @@ def prepare(
     Args:
         args: The parsed arguments.
         record: Content of the record of the data set.
-        run_dir: Directory of the runs, ``<save-dir>/<factory>``.
+        run_dir: Directory of the runs, `<save-dir>/<factory>`.
         index_path: Path of the index file.
     """
     names, rows, sampled_params = read_representative_points(
@@ -360,12 +360,12 @@ def run_status(run_dir: Path, factory: str, run_name: str) -> str:
     """Return the status of a run from its files.
 
     Args:
-        run_dir: Directory of the runs, ``<save-dir>/<factory>``.
+        run_dir: Directory of the runs, `<save-dir>/<factory>`.
         factory: Factory name.
         run_name: Run name.
 
     Returns:
-        ``complete``, ``failed (exit <code>)``, ``interrupted``, or ``not run``.
+        `complete`, `failed (exit <code>)`, `interrupted`, or `not run`.
     """
     # the chain sidecar is written last, so it exists only for a complete run
     if (run_dir / f"{factory}_mcmc_{run_name}_chain.json").exists():
@@ -400,10 +400,10 @@ def format_number(value: float | None) -> str:
     """Format a number for the summary table.
 
     Args:
-        value: The number, or ``None`` for a missing value.
+        value: The number, or `None` for a missing value.
 
     Returns:
-        The number with four significant digits, or ``-``.
+        The number with four significant digits, or `-`.
     """
     return "-" if value is None else f"{value:.4g}"
 
@@ -507,7 +507,7 @@ def collect(
     Args:
         args: The parsed arguments.
         factory: Factory name.
-        run_dir: Directory of the runs, ``<save-dir>/<factory>``.
+        run_dir: Directory of the runs, `<save-dir>/<factory>`.
         index_path: Path of the index file.
     """
     index = json.loads(index_path.read_text())

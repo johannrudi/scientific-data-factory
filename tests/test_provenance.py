@@ -48,10 +48,10 @@ def module_level_accept(param: np.ndarray) -> np.ndarray:
 
 
 def main_copy() -> types.FunctionType:
-    """Return a copy of ``module_level_accept`` that claims to live in ``__main__``.
+    """Return a copy of `module_level_accept` that claims to live in `__main__`.
 
     Returns:
-        The copied function with ``__module__ == "__main__"``.
+        The copied function with `__module__ == "__main__"`.
     """
     f = module_level_accept
     copy = types.FunctionType(f.__code__, f.__globals__, name=f.__name__)
@@ -64,7 +64,7 @@ def nested() -> types.FunctionType:
     """Return a nested function.
 
     Returns:
-        A function whose qualified name contains ``<locals>``.
+        A function whose qualified name contains `<locals>`.
     """
 
     def inner(param: np.ndarray) -> np.ndarray:
@@ -296,8 +296,8 @@ def toy_record(save_dir: Path, spec: FactorySpec) -> dict[str, Any]:
     """Run finalize of a toy spec on existing data and return its record.
 
     Args:
-        save_dir: Save directory with the data of ``toy all``.
-        spec: Spec passed to ``cli.run``.
+        save_dir: Save directory with the data of `toy all`.
+        spec: Spec passed to `cli.run`.
 
     Returns:
         The record.
@@ -378,7 +378,7 @@ def git(repo: Path, *args: str) -> None:
 
 
 def init_repo(repo: Path) -> Path:
-    """Create a git repository with one committed file ``a.txt``.
+    """Create a git repository with one committed file `a.txt`.
 
     Args:
         repo: Directory to create.

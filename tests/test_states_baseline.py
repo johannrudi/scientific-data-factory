@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests that freeze the output of the serial ``states`` stage.
+"""Tests that freeze the output of the serial `states` stage.
 
 The values were generated before the stage was parallelized and guard that the
 output does not depend on how the rows are computed. The deterministic models
 ignore the random generator, so the stochastic factories pin the generator key
-``rng_for(seed, split, STATES_STAGE, i // n_replicas, i % n_replicas)``.
+`rng_for(seed, split, STATES_STAGE, i // n_replicas, i % n_replicas)`.
 """
 
 import sys
@@ -37,7 +37,7 @@ STOCHASTIC = [n for n, s in FACTORIES.items() if type(s.model).stochastic]
 
 # freeze values generated with SciPy 1.18.1 and NumPy 2.5.3 and reproduced exactly
 # with SciPy 1.17.1 and NumPy 2.4.6; regenerate them with
-# ``uv run python tests/test_states_baseline.py`` on the serial code only;
+# `uv run python tests/test_states_baseline.py` on the serial code only;
 # each entry maps (row, time index) to the values of the state variables
 Frozen = dict[tuple[int, int], list[float]]
 FROZEN_DETERMINISTIC: dict[str, Frozen] = {
@@ -99,16 +99,16 @@ FROZEN_STOCHASTIC: dict[str, Frozen] = {
 def run_states(
     spec: FactorySpec, n_replicas: int, save_dir: Path
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Run the serial ``params`` and ``states`` stages of the baseline.
+    """Run the serial `params` and `states` stages of the baseline.
 
     Args:
-        spec: Factory spec; its model runs on ``NT`` time points.
+        spec: Factory spec; its model runs on `NT` time points.
         n_replicas: Replicas per sample.
         save_dir: Root directory of the generated files.
 
     Returns:
-        The states array of shape ``(N_SAMPLES * n_replicas, n_state_vars, NT)``
-        and the sidecar of the ``states`` file.
+        The states array of shape `(N_SAMPLES * n_replicas, n_state_vars, NT)`
+        and the sidecar of the `states` file.
     """
     spec = with_nt(spec, NT)
     runconfig = RunConfig(
@@ -128,11 +128,11 @@ def pick(states: np.ndarray, rows: tuple[int, ...]) -> Frozen:
     """Pick rows and time indices of a states array.
 
     Args:
-        states: States of shape ``(rows, n_state_vars, NT)``.
+        states: States of shape `(rows, n_state_vars, NT)`.
         rows: Rows to pick.
 
     Returns:
-        The values of the state variables per ``(row, time index)``.
+        The values of the state variables per `(row, time index)`.
     """
     return {(i, t): [float(v) for v in states[i, :, t]] for i in rows for t in INDICES}
 
@@ -141,8 +141,8 @@ def assert_matches(states: np.ndarray, frozen: Frozen, rtol: float) -> None:
     """Check picked entries of a states array against frozen values.
 
     Args:
-        states: States of shape ``(rows, n_state_vars, NT)``.
-        frozen: Frozen values per ``(row, time index)``, from ``pick``.
+        states: States of shape `(rows, n_state_vars, NT)`.
+        frozen: Frozen values per `(row, time index)`, from `pick`.
         rtol: Relative tolerance.
     """
     assert frozen, "no frozen values"
@@ -184,7 +184,7 @@ def test_stochastic_states_match_frozen(name: str, tmp_path: Path) -> None:
 def run_states_to_stderr(
     spec: FactorySpec, n_replicas: int, save_dir: Path
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Run ``run_states`` with the stage output on stderr, so stdout holds only constants.
+    """Run `run_states` with the stage output on stderr, so stdout holds only constants.
 
     Args:
         spec: Factory spec.
@@ -192,7 +192,7 @@ def run_states_to_stderr(
         save_dir: Root directory of the generated files.
 
     Returns:
-        The result of ``run_states``.
+        The result of `run_states`.
     """
     with redirect_stdout(sys.stderr):
         return run_states(spec, n_replicas, save_dir)
@@ -202,7 +202,7 @@ def print_entries(frozen: Frozen, indent: str) -> None:
     """Print the entries of a frozen dict, one line each.
 
     Args:
-        frozen: Frozen values per ``(row, time index)``.
+        frozen: Frozen values per `(row, time index)`.
         indent: Indentation of every line.
     """
     for key, values in frozen.items():

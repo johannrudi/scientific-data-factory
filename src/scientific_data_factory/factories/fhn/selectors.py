@@ -39,14 +39,14 @@ def select_indices(data: DatasetSlice, rng: np.random.Generator) -> dict[str, In
 
     Subsets without targets (e.g. an extra split) get no index sets. If two
     targets select the same sample, a warning is printed and the subset gets no
-    ``representative`` set.
+    `representative` set.
 
     Args:
         data: Dataset slice of one subset.
         rng: Random number generator; unused.
 
     Returns:
-        ``{"representative": index set}``, or ``{}`` for a subset without
+        `{"representative": index set}`, or `{}` for a subset without
         targets or with a duplicate selection.
     """
     del rng  # unused

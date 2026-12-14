@@ -26,13 +26,13 @@ def rng_for(
     Args:
         seed: Base seed of the factory.
         split: Split or subset name.
-        stage: Stage number, ``PARAMS_STAGE``, ``STATES_STAGE``,
-            ``FINALIZE_STAGE``, or ``POSTERIOR_STAGE``.
-        sample: Sample index; ``None`` for a generator shared by the whole stage.
+        stage: Stage number, `PARAMS_STAGE`, `STATES_STAGE`,
+            `FINALIZE_STAGE`, or `POSTERIOR_STAGE`.
+        sample: Sample index; `None` for a generator shared by the whole stage.
         replica: Replica index of the sample.
 
     Returns:
-        A ``numpy.random.Generator`` seeded from the key.
+        A `numpy.random.Generator` seeded from the key.
     """
     key = [seed, zlib.crc32(split.encode()), stage]
     if sample is not None:

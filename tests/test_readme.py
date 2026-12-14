@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests that ``tests/README.md`` lists every test of this folder; also a script.
+"""Tests that `tests/README.md` lists every test of this folder; also a script.
 
-Under pytest, ``test_readme_lists_every_test`` fails while the README is out of
+Under pytest, `test_readme_lists_every_test` fails while the README is out of
 date. Run as a script from the repository root:
 
     uv run python tests/test_readme.py          # check README.md, exit 1 on a mismatch
@@ -12,7 +12,7 @@ date. Run as a script from the repository root:
 
 The check expects one section ``### `test_<name>.py` `` per test file and, below
 it, one table row ``| `test_<function>` | ... |`` per test function of that file;
-a test method of a ``Test*`` class is listed as ``TestClass.test_<method>``. Lines
+a test method of a `Test*` class is listed as `TestClass.test_<method>`. Lines
 inside fenced code blocks are ignored, and the order of the rows is not checked.
 """
 
@@ -30,14 +30,14 @@ FUNCTION_TYPES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def collect_tests(tests_dir: Path) -> dict[str, list[tuple[str, str]]]:
-    """Collect the test functions and ``Test*`` class methods of every test file.
+    """Collect the test functions and `Test*` class methods of every test file.
 
     Args:
-        tests_dir: Folder with the ``test_*.py`` files.
+        tests_dir: Folder with the `test_*.py` files.
 
     Returns:
-        Per file name, in sorted order, the ``(test name, docstring)`` pairs in
-        source order, with ``TestClass.test_method`` as the name of a method; a
+        Per file name, in sorted order, the `(test name, docstring)` pairs in
+        source order, with `TestClass.test_method` as the name of a method; a
         missing docstring is an empty string.
     """
     result: dict[str, list[tuple[str, str]]] = {}
@@ -65,7 +65,7 @@ def parse_readme(readme: Path) -> list[tuple[str, list[str]]]:
         readme: Path of the README.
 
     Returns:
-        One ``(file name, test names)`` pair per test file section, in README
+        One `(file name, test names)` pair per test file section, in README
         order; a file with two sections appears twice.
     """
     sections: list[tuple[str, list[str]]] = []
@@ -93,9 +93,9 @@ def check(
     """Compare the collected tests with the README sections.
 
     Args:
-        tests: Tests per file, as returned by ``collect_tests``.
+        tests: Tests per file, as returned by `collect_tests`.
         sections: Sections and their listed tests, as returned by
-            ``parse_readme``.
+            `parse_readme`.
 
     Returns:
         One message per problem; empty if the README matches the tests.
@@ -134,11 +134,11 @@ def main(argv: list[str] | None = None) -> int:
     """Print the tests or check the README.
 
     Args:
-        argv: Command line arguments without the program name; ``None`` reads
-            ``sys.argv``.
+        argv: Command line arguments without the program name; `None` reads
+            `sys.argv`.
 
     Returns:
-        Exit status: 0 if the README matches (or with ``--list``), 1 otherwise.
+        Exit status: 0 if the README matches (or with `--list`), 1 otherwise.
     """
     parser = argparse.ArgumentParser(
         description="List the tests and check that README.md matches them."

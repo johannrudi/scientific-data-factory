@@ -25,20 +25,20 @@ def solve_ode(
 ) -> np.ndarray:
     """Integrate an ODE and evaluate it at the given time points.
 
-    Wrapper for ``scipy.integrate.solve_ivp`` with error checking.
+    Wrapper for `scipy.integrate.solve_ivp` with error checking.
 
     Args:
-        rhs: Right-hand side ``f(t, y)``, wrapped into a function checking
-            for NaN's and Inf's, ``fun`` of ``scipy.integrate.solve_ivp``.
-        y0: Initial state, ``y0`` of ``scipy.integrate.solve_ivp``.
+        rhs: Right-hand side `f(t, y)`, wrapped into a function checking
+            for NaN's and Inf's, `fun` of `scipy.integrate.solve_ivp`.
+        y0: Initial state, `y0` of `scipy.integrate.solve_ivp`.
         timesteps_eval: Increasing time points; the first and last bound the
-            integration, ``t_eval`` of ``scipy.integrate.solve_ivp``.
-        method: Method name of ``scipy.integrate.solve_ivp``.
-        rtol: Relative tolerance, ``rtol`` of ``scipy.integrate.solve_ivp``.
-        atol: Absolute tolerance, ``atol`` of ``scipy.integrate.solve_ivp``.
+            integration, `t_eval` of `scipy.integrate.solve_ivp`.
+        method: Method name of `scipy.integrate.solve_ivp`.
+        rtol: Relative tolerance, `rtol` of `scipy.integrate.solve_ivp`.
+        atol: Absolute tolerance, `atol` of `scipy.integrate.solve_ivp`.
 
     Returns:
-        The solution of shape ``(n_state_vars, len(timesteps_eval))``.
+        The solution of shape `(n_state_vars, len(timesteps_eval))`.
 
     Raises:
         SimulationError: If the solver reports failure or the right-hand side
@@ -46,7 +46,7 @@ def solve_ode(
     """
 
     def checked_rhs(t: float, y: np.ndarray) -> np.ndarray:
-        """Return ``rhs(t, y)`` unchanged, raising if it is not finite."""
+        """Return `rhs(t, y)` unchanged, raising if it is not finite."""
         dy = rhs(t, y)
         if not np.all(np.isfinite(dy)):
             raise SimulationError(

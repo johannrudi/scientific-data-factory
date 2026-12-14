@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests for the MCMC run config, its checks, and the run of ``mcmc.py``."""
+"""Tests for the MCMC run config, its checks, and the run of `mcmc.py`."""
 
 import dataclasses
 import re
@@ -72,10 +72,10 @@ def fake_sampler(
     minus_inf: tuple[int, int] | None = None,
     on_call: Callable[[], None] | None = None,
 ) -> Callable[..., SamplerResult]:
-    """Return a stand-in for ``run_sampler`` with a random result of the tiny layout.
+    """Return a stand-in for `run_sampler` with a random result of the tiny layout.
 
-    ``minus_inf`` is ``(chain, n)``: the first ``n`` log posterior entries of
-    that chain become ``-inf``. ``on_call`` runs first when the stand-in is
+    `minus_inf` is `(chain, n)`: the first `n` log posterior entries of
+    that chain become `-inf`. `on_call` runs first when the stand-in is
     called.
     """
 
@@ -101,13 +101,13 @@ def fake_sampler(
 
 
 def prepared(config_path: Path) -> McmcRun:
-    """Load a config file for ``fhn`` and prepare its run."""
+    """Load a config file for `fhn` and prepare its run."""
     return prepare_mcmc(FHN_SPEC, load_mcmc_config(config_path, FHN_SPEC))
 
 
 @pytest.fixture(scope="module")
 def tiny_run(tmp_path_factory: pytest.TempPathFactory) -> TinyRun:
-    """Run the tiny ``fhn`` config once with emcee and write its files."""
+    """Run the tiny `fhn` config once with emcee and write its files."""
     directory = tmp_path_factory.mktemp("tiny")
     config_path = write_mcmc_config(directory)
     save_dir = directory / "out"
@@ -496,7 +496,7 @@ def test_run_with_frozen_walker_writes_sidecar(
 ) -> None:
     """Check that one constant chain is written, counted, and warned about.
 
-    Chain 1 also has 3 log posterior entries of ``-inf``, which the ``logpost``
+    Chain 1 also has 3 log posterior entries of `-inf`, which the `logpost`
     sidecar counts in that chain's column only. The stand-in sampler rewrites
     the config file, so the sidecars show that it was read before sampling.
     """
@@ -528,7 +528,7 @@ def test_run_with_frozen_walker_writes_sidecar(
 
 
 def test_stride_table_equals_integer(tmp_path: Path) -> None:
-    """Check that ``stride = { timesteps = 10 }`` gives the config of ``stride = 10``."""
+    """Check that `stride = { timesteps = 10 }` gives the config of `stride = 10`."""
     text = TINY_MCMC_CONFIG.replace("stride = 10", "stride = { timesteps = 10 }")
     table = load_mcmc_config(write_mcmc_config(tmp_path, text, "table.toml"), FHN_SPEC)
     integer = load_mcmc_config(write_mcmc_config(tmp_path), FHN_SPEC)
@@ -559,7 +559,7 @@ TOY_FILE_CONFIG = TOY_MCMC_CONFIG.replace(
 
 
 def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> None:
-    """Check an inline array and a ``.npy`` file give the same flat true_sampled_params."""
+    """Check an inline array and a `.npy` file give the same flat true_sampled_params."""
     np.save(tmp_path / "w.npy", TOY_W)
     inline = load_mcmc_config(
         write_mcmc_config(tmp_path, TOY_MCMC_CONFIG, "inline.toml"), TOY_SPEC

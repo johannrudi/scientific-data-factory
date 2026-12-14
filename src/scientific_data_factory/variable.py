@@ -7,8 +7,8 @@
 A `Variable` is one named quantity with one or more values that are supported on a grid.
 `Variable(name)` is a scalar where the grid is empty.
 
-A ``VariableLayout`` concatenates variables in order, each flattened in C row-major
-order, into a flat vector of length ``flat_size``.
+A `VariableLayout` concatenates variables in order, each flattened in C row-major
+order, into a flat vector of length `flat_size`.
 """
 
 from collections.abc import Mapping
@@ -50,7 +50,7 @@ class Variable:
         """Return the JSON form, a column entry of a sidecar.
 
         Returns:
-            ``{"name": ..., "grid": grid.record()}``.
+            `{"name": ..., "grid": grid.record()}`.
         """
         return {"name": self.name, "grid": self.grid.record()}
 
@@ -102,7 +102,7 @@ class VariableLayout:
 
         Args:
             values: Values by variable name.
-            label: What the values are, for the error message, e.g. ``"mean"``.
+            label: What the values are, for the error message, e.g. `"mean"`.
 
         Raises:
             ValueError: If the keys differ from the variable names.
@@ -116,13 +116,13 @@ class VariableLayout:
         """Split flat vectors into the variables.
 
         Args:
-            flat: Flat vectors, shape ``(..., flat_size)``.
+            flat: Flat vectors, shape `(..., flat_size)`.
 
         Returns:
-            A view of shape ``(..., *grid.shape)`` per variable name, in order.
+            A view of shape `(..., *grid.shape)` per variable name, in order.
 
         Raises:
-            ValueError: If the last axis of ``flat`` does not have ``flat_size``
+            ValueError: If the last axis of `flat` does not have `flat_size`
                 entries.
         """
         flat = np.asarray(flat)
@@ -139,17 +139,17 @@ class VariableLayout:
         }
 
     def flatten(self, values: Mapping[str, ArrayLike]) -> np.ndarray:
-        """Concatenate the variables into flat vectors, the inverse of ``unflatten``.
+        """Concatenate the variables into flat vectors, the inverse of `unflatten`.
 
         Args:
-            values: Array per variable name, shape ``(..., *grid.shape)`` with
+            values: Array per variable name, shape `(..., *grid.shape)` with
                 the same leading axes for every variable.
 
         Returns:
-            The flat vectors, shape ``(..., flat_size)``.
+            The flat vectors, shape `(..., flat_size)`.
 
         Raises:
-            ValueError: If the names of ``values`` differ from the variable
+            ValueError: If the names of `values` differ from the variable
                 names, an array does not end in its variable's grid shape, or
                 the leading axes differ.
         """
@@ -179,18 +179,18 @@ class VariableLayout:
         """Give each element of a variable its variable's value, in flat vectors.
 
         Each value is broadcast to its variable's grid shape, and the result is
-        flattened as by ``flatten``.
+        flattened as by `flatten`.
 
         Args:
-            values: Value per variable name, shape ``(...)`` with the same
-                leading axes for every variable, e.g. ``()`` for a scalar or
-                ``(2,)`` for a pair.
+            values: Value per variable name, shape `(...)` with the same
+                leading axes for every variable, e.g. `()` for a scalar or
+                `(2,)` for a pair.
 
         Returns:
-            The flat vectors, shape ``(..., flat_size)``.
+            The flat vectors, shape `(..., flat_size)`.
 
         Raises:
-            ValueError: If the names of ``values`` differ from the variable
+            ValueError: If the names of `values` differ from the variable
                 names or the leading axes differ.
         """
         self.check_keys(values, "values")

@@ -83,10 +83,10 @@ def _stage_fields(stage: str) -> tuple[str, ...]:
     """Return the spec fields a stage depends on.
 
     Args:
-        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+        stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
-        ``STAGE_SPEC_FIELDS[stage]``.
+        `STAGE_SPEC_FIELDS[stage]`.
 
     Raises:
         ValueError: If the stage is unknown.
@@ -103,11 +103,11 @@ def stage_tag(spec: FactorySpec, stage: str) -> tuple[str, ...]:
 
     Args:
         spec: Factory spec.
-        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+        stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
         The tags of the `Tagger` members among the stage's spec fields, in the
-        order of ``STAGE_SPEC_FIELDS[stage]``.
+        order of `STAGE_SPEC_FIELDS[stage]`.
 
     Raises:
         ValueError: If the stage is unknown or a tag is invalid.
@@ -121,15 +121,15 @@ def stage_tag(spec: FactorySpec, stage: str) -> tuple[str, ...]:
 
 
 def stage_records(spec: FactorySpec, stage: str) -> dict[str, Any]:
-    """Return the records of a stage's components, the sidecar's ``components``.
+    """Return the records of a stage's components, the sidecar's `components`.
 
     Args:
         spec: Factory spec.
-        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+        stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
-        ``record()`` per spec field whose value is a `Recorder`, in the order
-        of ``STAGE_SPEC_FIELDS[stage]``.
+        `record()` per spec field whose value is a `Recorder`, in the order
+        of `STAGE_SPEC_FIELDS[stage]`.
 
     Raises:
         ValueError: If the stage is unknown or a float is not finite.
@@ -148,11 +148,11 @@ def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:
 
     Args:
         spec: Factory spec of the run, with its settings applied.
-        stage: Stage name, a key of ``STAGE_SPEC_FIELDS``.
+        stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
         Hex digest of the sorted, compact JSON of the spec type and the
-        stage's fields of ``spec_to_dict(spec)``.
+        stage's fields of `spec_to_dict(spec)`.
 
     Raises:
         ValueError: If the stage is unknown or a float is not finite.
@@ -172,7 +172,7 @@ def stage_spec_hashes(spec: FactorySpec) -> dict[str, str]:
         spec: Factory spec.
 
     Returns:
-        ``stage_spec_sha256(spec, stage)`` per stage of ``STAGE_SPEC_FIELDS``.
+        `stage_spec_sha256(spec, stage)` per stage of `STAGE_SPEC_FIELDS`.
 
     Raises:
         ValueError: If a float is not finite.
@@ -185,7 +185,7 @@ def _git(directory: Path, *args: str) -> bytes:
     """Run a git command in a directory.
 
     Args:
-        directory: Directory passed as ``git -C``.
+        directory: Directory passed as `git -C`.
         *args: Git arguments.
 
     Returns:
@@ -207,12 +207,12 @@ def git_state(directory: Path) -> dict[str, Any]:
         directory: Directory inside the repository.
 
     Returns:
-        Dict with ``git_commit`` (full hash), ``git_dirty`` (uncommitted changes
-        in tracked files), ``git_diff_sha256`` (sha256 of a binary
-        ``git diff HEAD`` that does not depend on color, external diff,
-        textconv, prefix, or relative settings, if dirty, else ``None``), and
-        ``git_untracked`` (untracked paths, unquoted, non-UTF-8 bytes
-        backslash-escaped); all ``None`` if git or the repository is unavailable, with
+        Dict with `git_commit` (full hash), `git_dirty` (uncommitted changes
+        in tracked files), `git_diff_sha256` (sha256 of a binary
+        `git diff HEAD` that does not depend on color, external diff,
+        textconv, prefix, or relative settings, if dirty, else `None`), and
+        `git_untracked` (untracked paths, unquoted, non-UTF-8 bytes
+        backslash-escaped); all `None` if git or the repository is unavailable, with
         a warning on stderr.
     """
     try:
@@ -247,10 +247,10 @@ def git_state(directory: Path) -> dict[str, Any]:
 
 
 def _uv_lock_sha256() -> str | None:
-    """Return the sha256 of the first ``uv.lock`` above this module.
+    """Return the sha256 of the first `uv.lock` above this module.
 
     Returns:
-        Hex digest, or ``None`` if no ``uv.lock`` is found.
+        Hex digest, or `None` if no `uv.lock` is found.
     """
     for parent in (_SOURCE_DIR, *_SOURCE_DIR.parents):
         lock = parent / "uv.lock"
@@ -263,9 +263,9 @@ def software_info() -> dict[str, Any]:
     """Return the git state, lock file hash, and versions of the software.
 
     Returns:
-        Dict with the four keys of ``git_state`` followed by ``uv_lock_sha256``,
-        ``scientific-data-factory``, ``python``, ``numpy``, ``scipy``, and
-        ``platform``.
+        Dict with the four keys of `git_state` followed by `uv_lock_sha256`,
+        `scientific-data-factory`, `python`, `numpy`, `scipy`, and
+        `platform`.
     """
     return {
         **git_state(_SOURCE_DIR),
@@ -284,22 +284,22 @@ def git_state_differs(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     """Return whether two software records have a different git state.
 
     Args:
-        a: First ``software`` dict.
-        b: Second ``software`` dict.
+        a: First `software` dict.
+        b: Second `software` dict.
 
     Returns:
-        ``True`` if ``git_commit``, ``git_dirty``, or ``git_diff_sha256`` differ.
+        `True` if `git_commit`, `git_dirty`, or `git_diff_sha256` differ.
     """
     return any(a.get(key) != b.get(key) for key in _COMPARED_GIT_KEYS)
 
 
 def confirm_clean_tree(stage: str, allow_dirty: bool) -> None:
-    """Warn on a dirty tree and, for ``all`` and ``mcmc``, ask for confirmation.
+    """Warn on a dirty tree and, for `all` and `mcmc`, ask for confirmation.
 
     Args:
-        stage: Stage or command name; only ``all`` and ``mcmc`` ask.
+        stage: Stage or command name; only `all` and `mcmc` ask.
         allow_dirty: Skip the question; the warning still prints. The variable
-            ``DATA_FACTORY_ALLOW_DIRTY=1`` has the same effect.
+            `DATA_FACTORY_ALLOW_DIRTY=1` has the same effect.
 
     Raises:
         SystemExit: If the question cannot be asked without a terminal or the

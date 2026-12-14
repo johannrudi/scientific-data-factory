@@ -16,15 +16,15 @@ from scientific_data_factory.variable import Variable
 
 @dataclass(frozen=True)
 class Lorenz63(TimeModel):
-    """Lorenz-63 system with state ``(x, y, z)``.
+    """Lorenz-63 system with state `(x, y, z)`.
 
     Attributes:
-        initial_condition: Initial state ``(x, y, z)``.
-        rtol: Relative tolerance of the ODE solver, default ``1e-6``.
-        atol: Absolute tolerance of the ODE solver, default ``1e-9``. The
+        initial_condition: Initial state `(x, y, z)`.
+        rtol: Relative tolerance of the ODE solver, default `1e-6`.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`. The
             defaults keep the solver error below a tenth of a 5 % noise level
             across the prior over the predictability horizon (checked for
-            ``t < 5`` in the tolerance check of plan 2026.002 M2); see the
+            `t < 5` in the tolerance check of plan 2026.002 M2); see the
             factory README for longer horizons.
     """
 
@@ -36,7 +36,7 @@ class Lorenz63(TimeModel):
         """Validate the grid and the solver tolerances.
 
         Raises:
-            ValueError: If the grid is no time grid or ``rtol`` or ``atol`` is
+            ValueError: If the grid is no time grid or `rtol` or `atol` is
                 not positive.
         """
         super().__post_init__()
@@ -81,11 +81,11 @@ class Lorenz63(TimeModel):
 
         Args:
             t: Current time (unused).
-            y: Current state vector ``[x, y, z]``.
+            y: Current state vector `[x, y, z]`.
             params: Full parameter vector `[sigma, rho, beta]`.
 
         Returns:
-            The time derivative ``[dx/dt, dy/dt, dz/dt]``.
+            The time derivative `[dx/dt, dy/dt, dz/dt]`.
         """
         del t  # unused
         x_dt = params[0] * (y[1] - y[0])
@@ -101,7 +101,7 @@ class Lorenz63(TimeModel):
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
-            Trajectory of shape ``(3, nt)`` on the axis ``timesteps``.
+            Trajectory of shape `(3, nt)` on the axis `timesteps`.
 
         Raises:
             SimulationError: If the solver fails.

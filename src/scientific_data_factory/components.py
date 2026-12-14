@@ -79,7 +79,7 @@ class Settable(Protocol):
 
 
 def _callable_name(value: Any, path: str) -> str:
-    """Return ``"module:qualname"`` of a callable with a stable name.
+    """Return `"module:qualname"` of a callable with a stable name.
 
     Args:
         value: Callable to name.
@@ -90,7 +90,7 @@ def _callable_name(value: Any, path: str) -> str:
 
     Raises:
         TypeError: If the callable is a bound method, not a plain function, a
-            lambda, a nested function, or defined in ``__main__``.
+            lambda, a nested function, or defined in `__main__`.
     """
     if inspect.ismethod(value):
         raise TypeError(f"field {path!r}: bound method {value!r} has no stable name")
@@ -121,7 +121,7 @@ def _child(path: str, name: str) -> str:
         name: Field name.
 
     Returns:
-        ``name`` at the top level, else ``path.name``.
+        `name` at the top level, else `path.name`.
     """
     return f"{path}.{name}" if path else name
 
@@ -130,9 +130,9 @@ def to_record(value: Any, path: str = "") -> Any:
     """Convert a value to JSON-serializable data.
 
     A `Recorder` gives its own `record()`; any other dataclass instance becomes
-    ``{"type": "module:qualname", **init fields}``; tuples and lists become
+    `{"type": "module:qualname", **init fields}`; tuples and lists become
     lists, mappings dicts with string keys, paths strings, numpy values Python
-    values, and callables ``"module:qualname"``.
+    values, and callables `"module:qualname"`.
 
     Args:
         value: Value to convert.
@@ -179,14 +179,14 @@ def to_record(value: Any, path: str = "") -> Any:
 def record_fields(value: Any, path: str = "") -> dict[str, Any]:
     """Record a dataclass instance by its class and its init fields.
 
-    Fields with ``init=False`` are skipped: the other fields determine them.
+    Fields with `init=False` are skipped: the other fields determine them.
 
     Args:
         value: Dataclass instance.
         path: Field path for error messages.
 
     Returns:
-        ``{"type": "module:qualname", **converted init fields}``.
+        `{"type": "module:qualname", **converted init fields}`.
 
     Raises:
         ValueError: If a float is not finite.
@@ -214,7 +214,7 @@ class Component(ABC):
         """Return the class and the init fields as JSON-serializable data.
 
         Returns:
-            ``record_fields(self)``.
+            `record_fields(self)`.
         """
         return record_fields(self)
 
@@ -224,7 +224,7 @@ def check_frozen(value: Any, path: str = "") -> None:
 
     Walks dataclass fields, tuples, lists, and mapping values. A component and
     every dataclass met on the way must carry its own
-    ``@dataclass(frozen=True)``; a subclass without the decorator would treat
+    `@dataclass(frozen=True)`; a subclass without the decorator would treat
     its new annotations as class attributes and leave them out of the record.
 
     Args:
@@ -233,7 +233,7 @@ def check_frozen(value: Any, path: str = "") -> None:
 
     Raises:
         TypeError: If a component or a nested dataclass is not decorated with
-            ``@dataclass(frozen=True)`` itself.
+            `@dataclass(frozen=True)` itself.
     """
     if isinstance(value, (tuple, list)):
         for i, item in enumerate(value):

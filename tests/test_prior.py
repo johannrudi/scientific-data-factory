@@ -106,7 +106,7 @@ def test_gaussian_sample_shape_and_determinism() -> None:
 
 
 def test_gaussian_scalar_draws_are_unchanged() -> None:
-    """Check that scalar variables draw ``rng.normal(mean, stddev, (n, d))``."""
+    """Check that scalar variables draw `rng.normal(mean, stddev, (n, d))`."""
     prior = GaussianPrior(VARIABLES, MEAN, STDDEV)
     out = prior.sample(20, np.random.default_rng(3), "train")
     expected = np.random.default_rng(3).normal(
@@ -139,7 +139,7 @@ def test_gaussian_array_mean_and_std_per_variable() -> None:
 
 
 def test_gaussian_array_log_density_matches_scipy() -> None:
-    """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
+    """Check log density differences against the sum of `scipy.stats.norm.logpdf`."""
     prior = GaussianPrior(ARRAY_VARIABLES, ARRAY_MEAN, ARRAY_STDDEV)
     mean = per_element(ARRAY_MEAN, ARRAY_SIZES)
     std = per_element(ARRAY_STDDEV, ARRAY_SIZES)
@@ -324,7 +324,7 @@ def test_field_sample_shape_and_covariance() -> None:
 
 
 def test_field_log_density_matches_dense_solve() -> None:
-    """Check the log density against ``-0.5 r C^{-1} r`` from a dense solve."""
+    """Check the log density against `-0.5 r C^{-1} r` from a dense solve."""
     prior = GaussianFieldPrior(
         "f", FIELD_GRID, mean=1.0, stddev=2.0, nu=2.5, jitter=1e-6
     )
@@ -339,7 +339,7 @@ def test_field_log_density_matches_dense_solve() -> None:
 
 
 def test_field_on_time_grid() -> None:
-    """Check that a one-axis time grid carries a field of shape ``(Nt,)``."""
+    """Check that a one-axis time grid carries a field of shape `(Nt,)`."""
     prior = GaussianFieldPrior("f", time_grid(8, 0.5), nu=0.5)
     assert prior.parameters == (Variable("f", time_grid(8, 0.5)),)
     assert prior.sample(3, np.random.default_rng(0), "train").shape == (3, 8)
@@ -382,7 +382,7 @@ def _rbf_closed_form(kernel: str, r: float, d: int) -> float:
     """Return the radial profile of a kernel from its closed form.
 
     Args:
-        kernel: One of ``RBF_KERNELS``.
+        kernel: One of `RBF_KERNELS`.
         r: Scaled distance.
         d: Number of axes.
 
@@ -514,7 +514,7 @@ def test_rbf_sample_shape_and_determinism() -> None:
 
 
 def test_rbf_log_density_matches_scipy() -> None:
-    """Check log density differences against the sum of ``scipy.stats.norm.logpdf``."""
+    """Check log density differences against the sum of `scipy.stats.norm.logpdf`."""
     prior = rbf(("x",), (0.0,), (1.0,), (5,), stddev=1.5)
     sampled_params0, sampled_params1 = np.random.default_rng(1).normal(size=(2, 5))
 
@@ -578,7 +578,7 @@ RBF_VARIANCE_CASES = [
 def test_rbf_interior_variance_matches_constant(
     kernel: str, d: int, eps: float, margin: float, constant: float
 ) -> None:
-    """Check the interior field variance against ``stddev**2 eps**d C / prod(h)``."""
+    """Check the interior field variance against `stddev**2 eps**d C / prod(h)`."""
     axes = RBF_AXES[:d]
     prior = rbf(
         axes,
@@ -710,7 +710,7 @@ def test_rbf_lognormal_log_density() -> None:
 
 
 def test_rbf_lognormal_field_moments() -> None:
-    """Check the field's mean and variance against ``exp(s**2/2) A 1`` and ``A A^T``."""
+    """Check the field's mean and variance against `exp(s**2/2) A 1` and `A A^T`."""
     prior = rbf(
         ("x",),
         (-6.0,),
@@ -746,7 +746,7 @@ RBF_MEAN_CASES = [
 def test_rbf_halfnormal_interior_mean_matches_constant(
     kernel: str, d: int, eps: float, margin: float, constant: float
 ) -> None:
-    """Check the interior field mean against ``stddev sqrt(2/pi) eps**d M / prod(h)``."""
+    """Check the interior field mean against `stddev sqrt(2/pi) eps**d M / prod(h)`."""
     axes = RBF_AXES[:d]
     prior = rbf(
         axes,
@@ -766,7 +766,7 @@ def test_rbf_halfnormal_interior_mean_matches_constant(
 
 
 def test_rbf_on_time_grid() -> None:
-    """Check that a prior over ``timesteps`` gives a field of shape ``(Nt,)``."""
+    """Check that a prior over `timesteps` gives a field of shape `(Nt,)`."""
     prior = rbf(("timesteps",), (-1.0,), (5.0,), (4,), "wendland", 4.0)
     assert prior.field(np.ones(4), time_grid(8, 0.5)).shape == (8,)
 
@@ -783,7 +783,7 @@ def test_loaded_params_keeps_file_order(tmp_path: Path) -> None:
 
 
 def test_loaded_params_array_variable_uses_flat_size(tmp_path: Path) -> None:
-    """Check that the file of an array variable has ``flat_size`` columns."""
+    """Check that the file of an array variable has `flat_size` columns."""
     path = tmp_path / "p.npy"
     np.save(path, np.zeros((3, 7)), allow_pickle=False)
     prior = LoadedParams(ARRAY_VARIABLES, {"train": path}, stddev={"a": 1.0, "w": 2.0})

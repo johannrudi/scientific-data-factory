@@ -36,11 +36,11 @@ def _setting_token(name: str, value: Any) -> str:
         value: Setting value.
 
     Returns:
-        ``{name without underscores}{value}``, a float written with ``{:g}``.
+        `{name without underscores}{value}`, a float written with `{:g}`.
 
     Raises:
         ValueError: If a float has more than 6 significant digits and would
-            collide with another value under ``{:g}``.
+            collide with another value under `{:g}`.
     """
     if isinstance(value, float):
         text = f"{value:g}"
@@ -201,10 +201,10 @@ class Model(Component):
         """Return one token per setting, then the grid's tag.
 
         Returns:
-            The tokens ``{name without underscores}{value}`` and ``grid.tag()``.
+            The tokens `{name without underscores}{value}` and `grid.tag()`.
 
         Raises:
-            ValueError: If a float setting would collide under ``{:g}``.
+            ValueError: If a float setting would collide under `{:g}`.
         """
         tokens = [_setting_token(n, s.default) for n, s in self.settings().items()]
         return (*tokens, *self.grid.tag())
@@ -222,7 +222,7 @@ class TimeModel(Model):
         """Check the grid, then the declarations via the parent class.
 
         Raises:
-            ValueError: If the grid is not one uniform axis ``timesteps``, or a
+            ValueError: If the grid is not one uniform axis `timesteps`, or a
                 declaration is invalid.
         """
         if time_settings(self.grid) is None:

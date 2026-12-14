@@ -39,7 +39,7 @@ def sidecar_path(npy_path: Path) -> Path:
         npy_path: Path of the array.
 
     Returns:
-        The same path with the suffix ``.json`` in place of ``.npy``.
+        The same path with the suffix `.json` in place of `.npy`.
     """
     return npy_path.with_suffix(".json")
 
@@ -66,21 +66,21 @@ def write_sidecar(
         info: Description of the finished array, with its sha256.
         stage: Stage that wrote the array.
         columns: One variable per entry along the column axis of the array,
-            written as its record ``{"name", "grid"}``; empty for an array
+            written as its record `{"name", "grid"}`; empty for an array
             without a column axis.
-        summary: Dataset summary, ``None`` if there is none; its lists align
-            with ``columns``.
+        summary: Dataset summary, `None` if there is none; its lists align
+            with `columns`.
         inputs: File name and sha256 of every input.
         store_format: Format of the store that wrote the array.
         config: Config the array depends on.
-        seed: Seed description of the generator; ``None`` if none is used.
+        seed: Seed description of the generator; `None` if none is used.
         spec_sha256: Hash of the spec fields this artifact's stage depends on
-            (``provenance.stage_spec_sha256``), of the spec of the run.
+            (`provenance.stage_spec_sha256`), of the spec of the run.
         software: Git state and software versions.
-        started: UTC start time of the stage, ``YYYY-MM-DDTHH:MM:SSZ``.
+        started: UTC start time of the stage, `YYYY-MM-DDTHH:MM:SSZ`.
         duration_s: Duration of the stage in seconds.
-        shared: The file is shared by all splits; ``activity`` then has no
-            ``seed`` and no ``inputs``.
+        shared: The file is shared by all splits; `activity` then has no
+            `seed` and no `inputs`.
 
     Returns:
         The path of the sidecar.
@@ -122,8 +122,8 @@ class Provenance:
     """Provenance of one run, shared by its input checks and sidecars.
 
     Attributes:
-        started: UTC start time, ``YYYY-MM-DDTHH:MM:SSZ``.
-        t0: ``time.perf_counter()`` at the start.
+        started: UTC start time, `YYYY-MM-DDTHH:MM:SSZ`.
+        t0: `time.perf_counter()` at the start.
         spec_hashes: Per-stage hashes of the spec of the run.
         software: Git state and software versions of the current run.
     """
@@ -175,21 +175,21 @@ class Provenance:
     ) -> Path:
         """Write the sidecar of a finished array with this run's provenance.
 
-        The sidecar's ``spec_sha256`` is the spec hash of ``hash_stage``, or of
-        ``stage`` if ``hash_stage`` is ``None``.
+        The sidecar's `spec_sha256` is the spec hash of `hash_stage`, or of
+        `stage` if `hash_stage` is `None`.
 
         Args:
             info: Description of the finished array, with its sha256.
             store_format: Format of the store that wrote the array.
             stage: Stage that wrote the array.
-            hash_stage: Key of ``spec_hashes`` to record; ``None`` means ``stage``.
+            hash_stage: Key of `spec_hashes` to record; `None` means `stage`.
             columns: One variable per entry along the column axis of the array.
-            summary: Dataset summary, ``None`` if there is none.
+            summary: Dataset summary, `None` if there is none.
             inputs: File name and sha256 of every input.
             config: Config the array depends on.
-            seed: Seed description of the generator; ``None`` if none is used.
+            seed: Seed description of the generator; `None` if none is used.
             shared: The file is shared by all splits.
-            duration_s: Duration to record; ``None`` means the time elapsed now.
+            duration_s: Duration to record; `None` means the time elapsed now.
 
         Returns:
             The path of the sidecar.
@@ -269,10 +269,10 @@ def _lookup(data: Mapping[str, Any], key: str) -> Any:
 
     Args:
         data: Nested mappings.
-        key: Dotted key, e.g. ``"config.seed"``.
+        key: Dotted key, e.g. `"config.seed"`.
 
     Returns:
-        The value, or ``_MISSING``.
+        The value, or `_MISSING`.
     """
     value: Any = data
     for part in key.split("."):
@@ -318,10 +318,10 @@ def _format_git_state(software: Mapping[str, Any]) -> str:
     """Return a short description of a git state.
 
     Args:
-        software: ``software`` dict of a sidecar or the current run.
+        software: `software` dict of a sidecar or the current run.
 
     Returns:
-        ``unknown``, the commit prefix, or the commit prefix with the diff hash.
+        `unknown`, the commit prefix, or the commit prefix with the diff hash.
     """
     commit = software.get("git_commit")
     if commit is None:
@@ -340,7 +340,7 @@ def warn_git_state(
     Args:
         npy_path: Path of the input array.
         sidecar: Its sidecar.
-        software: ``software`` dict of the current run.
+        software: `software` dict of the current run.
     """
     recorded = sidecar.get("software", {})
     if git_state_differs(recorded, software):

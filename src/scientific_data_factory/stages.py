@@ -66,14 +66,14 @@ class RunConfig:
         split: Split name.
         n_samples: Number of distinct parameter samples.
         n_replicas: Replicas per sample; the files have
-            ``n_samples * n_replicas`` rows.
+            `n_samples * n_replicas` rows.
         seed: Base seed.
         save_dir: Root directory of the generated files.
-        dtype: Dtype of the saved ``params``, ``states``, and ``stats``.
+        dtype: Dtype of the saved `params`, `states`, and `stats`.
         dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
-        n_processes: Number of processes of the ``states`` stage; with one,
+        n_processes: Number of processes of the `states` stage; with one,
             the stage runs in the calling process.
     """
 
@@ -107,7 +107,7 @@ class RunConfig:
 
     @property
     def n_rows(self) -> int:
-        """Number of rows of every per-row array, ``n_samples * n_replicas``."""
+        """Number of rows of every per-row array, `n_samples * n_replicas`."""
         return self.n_samples * self.n_replicas
 
 
@@ -123,24 +123,24 @@ def _path(
         spec: Factory spec.
         runconfig: Run config.
         datatype: Datatype of the file.
-        **kwargs: Further keyword arguments of ``naming.file_name``.
+        **kwargs: Further keyword arguments of `naming.file_name`.
 
     Returns:
-        The path ``{save_dir}/{name}/{file name}`` with the store's extension.
+        The path `{save_dir}/{name}/{file name}` with the store's extension.
     """
     name = file_name(spec.name, datatype, ext=runconfig.store.ext, **kwargs)
     return factory_dir(runconfig.save_dir, spec) / name
 
 
 def params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Return the path of the ``params`` file.
+    """Return the path of the `params` file.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the tags of the ``params`` stage.
+        The path; the name carries the tags of the `params` stage.
     """
     return _path(
         spec,
@@ -154,14 +154,14 @@ def params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
 
 def states_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Return the path of the ``states`` file.
+    """Return the path of the `states` file.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the tags of the ``states`` stage.
+        The path; the name carries the tags of the `states` stage.
     """
     return _path(
         spec,
@@ -179,14 +179,14 @@ def stage_grids(spec: FactorySpec, stage: str) -> tuple[Grid, ...]:
 
     Args:
         spec: Factory spec.
-        stage: ``params`` (the grids of the prior's variables) or ``states``
+        stage: `params` (the grids of the prior's variables) or `states`
             (the model's grid).
 
     Returns:
         The distinct grids with at least one axis, in order of appearance.
 
     Raises:
-        ValueError: If the stage is neither ``params`` nor ``states``.
+        ValueError: If the stage is neither `params` nor `states`.
     """
     if stage == "params":
         candidates = [v.grid for v in spec.prior.parameters]
@@ -213,7 +213,7 @@ def axis_paths(spec: FactorySpec, runconfig: RunConfig, grid: Grid) -> dict[str,
 
     Returns:
         Path per axis name, in axis order; each name carries only the grid tag,
-        e.g. ``fhn_timesteps_g1a2b3c4d.npy``.
+        e.g. `fhn_timesteps_g1a2b3c4d.npy`.
     """
     directory = factory_dir(runconfig.save_dir, spec)
     return {
@@ -224,14 +224,14 @@ def axis_paths(spec: FactorySpec, runconfig: RunConfig, grid: Grid) -> dict[str,
 
 
 def stats_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Return the path of the ``stats`` file.
+    """Return the path of the `stats` file.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
 
     Returns:
-        The path; the name carries the tags of the ``stats`` stage.
+        The path; the name carries the tags of the `stats` stage.
     """
     return _path(
         spec,
@@ -294,8 +294,8 @@ def _print_block(
     """Print a banner, the config, the input and output paths, and the dry run.
 
     Args:
-        title: Banner text, centered in a rule of ``=``.
-        config: Value per config key, one ``key: value`` line each.
+        title: Banner text, centered in a rule of `=`.
+        config: Value per config key, one `key: value` line each.
         inputs: Paths read by the stage.
         outputs: Paths written by the stage.
         dry_run: Print that nothing is written.
@@ -317,11 +317,11 @@ def _create_command(spec: FactorySpec, runconfig: RunConfig, stage: str) -> str:
     Args:
         spec: Factory spec.
         runconfig: Run config.
-        stage: Stage that creates the missing file, ``params``, ``states``, or
-            ``stats``.
+        stage: Stage that creates the missing file, `params`, `states`, or
+            `stats`.
 
     Returns:
-        The ``data-factory`` command line.
+        The `data-factory` command line.
     """
     command = (
         f"data-factory {spec.name} {stage} --split {runconfig.split} "
@@ -364,7 +364,7 @@ def _open_input(
         runconfig: Run config.
         path: Path of the input.
         stage: Stage that creates the input.
-        n_rows: Expected number of rows; not checked if ``None``.
+        n_rows: Expected number of rows; not checked if `None`.
         mmap: Open as a read-only memory map.
 
     Returns:
@@ -428,7 +428,7 @@ def _input_entry(path: Path, sidecar: Mapping[str, Any]) -> dict[str, str]:
         sidecar: Its sidecar.
 
     Returns:
-        ``{"file": name, "sha256": sha256}``.
+        `{"file": name, "sha256": sha256}`.
     """
     return {"file": path.name, "sha256": sidecar["sha256"]}
 
@@ -440,12 +440,12 @@ def _expected(
 
     Args:
         spec_hash: Hash of the spec fields the input's stage depends on
-            (``provenance.stage_spec_sha256``), of the spec of the run.
+            (`provenance.stage_spec_sha256`), of the spec of the run.
         config: Config of the current run, as written to its sidecars.
         keys: Config keys to compare.
 
     Returns:
-        Expected value per dotted key: ``spec_sha256`` and ``config.<key>``.
+        Expected value per dotted key: `spec_sha256` and `config.<key>`.
     """
     return {"spec_sha256": spec_hash, **{f"config.{k}": config[k] for k in keys}}
 
@@ -457,7 +457,7 @@ def _sidecar_split_config(runconfig: RunConfig) -> dict[str, Any]:
         runconfig: Run config.
 
     Returns:
-        Dict with ``split``, ``n_samples``, ``n_replicas``, and ``seed``.
+        Dict with `split`, `n_samples`, `n_replicas`, and `seed`.
     """
     return {
         "split": runconfig.split,
@@ -478,8 +478,8 @@ def _sidecar_config(
         stage: Stage that writes the file.
 
     Returns:
-        The split config plus ``components``, the records of the stage's
-        components (``provenance.stage_records``).
+        The split config plus `components`, the records of the stage's
+        components (`provenance.stage_records`).
     """
     return {
         **_sidecar_split_config(runconfig),
@@ -498,7 +498,7 @@ def _write_axis_files(
     """Write the coordinate file of every axis of a grid, with its sidecar.
 
     The files are shared by all splits; their sidecars have no split data and
-    record the grid as ``config.grid``.
+    record the grid as `config.grid`.
 
     Args:
         spec: Factory spec.
@@ -537,7 +537,7 @@ def _seed_info(runconfig: RunConfig, stage: int, rule: str) -> dict[str, Any]:
         rule: Rule of the generator key.
 
     Returns:
-        Dict with ``base``, ``split_key``, ``stage``, and ``rule``.
+        Dict with `base`, `split_key`, `stage`, and `rule`.
     """
     return {
         "base": runconfig.seed,
@@ -548,10 +548,10 @@ def _seed_info(runconfig: RunConfig, stage: int, rule: str) -> dict[str, Any]:
 
 
 def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Draw the sampled params of a split and save them in the ``params`` file.
+    """Draw the sampled params of a split and save them in the `params` file.
 
-    The ``n_samples`` distinct rows come from one generator per split and do not
-    depend on ``n_replicas``. Each row is repeated ``n_replicas`` times in
+    The `n_samples` distinct rows come from one generator per split and do not
+    depend on `n_replicas`. Each row is repeated `n_replicas` times in
     contiguous rows, without shuffling.
 
     Args:
@@ -561,7 +561,7 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
     The coordinate files of the axes of the prior's grids are written too.
 
     Returns:
-        The path of the ``params`` file.
+        The path of the `params` file.
 
     Raises:
         ValueError: If the prior returns an array of the wrong shape.
@@ -655,7 +655,7 @@ def _try_simulate(
         task: Full parameter row and the random generator of the row.
 
     Returns:
-        The trajectory, or ``None`` if the model raised ``SimulationError``.
+        The trajectory, or `None` if the model raised `SimulationError`.
     """
     params, rng = task
     try:
@@ -667,12 +667,12 @@ def _try_simulate(
 def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     """Simulate one trajectory per parameter row and save the states.
 
-    Row ``i`` is sample ``i // n_replicas``, replica ``i % n_replicas``, with its
+    Row `i` is sample `i // n_replicas`, replica `i % n_replicas`, with its
     own random generator, so neither the block size nor the process count
-    changes the output. With ``runconfig.n_processes > 1``, the trajectories are
+    changes the output. With `runconfig.n_processes > 1`, the trajectories are
     solved in a pool of spawned worker processes, so the model must pickle;
     the calling process casts, checks, and writes them in row order. Failed rows
-    (``SimulationError`` or a non-finite trajectory) are collected; if any, the
+    (`SimulationError` or a non-finite trajectory) are collected; if any, the
     partial file is deleted and an error lists them.
 
     Args:
@@ -680,14 +680,14 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         runconfig: Run config.
 
     Returns:
-        The path of the ``states`` file.
+        The path of the `states` file.
 
     Raises:
-        FileNotFoundError: If the ``params`` file is missing.
-        ProvenanceError: If the ``params`` sidecar is missing, the file changed
-            after it was written, or its ``params`` spec hash, seed, or ``n_replicas``
+        FileNotFoundError: If the `params` file is missing.
+        ProvenanceError: If the `params` sidecar is missing, the file changed
+            after it was written, or its `params` spec hash, seed, or `n_replicas`
             differs from this run.
-        ValueError: If the ``params`` file or a trajectory has the wrong shape.
+        ValueError: If the `params` file or a trajectory has the wrong shape.
         SimulationError: If any trajectory failed or is not finite.
     """
     stage_desc = f"{spec.name} {runconfig.split} states"
@@ -813,21 +813,21 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
 def generate_stats(spec: FactorySpec, runconfig: RunConfig) -> Path | None:
     """Compute the statistics of every trajectory and save them.
 
-    ``NaN`` statistics are allowed.
+    `NaN` statistics are allowed.
 
     Args:
         spec: Factory spec.
         runconfig: Run config.
 
     Returns:
-        The path of the ``stats`` file, or ``None`` if the factory has no
+        The path of the `stats` file, or `None` if the factory has no
         statistics.
 
     Raises:
-        FileNotFoundError: If the ``states`` file or an axis file is missing.
+        FileNotFoundError: If the `states` file or an axis file is missing.
         ProvenanceError: If an input sidecar is missing, an input changed after
             it was written, or a recorded field differs from this run: the
-            ``states`` spec hash, seed, and ``n_replicas`` for ``states``;
+            `states` spec hash, seed, and `n_replicas` for `states`;
             only the grid for an axis file.
         ValueError: If an axis file or a statistics vector has the wrong shape.
     """

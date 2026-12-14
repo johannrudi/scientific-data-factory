@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""FitzHugh-Nagumo factories ``fhn`` and ``fhnsg``."""
+"""FitzHugh-Nagumo factories `fhn` and `fhnsg`."""
 
 from scientific_data_factory.factories.fhn.factory import SG_SPEC, SPEC
 

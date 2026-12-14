@@ -16,15 +16,13 @@ from scientific_data_factory.variable import Variable
 
 @dataclass(frozen=True)
 class FitzhughNagumo(TimeModel):
-    """FitzHugh-Nagumo model with voltage ``x`` and recovery variable ``y``.
+    """FitzHugh-Nagumo model with voltage `x` and recovery variable `y`.
 
     Attributes:
-        stimulus: External stimulus ``zeta``.
-        initial_condition: Initial state ``(x, y)``.
-        rtol: Relative tolerance of the ODE solver, default ``1e-6``.
-        atol: Absolute tolerance of the ODE solver, default ``1e-9``. The
-            defaults keep the solver error below a tenth of a 5 % noise level
-            across the prior (tolerance check of plan 2026.002 M2).
+        stimulus: External stimulus `zeta`.
+        initial_condition: Initial state `(x, y)`.
+        rtol: Relative tolerance of the ODE solver, default `1e-6`.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`.
     """
 
     stimulus: float = -0.4
@@ -36,7 +34,7 @@ class FitzhughNagumo(TimeModel):
         """Validate the grid and the solver tolerances.
 
         Raises:
-            ValueError: If the grid is no time grid or ``rtol`` or ``atol`` is
+            ValueError: If the grid is no time grid or `rtol` or `atol` is
                 not positive.
         """
         super().__post_init__()
@@ -103,11 +101,11 @@ class FitzhughNagumo(TimeModel):
 
         Args:
             t: Current time (unused).
-            y: Current state vector ``[x, y]``.
+            y: Current state vector `[x, y]`.
             params: Full parameter vector `[alpha, beta, gamma]`.
 
         Returns:
-            The time derivative ``[dx/dt, dy/dt]``.
+            The time derivative `[dx/dt, dy/dt]`.
         """
         del t  # unused
         x_dt = params[2] * (y[0] - y[0] ** 3 / 3.0 + y[1] + self.stimulus)
@@ -122,7 +120,7 @@ class FitzhughNagumo(TimeModel):
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
-            Trajectory of shape ``(2, nt)`` on the axis ``timesteps``.
+            Trajectory of shape `(2, nt)` on the axis `timesteps`.
 
         Raises:
             SimulationError: If the solver fails.

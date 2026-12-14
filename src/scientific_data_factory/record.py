@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""The ``finalize`` stage: one JSON record per factory from the files on disk.
+"""The `finalize` stage: one JSON record per factory from the files on disk.
 
 The record combines the sidecars of every split, the subsets, the scales of
 the training subset, and the index sets chosen by the factory's selector. It
@@ -63,11 +63,11 @@ def record_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     Args:
         spec: Factory spec.
-        runconfig: Run config; gives ``save_dir`` and ``n_replicas``.
+        runconfig: Run config; gives `save_dir` and `n_replicas`.
 
     Returns:
-        ``{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...].json`` with
-        the tags of the ``finalize`` stage.
+        `{save_dir}/{name}/{name}_record[_R{R}][_{tag token}...].json` with
+        the tags of the `finalize` stage.
     """
     name = file_name(
         spec.name,
@@ -89,11 +89,11 @@ def _runs_by_split(
         runs: One run config per split.
 
     Returns:
-        Run config per split, in the order of ``spec.splits``.
+        Run config per split, in the order of `spec.splits`.
 
     Raises:
-        ValueError: If the runs do not cover exactly ``spec.splits`` or differ
-            in ``n_replicas``, ``seed``, ``save_dir``, or ``store``.
+        ValueError: If the runs do not cover exactly `spec.splits` or differ
+            in `n_replicas`, `seed`, `save_dir`, or `store`.
     """
     given = [runconfig.split for runconfig in runs]
     if sorted(given) != sorted(spec.splits):
@@ -122,17 +122,17 @@ def _runs_by_split(
 def _input_files(
     spec: FactorySpec, runs: Mapping[str, RunConfig]
 ) -> list[tuple[str, str, RunConfig, Path, Grid | None]]:
-    """Return the arrays read by ``finalize`` in the order they are checked.
+    """Return the arrays read by `finalize` in the order they are checked.
 
     Args:
         spec: Factory spec.
         runs: Run config per split, in spec order.
 
     Returns:
-        ``(split, stage, runconfig, path, grid)`` per array: ``params``,
-        ``states``, and ``stats`` (with statistics) per split with the grid
-        ``None``, then the shared axis files of the ``params`` and ``states``
-        stages with the split ``""``, the run config of the first split, and
+        `(split, stage, runconfig, path, grid)` per array: `params`,
+        `states`, and `stats` (with statistics) per split with the grid
+        `None`, then the shared axis files of the `params` and `states`
+        stages with the split `""`, the run config of the first split, and
         the grid of the axis.
     """
     files: list[tuple[str, str, RunConfig, Path, Grid | None]] = []
@@ -186,20 +186,20 @@ def _index_set_entry(
     Args:
         subset: Subset the selector was called for.
         name: Name of the index set.
-        value: ``IndexSet`` or bare array of sample indices relative to the
+        value: `IndexSet` or bare array of sample indices relative to the
             subset.
         n: Number of samples of the subset.
-        n_replicas: Replicas per sample, ``R``.
+        n_replicas: Replicas per sample, `R`.
 
     Returns:
-        Dict with ``relative_samples``, absolute ``samples``, absolute ``rows``
-        (each sample expanded to its ``R`` rows), and ``info``.
+        Dict with `relative_samples`, absolute `samples`, absolute `rows`
+        (each sample expanded to its `R` rows), and `info`.
 
     Raises:
         TypeError: If the name is not a string or the value is neither an
-            ``IndexSet`` nor an ``np.ndarray``.
+            `IndexSet` nor an `np.ndarray`.
         ValueError: If the samples are not a 1-D integer array, out of
-            ``[0, n)``, or not unique.
+            `[0, n)`, or not unique.
     """
     if not isinstance(name, str):
         raise TypeError(f"subset {subset.name!r}: index set name {name!r} is no str")
@@ -236,21 +236,21 @@ def _index_set_entry(
 def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
     """Check every split's files and write the record of the factory.
 
-    Reads the sidecars of ``params``, ``states``, ``stats`` (with statistics)
+    Reads the sidecars of `params`, `states`, `stats` (with statistics)
     per split and of the shared axis files, builds the subsets, computes the
     scales over the training subset, calls the index selector per subset, and
-    writes the record at ``record_path``. A loaded parameter file is not
+    writes the record at `record_path`. A loaded parameter file is not
     opened; its sidecar entry is copied.
 
     Args:
         spec: Factory spec with the command line overrides applied.
-        runs: One run config per split of ``spec.splits``.
+        runs: One run config per split of `spec.splits`.
 
     Returns:
         The path of the record.
 
     Raises:
-        ValueError: If the runs do not cover exactly ``spec.splits`` or
+        ValueError: If the runs do not cover exactly `spec.splits` or
             disagree, or an index set is invalid.
         TypeError: If the selector returns a value of the wrong type.
         ProvenanceError: If an array or sidecar is missing, a file changed, or

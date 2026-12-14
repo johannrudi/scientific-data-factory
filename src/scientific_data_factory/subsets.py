@@ -28,10 +28,10 @@ class Subset:
     """Contiguous range of samples of one split.
 
     Attributes:
-        name: Subset name, e.g. ``"train"``, ``"validation"``, ``"test"``.
+        name: Subset name, e.g. `"train"`, `"validation"`, `"test"`.
         split: Split the subset is taken from.
-        samples: Distinct samples ``[start, stop)``.
-        rows: Rows ``[start * R, stop * R)`` of the split's files.
+        samples: Distinct samples `[start, stop)`.
+        rows: Rows `[start * R, stop * R)` of the split's files.
     """
 
     name: str
@@ -46,11 +46,11 @@ class DatasetSlice:
 
     Attributes:
         subset: Subset name.
-        n_replicas: Replicas per sample, ``R``.
-        params: Parameters of shape ``(n, flat_size)``, one row per sample.
-        states: States of shape ``(n, R, n_state_vars, *grid.shape)``, a
+        n_replicas: Replicas per sample, `R`.
+        params: Parameters of shape `(n, flat_size)`, one row per sample.
+        states: States of shape `(n, R, n_state_vars, *grid.shape)`, a
             memory-mapped view.
-        stats: Statistics of shape ``(n, R, n_stats)``, or ``None`` without
+        stats: Statistics of shape `(n, R, n_stats)`, or `None` without
             statistics.
         grid: Grid of the states.
         prior: Prior of the factory.
@@ -101,21 +101,21 @@ def make_subsets(
 ) -> dict[str, Subset]:
     """Build the subsets of the splits.
 
-    ``train`` and ``validation`` come from the ``train`` split, with
-    ``n_val = int(N * validation_fraction)`` samples at its end; every other
+    `train` and `validation` come from the `train` split, with
+    `n_val = int(N * validation_fraction)` samples at its end; every other
     split is one subset with all its samples.
 
     Args:
         splits: Number of distinct samples per split.
-        n_replicas: Replicas per sample, ``R``.
-        validation_fraction: Fraction of the ``train`` split used for validation.
+        n_replicas: Replicas per sample, `R`.
+        validation_fraction: Fraction of the `train` split used for validation.
 
     Returns:
-        Subsets in the order ``train``, ``validation``, then the other splits
-        in ``splits`` order; ``validation`` may be empty.
+        Subsets in the order `train`, `validation`, then the other splits
+        in `splits` order; `validation` may be empty.
 
     Raises:
-        ValueError: If ``"train"`` is not in ``splits``.
+        ValueError: If `"train"` is not in `splits`.
     """
     if "train" not in splits:
         raise ValueError(f"splits {list(splits)} have no 'train' split")
@@ -145,26 +145,26 @@ def compute_scale(
     method: str,
     block_rows: int = 256,
 ) -> dict[str, Any]:
-    """Compute per-variable scales ``x_scaled = (x + add) * mult`` over rows.
+    """Compute per-variable scales `x_scaled = (x + add) * mult` over rows.
 
     Args:
         array: Array to scale, e.g. a memory map; its rows are flat vectors of
-            the variable layout, as in ``SummaryAccumulator``.
-        rows: Rows ``[start, stop)`` the scales are computed over.
+            the variable layout, as in `SummaryAccumulator`.
+        rows: Rows `[start, stop)` the scales are computed over.
         variable_layout: The variables, one scale each, pooled over their
             elements.
-        method: ``"standardize"`` (``add = -mean``, ``mult = 1 / std``) or
-            ``"none"`` (``add = 0``, ``mult = 1``, the array is not read).
+        method: `"standardize"` (`add = -mean`, `mult = 1 / std`) or
+            `"none"` (`add = 0`, `mult = 1`, the array is not read).
         block_rows: Number of rows read per block.
 
     Returns:
-        Dict with ``method``, ``columns`` (the variable names), ``add``,
-        ``mult``, and ``constant`` (lists of Python floats and bools); a
-        variable with ``std == 0`` or without finite values gets ``mult = 1``
-        and ``constant = True``.
+        Dict with `method`, `columns` (the variable names), `add`,
+        `mult`, and `constant` (lists of Python floats and bools); a
+        variable with `std == 0` or without finite values gets `mult = 1`
+        and `constant = True`.
 
     Raises:
-        ValueError: If the method is unknown or ``block_rows < 1``.
+        ValueError: If the method is unknown or `block_rows < 1`.
     """
     n = len(variable_layout.variables)
     if method == "none":
@@ -202,16 +202,16 @@ def get_prior_stddev(prior: Prior) -> np.ndarray:
     """Return the per-element scale of a prior for nearest-parameter distances.
 
     Args:
-        prior: Prior with a ``stddev`` attribute, one value by variable name.
+        prior: Prior with a `stddev` attribute, one value by variable name.
 
     Returns:
-        Float64 array of shape ``(flat_size,)``, each variable's ``stddev``
+        Float64 array of shape `(flat_size,)`, each variable's `stddev`
         repeated over its elements.
 
     Raises:
-        ValueError: If the prior has no ``stddev`` or it is ``None``; the
+        ValueError: If the prior has no `stddev` or it is `None`; the
             message names the prior class.
-        TypeError: If ``stddev`` is not a mapping by variable name, as the
+        TypeError: If `stddev` is not a mapping by variable name, as the
             scalar of a field prior; the message names the prior class.
     """
     stddev = getattr(prior, "stddev", None)
@@ -231,16 +231,16 @@ def nearest_param_indices(
     """Return per target the nearest sample and its distance in prior stddevs.
 
     Args:
-        params: Parameters of shape ``(n, n_params)``.
-        targets: Targets of shape ``(n_targets, n_params)``.
-        prior_stddev: Scale per parameter, shape ``(n_params,)``.
+        params: Parameters of shape `(n, n_params)`.
+        targets: Targets of shape `(n_targets, n_params)`.
+        prior_stddev: Scale per parameter, shape `(n_params,)`.
 
     Returns:
-        Indices (``np.intp``, first on ties) and Euclidean distances of
-        ``(params - target) / prior_stddev`` (float64), one per target.
+        Indices (`np.intp`, first on ties) and Euclidean distances of
+        `(params - target) / prior_stddev` (float64), one per target.
 
     Raises:
-        ValueError: If ``params`` has no rows or the shapes do not match.
+        ValueError: If `params` has no rows or the shapes do not match.
         DuplicateSelectionError: If two targets select the same sample.
     """
     params = np.asarray(params, dtype=np.float64)
@@ -279,15 +279,15 @@ def nearest_param_index_set(data: DatasetSlice, targets: np.ndarray) -> IndexSet
     """Wrap nearest_param_indices; info holds targets, selected_param, distance.
 
     Args:
-        data: Dataset slice; its prior must have a ``stddev``.
-        targets: Targets of shape ``(n_targets, n_params)``.
+        data: Dataset slice; its prior must have a `stddev`.
+        targets: Targets of shape `(n_targets, n_params)`.
 
     Returns:
-        The selected samples with ``targets``, ``selected_param``, and
-        ``distance`` in ``info``.
+        The selected samples with `targets`, `selected_param`, and
+        `distance` in `info`.
 
     Raises:
-        ValueError: As ``prior_stddev`` and ``nearest_param_indices``.
+        ValueError: As `prior_stddev` and `nearest_param_indices`.
     """
     targets = np.asarray(targets, dtype=np.float64)
     idx, dist = nearest_param_indices(
@@ -309,14 +309,14 @@ def nearest_param_index_set(data: DatasetSlice, targets: np.ndarray) -> IndexSet
 
 
 def _sphere_points(n: int, dim: int) -> np.ndarray:
-    """Create near-uniform directions on the unit sphere in ``dim`` dimensions.
+    """Create near-uniform directions on the unit sphere in `dim` dimensions.
 
     The construction depends on the dimension:
 
-    - ``dim == 1``: the two points ``+1`` and ``-1``.
-    - ``dim == 2``: equispaced angles on the circle.
-    - ``dim == 3``: Fibonacci lattice.
-    - ``dim >= 4``: Kronecker (Roberts R_d) low-discrepancy sequence in the unit
+    - `dim == 1`: the two points `+1` and `-1`.
+    - `dim == 2`: equispaced angles on the circle.
+    - `dim == 3`: Fibonacci lattice.
+    - `dim >= 4`: Kronecker (Roberts R_d) low-discrepancy sequence in the unit
       cube, mapped to Gaussians with the inverse normal CDF and normalized.
 
     Args:
@@ -324,10 +324,10 @@ def _sphere_points(n: int, dim: int) -> np.ndarray:
         dim: Dimension of the space, at least 1.
 
     Returns:
-        Float64 array of shape ``(n, dim)`` with unit-norm rows.
+        Float64 array of shape `(n, dim)` with unit-norm rows.
 
     Raises:
-        ValueError: If ``n < 1``, ``dim < 1``, or ``dim == 1`` and ``n > 2``.
+        ValueError: If `n < 1`, `dim < 1`, or `dim == 1` and `n > 2`.
     """
     if n < 1:
         raise ValueError(f"n must be at least 1, got {n!r}")
@@ -372,14 +372,14 @@ def _rotate_coordinate_pairs(points: np.ndarray, angle: float) -> np.ndarray:
     """Rotate points by an angle in each disjoint coordinate pair.
 
     The pairs are (0, 1), (2, 3), and so on. A last unpaired coordinate, and
-    every coordinate for ``dim == 1``, stays unchanged.
+    every coordinate for `dim == 1`, stays unchanged.
 
     Args:
-        points: Points of shape ``(n, dim)``.
+        points: Points of shape `(n, dim)`.
         angle: Rotation angle in radians.
 
     Returns:
-        Rotated copy of ``points``, same shape.
+        Rotated copy of `points`, same shape.
     """
     rotated = points.copy()
     cos, sin = np.cos(angle), np.sin(angle)
@@ -400,28 +400,28 @@ def representative_gaussian_quantile_shell_points(
     """Create representative points for a Gaussian distribution along quantiles.
 
     Use the mean and generate points on shells of the Gaussian, one shell per
-    quantile. The mean and standard deviations come from the prior of ``data``,
-    each variable's value repeated over its elements, and the dimension ``d``
-    is ``flat_size``. Shell ``k`` has
-    directions rotated by ``offset + k * shell_rotation`` in each disjoint
+    quantile. The mean and standard deviations come from the prior of `data`,
+    each variable's value repeated over its elements, and the dimension `d`
+    is `flat_size`. Shell `k` has
+    directions rotated by `offset + k * shell_rotation` in each disjoint
     coordinate pair, so shells do not line up.
 
     Args:
-        data: Dataset slice; its prior must be a ``GaussianPrior`` or a
-            ``TruncatedGaussianPrior``.
+        data: Dataset slice; its prior must be a `GaussianPrior` or a
+            `TruncatedGaussianPrior`.
         quantiles: Probability mass inside each shell, non-empty, values in (0, 1).
         n_shell: Number of points per shell, at least 1, and at most 2 if
-            ``d == 1``.
+            `d == 1`.
         offset: Rotation angle in radians added to every shell.
         shell_rotation: Rotation angle in radians added per shell index.
 
     Returns:
-        Array of shape ``(1 + len(quantiles) * n_shell, d)``: the mean, then the
+        Array of shape `(1 + len(quantiles) * n_shell, d)`: the mean, then the
         points of each shell in the order of quantiles.
 
     Raises:
-        TypeError: If the prior is not a ``GaussianPrior`` or a
-            ``TruncatedGaussianPrior``.
+        TypeError: If the prior is not a `GaussianPrior` or a
+            `TruncatedGaussianPrior`.
         ValueError: If the prior is empty or has a non-finite mean or std, or
             if quantiles or n_shell are not feasible.
     """

@@ -5,10 +5,10 @@
 """Convergence diagnostics of MCMC chains.
 
 The module has two layers. The numerical functions take a chain of shape
-``(n_steps, n_chains, d)`` and return float64 arrays of shape ``(d,)``; they
-raise ``ValueError`` for fewer than 4 steps and return NaN or inf in degenerate
-cases, as NumPy does. ``summarize`` applies them to the kept part of a chain and
-turns the results into JSON values, with ``None`` where a value is not finite.
+`(n_steps, n_chains, d)` and return float64 arrays of shape `(d,)`; they
+raise `ValueError` for fewer than 4 steps and return NaN or inf in degenerate
+cases, as NumPy does. `summarize` applies them to the kept part of a chain and
+turns the results into JSON values, with `None` where a value is not finite.
 """
 
 from typing import Any
@@ -26,7 +26,7 @@ def _check_chain(chain: np.ndarray, min_steps: int = MIN_STEPS) -> np.ndarray:
     """Return a chain as float64 after checking its shape.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
         min_steps: Minimum number of steps.
 
     Returns:
@@ -34,7 +34,7 @@ def _check_chain(chain: np.ndarray, min_steps: int = MIN_STEPS) -> np.ndarray:
 
     Raises:
         ValueError: If the chain is not 3-dimensional, has no chains or no
-            parameters, or has fewer than ``min_steps`` steps.
+            parameters, or has fewer than `min_steps` steps.
     """
     chain = np.asarray(chain, dtype=np.float64)
     if chain.ndim != 3:
@@ -57,15 +57,15 @@ def integrated_autocorr_time(chain: np.ndarray, c: float = 5.0) -> np.ndarray:
     The autocovariance of each chain is computed by FFT, averaged over chains,
     and normalized once by the averaged lag-0 autocovariance, so a constant
     chain adds only zeros. The normalized autocorrelation is summed up to
-    Sokal's automatic window, the first ``M`` with ``M >= c * tau(M)``. For one
-    chain this equals ``emcee.autocorr.integrated_time``.
+    Sokal's automatic window, the first `M` with `M >= c * tau(M)`. For one
+    chain this equals `emcee.autocorr.integrated_time`.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
         c: Window factor of Sokal's automatic window.
 
     Returns:
-        Float64 array of shape ``(d,)``; NaN for a parameter in which every
+        Float64 array of shape `(d,)`; NaN for a parameter in which every
         chain is constant.
 
     Raises:
@@ -99,11 +99,11 @@ def effective_sample_size(chain: np.ndarray) -> np.ndarray:
     """Return the effective sample size per parameter.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
 
     Returns:
-        ``n_steps * n_chains / integrated_autocorr_time(chain)``, float64 of
-        shape ``(d,)``.
+        `n_steps * n_chains / integrated_autocorr_time(chain)`, float64 of
+        shape `(d,)`.
 
     Raises:
         ValueError: If the chain has a wrong shape or fewer than 4 steps.
@@ -117,17 +117,17 @@ def effective_sample_size(chain: np.ndarray) -> np.ndarray:
 def split_rhat(chain: np.ndarray) -> np.ndarray:
     """Return the split R-hat per parameter.
 
-    Each chain is split into two halves of ``n = n_steps // 2`` steps (the
-    middle step is dropped for an odd ``n_steps``). With ``W`` the mean
-    within-half variance and ``B`` the variance of the half means times ``n``,
-    R-hat is ``sqrt(((n - 1) / n * W + B / n) / W)`` (Gelman et al., Bayesian
+    Each chain is split into two halves of `n = n_steps // 2` steps (the
+    middle step is dropped for an odd `n_steps`). With `W` the mean
+    within-half variance and `B` the variance of the half means times `n`,
+    R-hat is `sqrt(((n - 1) / n * W + B / n) / W)` (Gelman et al., Bayesian
     Data Analysis, 3rd ed., section 11.4).
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
 
     Returns:
-        Float64 array of shape ``(d,)``; NaN or inf for a parameter in which
+        Float64 array of shape `(d,)`; NaN or inf for a parameter in which
         every half-chain is constant.
 
     Raises:
@@ -149,7 +149,7 @@ def frozen_chains(chain: np.ndarray) -> int:
     """Return the number of chains in which no coordinate changes.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``; any number of steps.
+        chain: Chain of shape `(n_steps, n_chains, d)`; any number of steps.
 
     Returns:
         The number of constant chains; every chain counts for zero steps.
@@ -167,10 +167,10 @@ def frozen_chains(chain: np.ndarray) -> int:
 
 
 def _json_list(values: np.ndarray) -> list[float | None]:
-    """Return a list of floats with ``None`` where a value is not finite.
+    """Return a list of floats with `None` where a value is not finite.
 
     Args:
-        values: Float array of shape ``(d,)``.
+        values: Float array of shape `(d,)`.
 
     Returns:
         One entry per value.
@@ -182,17 +182,17 @@ def summarize(chain: np.ndarray, discard: int) -> dict[str, Any]:
     """Return the diagnostics of the kept part of a chain as JSON values.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
         discard: Number of leading steps to ignore (burn-in).
 
     Returns:
-        A dict with ``discard``, ``n_kept``, ``n_frozen_chains``, the lists
-        ``split_rhat``, ``autocorr_time``, and ``ess`` of length ``d`` (a float,
-        or ``None`` where the value is not finite), and ``note``, ``None`` or
-        the reasons for every ``None``.
+        A dict with `discard`, `n_kept`, `n_frozen_chains`, the lists
+        `split_rhat`, `autocorr_time`, and `ess` of length `d` (a float,
+        or `None` where the value is not finite), and `note`, `None` or
+        the reasons for every `None`.
 
     Raises:
-        ValueError: If the chain has a wrong shape or ``discard < 0``.
+        ValueError: If the chain has a wrong shape or `discard < 0`.
     """
     chain = _check_chain(chain, min_steps=0)
     if discard < 0:

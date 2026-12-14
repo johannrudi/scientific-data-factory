@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Adapter of emcee's ensemble sampler to ``run_sampler``."""
+"""Adapter of emcee's ensemble sampler to `run_sampler`."""
 
 import emcee
 import numpy as np
@@ -42,13 +42,13 @@ def run(
 
     Returns:
         The result with one chain per walker; the pool gives the serial chain.
-        Its ``acceptance`` is emcee's ``acceptance_fraction``: the fraction of
-        the ``n_steps`` proposals of each walker that were accepted. Its
-        ``info`` holds:
+        Its `acceptance` is emcee's `acceptance_fraction`: the fraction of
+        the `n_steps` proposals of each walker that were accepted. Its
+        `info` holds:
 
-        - ``package``: ``"emcee"``.
-        - ``version``: Version of emcee.
-        - ``move``: Name of the move, one of ``EMCEE_MOVES``.
+        - `package`: `"emcee"`.
+        - `version`: Version of emcee.
+        - `move`: Name of the move, one of `EMCEE_MOVES`.
     """
     d = target.n_sampled_params
     initial = target.initial_points(config.n_walkers, seed)

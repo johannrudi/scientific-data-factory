@@ -50,13 +50,13 @@ TIME_GRID = time_grid(10, 0.5)
 
 @dataclass(frozen=True)
 class MarkedNanModel(Model):
-    """Deterministic model returning NaN for rows whose ``a`` is 1 or 3."""
+    """Deterministic model returning NaN for rows whose `a` is 1 or 3."""
 
     grid: Grid = field(default=TIME_GRID, kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar parameters ``a`` and ``b``."""
+        """Return the scalar parameters `a` and `b`."""
         return (Variable("a"), Variable("b"))
 
     @property
@@ -78,13 +78,13 @@ class MarkedNanModel(Model):
 
 @dataclass(frozen=True)
 class NanRhsOdeModel(Model):
-    """ODE model ``y' = -b * y`` whose right-hand side is NaN if ``a == 2``."""
+    """ODE model `y' = -b * y` whose right-hand side is NaN if `a == 2`."""
 
     grid: Grid = field(default=TIME_GRID, kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar parameters ``a`` and ``b``."""
+        """Return the scalar parameters `a` and `b`."""
         return (Variable("a"), Variable("b"))
 
     @property
@@ -105,7 +105,7 @@ class NanRhsOdeModel(Model):
         return -params[1] * y
 
     def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """Solve the ODE from ``y(0) = 1`` with BDF."""
+        """Solve the ODE from `y(0) = 1` with BDF."""
         del rng  # unused
         return solve_ode(
             lambda t, y: self.rhs(t, y, params),
@@ -117,10 +117,10 @@ class NanRhsOdeModel(Model):
 
 @dataclass(frozen=True)
 class FlatToyModel(ToyModel):
-    """Toy model that wrongly returns the flat points ``(1, n_points)``."""
+    """Toy model that wrongly returns the flat points `(1, n_points)`."""
 
     def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """Return the field flattened to ``(1, n_points)``."""
+        """Return the field flattened to `(1, n_points)`."""
         return super().simulate(params, rng).reshape(1, -1)
 
 
@@ -130,7 +130,7 @@ def data_files(directory: Path) -> list[str]:
 
 
 def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
-    """Return a spec loading ``n`` rows ``(i, 1)`` from a new file at path."""
+    """Return a spec loading `n` rows `(i, 1)` from a new file at path."""
     rows = np.stack([np.arange(n, dtype=np.float64), np.ones(n)], axis=1)
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(

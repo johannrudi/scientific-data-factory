@@ -4,17 +4,17 @@
 
 """MCMC runs of a factory's posterior: the run config, its checks, and the run.
 
-A run is a pure function of the spec and one frozen ``McmcConfig``. The config
-builds the ``LogPosterior`` of ``posterior.py``, ``run_sampler`` turns it into a
-``SamplerResult``, and ``execute_mcmc`` writes the points of each observed
+A run is a pure function of the spec and one frozen `McmcConfig`. The config
+builds the `LogPosterior` of `posterior.py`, `run_sampler` turns it into a
+`SamplerResult`, and `execute_mcmc` writes the points of each observed
 axis, the observation, the log posterior, and the chain with their sidecars.
 
-``prepare_mcmc`` runs every check that needs no sampling, so usage errors
-surface before the sampler starts; ``execute_mcmc`` raises only runtime errors.
+`prepare_mcmc` runs every check that needs no sampling, so usage errors
+surface before the sampler starts; `execute_mcmc` raises only runtime errors.
 
-The config file is TOML with the tables ``[observation]``, ``[simulation]``
-(optional, any subset of the model's settings, the ``--`` flags of the stages),
-and ``[sampler]``::
+The config file is TOML with the tables `[observation]`, `[simulation]`
+(optional, any subset of the model's settings, the `--` flags of the stages),
+and `[sampler]`::
 
     [observation]
     true_sampled_params = { alpha = 0.4, beta = 0.4 }
@@ -37,12 +37,12 @@ and ``[sampler]``::
     n_walkers = 32
     move = "de"
 
-``stride`` is an integer for a grid with one axis, or a table of strides per
-axis, for example ``stride = { qt = 2 }``; an axis not listed has stride 1.
-Each ``true_sampled_params`` entry is a float for a scalar parameter, a nested
-array of floats of the parameter's shape, or ``{ file = "<path>" }``, a ``.npy``
+`stride` is an integer for a grid with one axis, or a table of strides per
+axis, for example `stride = { qt = 2 }`; an axis not listed has stride 1.
+Each `true_sampled_params` entry is a float for a scalar parameter, a nested
+array of floats of the parameter's shape, or `{ file = "<path>" }`, a `.npy`
 file relative to the config file, for example
-``true_sampled_params = { a = 0.4, f = { file = "f.npy" } }``.
+`true_sampled_params = { a = 0.4, f = { file = "f.npy" } }`.
 """
 
 import dataclasses
@@ -107,7 +107,7 @@ _REPRODUCIBLE = "the observation seed with this config reproduces this file exac
 
 
 class TrueSampledParamsFile(NamedTuple):
-    """The ``.npy`` file a ``true_sampled_params`` entry was read from.
+    """The `.npy` file a `true_sampled_params` entry was read from.
 
     Attributes:
         path: Path of the file, relative to the working directory.
@@ -134,8 +134,8 @@ class McmcConfig:
         n_processes: Number of processes of the sampler.
         true_sampled_params_files: The file of each `true_sampled_params`
             entry read from a `.npy` file, by parameter name.
-        simulation: Model settings of the ``[simulation]`` table, applied with
-            ``spec.model.with_settings``; empty keeps the model of the spec.
+        simulation: Model settings of the `[simulation]` table, applied with
+            `spec.model.with_settings`; empty keeps the model of the spec.
     """
 
     observation_operator: ObservationOperator
@@ -161,7 +161,7 @@ def _describe(value: Any) -> str:
         value: Parsed TOML value.
 
     Returns:
-        For example ``the integer 1`` or ``the boolean true``.
+        For example `the integer 1` or `the boolean true`.
     """
     if isinstance(value, bool):
         return f"the boolean {'true' if value else 'false'}"
@@ -194,7 +194,7 @@ class _ConfigReader:
         self.path = path
 
     def error(self, key: str, problem: str) -> ValueError:
-        """Return an error ``{path}: {key}: {problem}``.
+        """Return an error `{path}: {key}: {problem}`.
 
         Args:
             key: Dotted key.
@@ -330,7 +330,7 @@ def _dotted(prefix: str, key: str) -> str:
         key: Key in the table.
 
     Returns:
-        ``prefix.key``, or ``key`` at the top level.
+        `prefix.key`, or `key` at the top level.
     """
     return f"{prefix}.{key}" if prefix else key
 
@@ -343,8 +343,8 @@ def _read_nested_floats(
     Args:
         reader: Reader of the config file.
         value: Parsed value.
-        key: Dotted key, extended by ``[i]`` per nesting level.
-        shape: Expected shape; ``()`` means a single float.
+        key: Dotted key, extended by `[i]` per nesting level.
+        shape: Expected shape; `()` means a single float.
 
     Returns:
         The float, or the nested lists of floats.
@@ -372,13 +372,13 @@ def _read_nested_floats(
 def _read_true_sampled_params_file(
     reader: _ConfigReader, table: dict[str, Any], key: str, variable: Variable
 ) -> tuple[np.ndarray, TrueSampledParamsFile]:
-    """Read the ``.npy`` file of a ``{ file = "<path>" }`` entry of ``true_sampled_params``.
+    """Read the `.npy` file of a `{ file = "<path>" }` entry of `true_sampled_params`.
 
     The file is read once; the values and the sha256 come from the same bytes.
 
     Args:
         reader: Reader of the config file.
-        table: Parsed entry, ``{ file = "<path>" }``.
+        table: Parsed entry, `{ file = "<path>" }`.
         key: Dotted key of the entry.
         variable: Variable the file holds.
 
@@ -387,7 +387,7 @@ def _read_true_sampled_params_file(
 
     Raises:
         ValueError: If the entry has other keys, the file cannot be read, is no
-            ``.npy`` file without pickles, or holds no real numbers of the
+            `.npy` file without pickles, or holds no real numbers of the
             variable's shape.
     """
     reader.keys(table, key, ("file",), ("file",))
@@ -416,21 +416,21 @@ def _read_true_sampled_params_file(
 def _read_true_sampled_params(
     reader: _ConfigReader, value: Any, spec: FactorySpec
 ) -> tuple[tuple[float, ...], dict[str, TrueSampledParamsFile]]:
-    """Read ``observation.true_sampled_params``, one entry per prior parameter.
+    """Read `observation.true_sampled_params`, one entry per prior parameter.
 
     Args:
         reader: Reader of the config file.
-        value: Parsed ``true_sampled_params`` table.
+        value: Parsed `true_sampled_params` table.
         spec: Factory spec whose prior declares the parameters.
 
     Returns:
-        ``true_sampled_params`` in the flat layout of `spec.prior.parameters`,
-        and the file of each parameter read from a ``.npy`` file.
+        `true_sampled_params` in the flat layout of `spec.prior.parameters`,
+        and the file of each parameter read from a `.npy` file.
 
     Raises:
         ValueError: If the names differ from the prior's parameters, or an
             entry is not a float, nested arrays of floats of the parameter's
-            shape, or a valid ``{ file = "<path>" }``, or a value is not finite.
+            shape, or a valid `{ file = "<path>" }`, or a value is not finite.
     """
     entries = reader.table(value, "observation.true_sampled_params")
     variable_layout = spec.prior.variable_layout
@@ -465,15 +465,15 @@ def _read_true_sampled_params(
 def _read_strides(
     reader: _ConfigReader, value: Any, spec: FactorySpec
 ) -> tuple[tuple[str, int], ...]:
-    """Read ``observation.stride``, an integer or a table of axis strides.
+    """Read `observation.stride`, an integer or a table of axis strides.
 
     Args:
         reader: Reader of the config file.
-        value: Parsed ``stride`` value.
+        value: Parsed `stride` value.
         spec: Factory spec whose model's grid names the axes.
 
     Returns:
-        The ``(axis, stride)`` pairs, in the axis order of the grid; an
+        The `(axis, stride)` pairs, in the axis order of the grid; an
         integer gives the single axis of a one-axis grid.
 
     Raises:
@@ -514,17 +514,17 @@ def _read_observation(
 ) -> tuple[
     ObservationOperator, Noise, tuple[float, ...], dict[str, TrueSampledParamsFile], int
 ]:
-    """Read the ``[observation]`` table.
+    """Read the `[observation]` table.
 
     Args:
         reader: Reader of the config file.
-        table: Parsed ``[observation]`` table.
+        table: Parsed `[observation]` table.
         spec: Factory spec whose prior declares the parameters and whose
             model's grid names the axes.
 
     Returns:
-        The observation operator, the noise model, ``true_sampled_params`` in
-        the flat layout of `spec.prior.parameters`, the ``true_sampled_params``
+        The observation operator, the noise model, `true_sampled_params` in
+        the flat layout of `spec.prior.parameters`, the `true_sampled_params`
         files by parameter name, and the observation seed.
 
     Raises:
@@ -580,12 +580,12 @@ def _read_observation(
 def _read_simulation(
     reader: _ConfigReader, table: dict[str, Any], spec: FactorySpec
 ) -> dict[str, int | float | str]:
-    """Read the ``[simulation]`` table, a subset of the model's settings.
+    """Read the `[simulation]` table, a subset of the model's settings.
 
     Args:
         reader: Reader of the config file.
-        table: Parsed ``[simulation]`` table.
-        spec: Factory spec whose model's ``settings()`` name the keys.
+        table: Parsed `[simulation]` table.
+        spec: Factory spec whose model's `settings()` name the keys.
 
     Returns:
         The setting values, in table order.
@@ -620,7 +620,7 @@ def _field_types(cls: type[SamplerConfig]) -> dict[str, Any]:
 
     Returns:
         Annotation per field name, in field order; class-level declarations
-        such as ``package`` are no fields.
+        such as `package` are no fields.
     """
     hints = typing.get_type_hints(cls)
     return {f.name: hints[f.name] for f in dataclasses.fields(cls)}
@@ -629,20 +629,20 @@ def _field_types(cls: type[SamplerConfig]) -> dict[str, Any]:
 def _read_sampler(
     reader: _ConfigReader, table: dict[str, Any]
 ) -> tuple[SamplerConfig, int, int, int]:
-    """Read the ``[sampler]`` table.
+    """Read the `[sampler]` table.
 
     Args:
         reader: Reader of the config file.
-        table: Parsed ``[sampler]`` table.
+        table: Parsed `[sampler]` table.
 
     Returns:
-        The sampler config, ``n_steps``, the sampler seed, and ``n_processes``.
+        The sampler config, `n_steps`, the sampler seed, and `n_processes`.
 
     Raises:
         ValueError: If a key is unknown, missing, belongs to another package,
             or has a wrong value.
         TypeError: If a field of the package's config is annotated with a
-            type other than ``int``, ``float``, or ``str`` (a programming error).
+            type other than `int`, `float`, or `str` (a programming error).
     """
     for key in _SAMPLER_REQUIRED:
         if key not in table:
@@ -711,7 +711,7 @@ def _describe_layout(variable_layout: VariableLayout) -> str:
         variable_layout: Layout of the prior's parameters.
 
     Returns:
-        For example ``the prior's flat layout has 7 values: a, w of shape (2, 3)``.
+        For example `the prior's flat layout has 7 values: a, w of shape (2, 3)`.
     """
     parts = [
         f"{v.name} of shape {v.grid.shape}" if v.grid.shape else v.name
@@ -732,23 +732,23 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     Args:
         path: Path of the TOML file.
         spec: Factory spec whose prior declares the parameters of
-            ``true_sampled_params`` and whose model's grid names the axes of
-            ``stride``.
+            `true_sampled_params` and whose model's grid names the axes of
+            `stride`.
 
     Returns:
         The config of the run.
 
     Raises:
         ValueError: If the file is no valid TOML, or a key is unknown, missing,
-            or of a wrong type, the ``true_sampled_params`` names differ from the
-            prior's parameters, a ``true_sampled_params`` value has a wrong shape or its file
-            cannot be read, ``stride`` names an unknown axis, ``rho`` is given
+            or of a wrong type, the `true_sampled_params` names differ from the
+            prior's parameters, a `true_sampled_params` value has a wrong shape or its file
+            cannot be read, `stride` names an unknown axis, `rho` is given
             for gaussian noise, a sampler key belongs to another package, or the
             sampler config does not validate. The message has the form
-            ``{path}: {dotted key}: {problem}``.
+            `{path}: {dotted key}: {problem}`.
         OSError: If the file cannot be read.
         TypeError: If a field of the sampler's config class has an annotation
-            other than ``int``, ``float``, or ``str``.
+            other than `int`, `float`, or `str`.
     """
     reader = _ConfigReader(path)
     try:
@@ -816,7 +816,7 @@ class McmcRun:
     """Everything a run needs before sampling, checked.
 
     Attributes:
-        spec: Factory spec with ``config.simulation`` applied to its model.
+        spec: Factory spec with `config.simulation` applied to its model.
         config: Config of the run.
         observation: Manufactured observation.
         log_posterior: Log posterior of the observation.
@@ -844,11 +844,11 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
 
     Raises:
         TypeError: If the spec has no prior density or a stochastic model
-            (``ar1``, ``fhnsg``).
+            (`ar1`, `fhnsg`).
         ValueError: If a state name is unknown, a stride names an unknown axis,
-            the strides leave fewer than 2 points, ``true_sampled_params`` is outside
+            the strides leave fewer than 2 points, `true_sampled_params` is outside
             the support, or an observed variable is constant.
-        SimulationError: If the solver fails at ``true_sampled_params``.
+        SimulationError: If the solver fails at `true_sampled_params`.
         ImportError: If the sampler package is not installed.
     """
     if config.simulation:
@@ -880,10 +880,10 @@ def mcmc_paths(spec: FactorySpec, run_name: str, save_dir: Path) -> dict[str, Pa
         save_dir: Root output directory.
 
     Returns:
-        The path of the points file of each axis of ``spec.model.grid`` (the
+        The path of the points file of each axis of `spec.model.grid` (the
         observed grid has the same axes), keyed by axis name, then of each
-        ``MCMC_DATATYPES`` entry, in that order, under
-        ``factory_dir(save_dir, spec)``.
+        `MCMC_DATATYPES` entry, in that order, under
+        `factory_dir(save_dir, spec)`.
 
     Raises:
         ValueError: If the run name is not a valid name token.
@@ -946,12 +946,12 @@ def _noise_entry(noise: Noise) -> dict[str, Any]:
         noise: Noise model.
 
     Returns:
-        ``noise`` (``"gaussian"`` or ``"ar1"``), ``noise_level``, and ``rho``
-        for ``"ar1"``.
+        `noise` (`"gaussian"` or `"ar1"`), `noise_level`, and `rho`
+        for `"ar1"`.
 
     Raises:
-        TypeError: If the noise model is neither ``GaussianNoise`` nor
-            ``AR1Noise``.
+        TypeError: If the noise model is neither `GaussianNoise` nor
+            `AR1Noise`.
     """
     if isinstance(noise, AR1Noise):
         return {"noise": "ar1", "noise_level": noise.noise_level, "rho": noise.rho}
@@ -963,15 +963,15 @@ def _noise_entry(noise: Noise) -> dict[str, Any]:
 
 
 def _true_sampled_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
-    """Return ``true_sampled_params`` per variable as JSON values.
+    """Return `true_sampled_params` per variable as JSON values.
 
     Args:
         config: Config of the run.
         spec: Factory spec whose prior declares the variables.
 
     Returns:
-        Per variable name: ``{"file", "sha256"}`` for a variable read from a
-        ``.npy`` file, else a float for a scalar or nested lists of floats.
+        Per variable name: `{"file", "sha256"}` for a variable read from a
+        `.npy` file, else a float for a scalar or nested lists of floats.
     """
     values = spec.prior.variable_layout.unflatten(
         np.array(config.true_sampled_params, dtype=np.float64)
@@ -990,7 +990,7 @@ def _true_sampled_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[st
 def _sidecar_config(
     run: McmcRun, run_name: str, config_path: Path | None
 ) -> dict[str, Any]:
-    """Return the ``config`` dict of the sidecars of a run.
+    """Return the `config` dict of the sidecars of a run.
 
     The config file is read once; its sha256 and parsed content come from the
     same bytes.
@@ -998,7 +998,7 @@ def _sidecar_config(
     Args:
         run: Checked run.
         run_name: Name of the run.
-        config_path: Path of the config file, or ``None``.
+        config_path: Path of the config file, or `None`.
 
     Returns:
         The config dict, in JSON values.
@@ -1048,8 +1048,8 @@ class _Block(NamedTuple):
     Attributes:
         data: Rows-first array written in one block.
         dtype: Dtype of the file.
-        variable_layout: Layout of the flat vectors in ``data``, one column
-            and one summary entry per variable; ``None`` for no columns and no
+        variable_layout: Layout of the flat vectors in `data`, one column
+            and one summary entry per variable; `None` for no columns and no
             summary.
         summary_extra: Entries added to the summary.
         config_extra: Entries added to the sidecar's config.
@@ -1066,10 +1066,10 @@ def _format_value(value: float | None) -> str:
     """Return a diagnostic value for printing.
 
     Args:
-        value: Value, or ``None`` if it is not computable.
+        value: Value, or `None` if it is not computable.
 
     Returns:
-        ``null`` or the value with 4 significant digits.
+        `null` or the value with 4 significant digits.
     """
     return "null" if value is None else f"{value:.4g}"
 
@@ -1077,14 +1077,14 @@ def _format_value(value: float | None) -> str:
 def _pool(
     values: list[float | None], pick: Callable[[list[float]], float]
 ) -> float | None:
-    """Return one value of the elements of a variable, skipping ``None``.
+    """Return one value of the elements of a variable, skipping `None`.
 
     Args:
-        values: Diagnostic per element, ``None`` where not computable.
-        pick: ``max`` or ``min``.
+        values: Diagnostic per element, `None` where not computable.
+        pick: `max` or `min`.
 
     Returns:
-        ``pick`` of the computable values, ``None`` if there is none.
+        `pick` of the computable values, `None` if there is none.
     """
     computable = [v for v in values if v is not None]
     return pick(computable) if computable else None
@@ -1102,8 +1102,8 @@ def _report_diagnostics(
 
     Args:
         variable_layout: Layout of the sampled variables.
-        diagnostics: Output of ``summarize``, one entry per element.
-        acceptance: Acceptance fraction per chain, ``None`` where not finite.
+        diagnostics: Output of `summarize`, one entry per element.
+        acceptance: Acceptance fraction per chain, `None` where not finite.
     """
     print(
         f"diagnostics (discard {diagnostics['discard']}, kept {diagnostics['n_kept']}):"
@@ -1167,15 +1167,15 @@ def execute_mcmc(
 
     All sidecar content except the summaries fed by the writers is computed
     and checked as strict JSON before the first file is written. The arrays
-    are written in the order of ``mcmc_paths``, each followed by its
+    are written in the order of `mcmc_paths`, each followed by its
     sidecar, so the chain's sidecar, written last, marks a complete run.
 
     Args:
-        run: Checked run from ``prepare_mcmc``.
+        run: Checked run from `prepare_mcmc`.
         run_name: Name of the run, a valid name token.
         save_dir: Root output directory.
         config_path: Path of the config file, recorded with its sha256 and
-            content; ``None`` for a config built in code.
+            content; `None` for a config built in code.
         progress: Show the sampler's progress output.
 
     Returns:

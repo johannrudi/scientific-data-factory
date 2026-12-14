@@ -80,10 +80,10 @@ class DensityPrior(Prior):
         """Return the log density up to a constant.
 
         Args:
-            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape `(flat_size,)`.
 
         Returns:
-            The log density, ``-inf`` outside the support of the prior.
+            The log density, `-inf` outside the support of the prior.
         """
 
 
@@ -92,7 +92,7 @@ def rejection_sample(
     keep: Callable[[np.ndarray], np.ndarray],
     n_samples: int,
 ) -> np.ndarray:
-    """Draw rows until exactly ``n_samples`` of them pass a filter.
+    """Draw rows until exactly `n_samples` of them pass a filter.
 
     Args:
         draw: Function returning `n` candidate rows of shape `(n, flat_size)`.
@@ -103,7 +103,7 @@ def rejection_sample(
         The kept rows in draw order, float64, shape `(n_samples, flat_size)`.
 
     Raises:
-        ValueError: If ``n_samples < 1``.
+        ValueError: If `n_samples < 1`.
         RuntimeError: If fewer than 1 in 1000 draws are kept.
     """
     if n_samples < 1:
@@ -152,7 +152,7 @@ class _GaussianBase(DensityPrior):
 
         Raises:
             ValueError: If the parameters are no valid layout, the keys of
-                ``mean`` or ``stddev`` differ from the parameter names, or a
+                `mean` or `stddev` differ from the parameter names, or a
                 standard deviation is not positive.
         """
         object.__setattr__(self, "parameters", tuple(self.parameters))
@@ -165,13 +165,13 @@ class _GaussianBase(DensityPrior):
         """Return the negative log density up to a constant.
 
         Args:
-            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape `(flat_size,)`.
 
         Returns:
-            The sum over the elements of ``(sampled_params - mean)**2 / (2 * stddev**2)``.
+            The sum over the elements of `(sampled_params - mean)**2 / (2 * stddev**2)`.
 
         Raises:
-            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
+            ValueError: If `sampled_params` does not have shape `(flat_size,)`.
         """
         mean = self.variable_layout.broadcast(self.mean)
         stddev = self.variable_layout.broadcast(self.stddev)
@@ -185,13 +185,13 @@ class _GaussianBase(DensityPrior):
         """Return the gradient of the objective.
 
         Args:
-            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape `(flat_size,)`.
 
         Returns:
-            The gradient of shape ``(flat_size,)``.
+            The gradient of shape `(flat_size,)`.
 
         Raises:
-            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
+            ValueError: If `sampled_params` does not have shape `(flat_size,)`.
         """
         mean = self.variable_layout.broadcast(self.mean)
         stddev = self.variable_layout.broadcast(self.stddev)
@@ -205,22 +205,22 @@ class _GaussianBase(DensityPrior):
         """Return the log density up to a constant.
 
         Args:
-            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape `(flat_size,)`.
 
         Returns:
-            Minus the objective at ``sampled_params``.
+            Minus the objective at `sampled_params`.
         """
         return -self.objective(sampled_params)
 
     def _draw(self, n: int, rng: np.random.Generator) -> np.ndarray:
-        """Draw ``n`` flat rows; for scalar variables as ``rng.normal(mean, stddev)``.
+        """Draw `n` flat rows; for scalar variables as `rng.normal(mean, stddev)`.
 
         Args:
             n: Number of rows.
             rng: Random number generator.
 
         Returns:
-            Float64 array of shape ``(n, flat_size)``.
+            Float64 array of shape `(n, flat_size)`.
         """
         mean = self.variable_layout.broadcast(self.mean)
         stddev = self.variable_layout.broadcast(self.stddev)
@@ -234,7 +234,7 @@ class GaussianPrior(_GaussianBase):
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Draw samples; ``split`` is ignored.
+        """Draw samples; `split` is ignored.
 
         Args:
             n_samples: Number of rows.
@@ -242,7 +242,7 @@ class GaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 sampled params of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape `(n_samples, flat_size)`.
         """
         del split  # unused
         return self._draw(n_samples, rng)
@@ -253,7 +253,7 @@ class TruncatedGaussianPrior(_GaussianBase):
     """Independent Gaussian prior truncated to a box.
 
     Attributes:
-        bounds: ``(lo, hi)`` by variable name, shared by the variable's
+        bounds: `(lo, hi)` by variable name, shared by the variable's
             elements.
     """
 
@@ -263,9 +263,9 @@ class TruncatedGaussianPrior(_GaussianBase):
         """Validate the keys, the standard deviations, and the bounds.
 
         Raises:
-            ValueError: If the keys of ``mean``, ``stddev``, or ``bounds``
+            ValueError: If the keys of `mean`, `stddev`, or `bounds`
                 differ from the variable names, a standard deviation is not
-                positive, or a bound has ``lo > hi``.
+                positive, or a bound has `lo > hi`.
         """
         super().__post_init__()
         self.variable_layout.check_keys(self.bounds, "bounds")
@@ -283,7 +283,7 @@ class TruncatedGaussianPrior(_GaussianBase):
             split: Split name (unused).
 
         Returns:
-            Float64 sampled params of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape `(n_samples, flat_size)`.
 
         Raises:
             RuntimeError: If the bounds reject almost all draws.
@@ -297,20 +297,20 @@ class TruncatedGaussianPrior(_GaussianBase):
         )
 
     def log_density(self, sampled_params: np.ndarray) -> float:
-        """Return the log density up to a constant, ``-inf`` outside the box.
+        """Return the log density up to a constant, `-inf` outside the box.
 
-        The normalizing constant of the truncation does not depend on ``sampled_params``
+        The normalizing constant of the truncation does not depend on `sampled_params`
         and is dropped.
 
         Args:
-            sampled_params: Flat parameter vector of shape ``(flat_size,)``.
+            sampled_params: Flat parameter vector of shape `(flat_size,)`.
 
         Returns:
-            ``-inf`` if an element lies outside the closed box of its variable,
-            else minus the objective at ``sampled_params``.
+            `-inf` if an element lies outside the closed box of its variable,
+            else minus the objective at `sampled_params`.
 
         Raises:
-            ValueError: If ``sampled_params`` does not have shape ``(flat_size,)``.
+            ValueError: If `sampled_params` does not have shape `(flat_size,)`.
         """
         lo, hi = self.variable_layout.broadcast(self.bounds)
         if np.shape(sampled_params) != lo.shape:
@@ -335,11 +335,11 @@ def _coordinates(grid: Grid, axis_names: tuple[str, ...]) -> np.ndarray:
         axis_names: Names of the axes, in the order of the coordinates.
 
     Returns:
-        Float64 array of shape ``(n_points, len(axis_names))``, with
-        ``n_points`` the product of the sizes of the named axes.
+        Float64 array of shape `(n_points, len(axis_names))`, with
+        `n_points` the product of the sizes of the named axes.
 
     Raises:
-        KeyError: If ``grid`` has no axis of one of the names.
+        KeyError: If `grid` has no axis of one of the names.
     """
     mesh = np.meshgrid(*(grid.points(n) for n in axis_names), indexing="ij")
     return np.stack([m.ravel() for m in mesh], axis=-1)
@@ -352,13 +352,13 @@ MATERN_NU = (0.5, 1.5, 2.5)
 class GaussianFieldPrior(DensityPrior):
     """Gaussian random field on the points of a grid with a Matérn covariance.
 
-    One array variable of shape ``grid.shape``; the covariance of two points at
-    Euclidean distance ``d`` is ``stddev**2 * k(d / length_scale)`` with the
-    closed-form Matérn kernel ``k`` of smoothness ``nu``: ``exp(-r)`` for 1/2
-    (exponential), ``(1 + s) exp(-s)`` with ``s = sqrt(3) r`` for 3/2, and
-    ``(1 + s + s**2 / 3) exp(-s)`` with ``s = sqrt(5) r`` for 5/2. The dense
-    Cholesky factor costs ``O(n_points**3)``, so the prior suits grids of up to
-    a few thousand points. The ``split`` is ignored.
+    One array variable of shape `grid.shape`; the covariance of two points at
+    Euclidean distance `d` is `stddev**2 * k(d / length_scale)` with the
+    closed-form Matérn kernel `k` of smoothness `nu`: `exp(-r)` for 1/2
+    (exponential), `(1 + s) exp(-s)` with `s = sqrt(3) r` for 3/2, and
+    `(1 + s + s**2 / 3) exp(-s)` with `s = sqrt(5) r` for 5/2. The dense
+    Cholesky factor costs `O(n_points**3)`, so the prior suits grids of up to
+    a few thousand points. The `split` is ignored.
 
     Attributes:
         name: Name of the variable.
@@ -366,8 +366,8 @@ class GaussianFieldPrior(DensityPrior):
         mean: Mean of every element.
         stddev: Marginal standard deviation of every element.
         length_scale: Correlation length, in the units of the grid points.
-        nu: Smoothness, one of ``MATERN_NU``.
-        jitter: Relative nugget ``jitter * stddev**2`` added to the diagonal so
+        nu: Smoothness, one of `MATERN_NU`.
+        jitter: Relative nugget `jitter * stddev**2` added to the diagonal so
             the Cholesky factorization stays stable.
         parameters: The single parameter `Variable(name, grid)`, derived from
             the other fields.
@@ -386,8 +386,8 @@ class GaussianFieldPrior(DensityPrior):
         """Validate the settings and derive the variable.
 
         Raises:
-            ValueError: If the name is empty, ``stddev``, ``length_scale``, or
-                ``jitter`` is out of range, or ``nu`` is not in ``MATERN_NU``.
+            ValueError: If the name is empty, `stddev`, `length_scale`, or
+                `jitter` is out of range, or `nu` is not in `MATERN_NU`.
         """
         Variable(self.name)
         if not (self.stddev > 0 and self.length_scale > 0 and self.jitter >= 0):
@@ -399,23 +399,11 @@ class GaussianFieldPrior(DensityPrior):
             raise ValueError(f"nu must be one of {MATERN_NU}, got {self.nu}")
         object.__setattr__(self, "parameters", (Variable(self.name, self.grid),))
 
-    # --------------------------------------
-    # GaussianFieldPrior: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return the tag of the grid of the field.
-
-        Returns:
-            ``grid.tag()``.
-        """
-        return self.grid.tag()
-
     def coordinates(self) -> np.ndarray:
         """Return the coordinates of the grid points in C order.
 
         Returns:
-            Float64 array of shape ``(n_points, n_axes)``.
+            Float64 array of shape `(n_points, n_axes)`.
         """
         return _coordinates(self.grid, self.grid.axis_names)
 
@@ -423,7 +411,7 @@ class GaussianFieldPrior(DensityPrior):
         """Return the Matérn covariance of the grid points, without the nugget.
 
         Returns:
-            Float64 array of shape ``(n_points, n_points)``.
+            Float64 array of shape `(n_points, n_points)`.
         """
         x = self.coordinates()
         r = np.linalg.norm(x[:, None, :] - x[None, :, :], axis=-1) / self.length_scale
@@ -447,7 +435,7 @@ class GaussianFieldPrior(DensityPrior):
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Draw fields as ``mean + L z`` with standard normal ``z``.
+        """Draw fields as `mean + L z` with standard normal `z`.
 
         Args:
             n_samples: Number of rows.
@@ -455,7 +443,7 @@ class GaussianFieldPrior(DensityPrior):
             split: Split name (unused).
 
         Returns:
-            Float64 sampled params of shape ``(n_samples, n_points)``, each row a
+            Float64 sampled params of shape `(n_samples, n_points)`, each row a
             field flattened in C order.
         """
         del split  # unused
@@ -466,13 +454,13 @@ class GaussianFieldPrior(DensityPrior):
         """Return the log density up to a constant.
 
         Args:
-            sampled_params: Flat field of shape ``(n_points,)``.
+            sampled_params: Flat field of shape `(n_points,)`.
 
         Returns:
-            ``-0.5 * (sampled_params - mean) C^{-1} (sampled_params - mean)``.
+            `-0.5 * (sampled_params - mean) C^{-1} (sampled_params - mean)`.
 
         Raises:
-            ValueError: If ``sampled_params`` does not have shape ``(n_points,)``.
+            ValueError: If `sampled_params` does not have shape `(n_points,)`.
         """
         if np.shape(sampled_params) != (self.grid.n_points,):
             raise ValueError(
@@ -481,11 +469,25 @@ class GaussianFieldPrior(DensityPrior):
         y = solve_triangular(self._cholesky, sampled_params - self.mean, lower=True)
         return -0.5 * float(y @ y)
 
+    # --------------------------------------
+    # GaussianFieldPrior: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return the tag of the grid of the field.
+
+        Returns:
+            `grid.tag()`.
+        """
+        return self.grid.tag()
+
 
 # --------------------------------------
 # Radial Basis Functions
 # --------------------------------------
 
+# TODO: Standardising skewed weights is fine at σ = 0.2. For a large σ you'd want log
+# weights, which the framework currently doesn't offer.
 
 RBF_KERNELS = ("gaussian", "imq", "wendland")
 RBF_WEIGHT_DISTRIBUTIONS = ("gaussian", "halfnormal", "lognormal")
@@ -495,17 +497,17 @@ def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
     """Return the radial profile of a kernel at scaled distances.
 
     Args:
-        kernel: One of ``RBF_KERNELS``.
-        r: Scaled distances ``||x - c|| / length_scale``, non-negative.
-        n_axes: Number of axes ``d``; sets the Wendland exponent.
+        kernel: One of `RBF_KERNELS`.
+        r: Scaled distances `||x - c|| / length_scale`, non-negative.
+        n_axes: Number of axes `d`; sets the Wendland exponent.
 
     Returns:
-        ``exp(-r**2)`` for ``gaussian``, ``(1 + r**2)**(-1/2)`` for ``imq``,
-        and the Wendland function ``(1 - r)_+**(l + 1) * ((l + 1) r + 1)``
-        with ``l = d // 2 + 2`` for ``wendland``; same shape as ``r``.
+        `exp(-r**2)` for `gaussian`, `(1 + r**2)**(-1/2)` for `imq`,
+        and the Wendland function `(1 - r)_+**(l + 1) * ((l + 1) r + 1)`
+        with `l = d // 2 + 2` for `wendland`; same shape as `r`.
 
     Raises:
-        ValueError: If ``kernel`` is not in ``RBF_KERNELS``.
+        ValueError: If `kernel` is not in `RBF_KERNELS`.
     """
     if kernel == "gaussian":
         return np.exp(-(r**2))
@@ -521,39 +523,39 @@ def _rbf_profile(kernel: str, r: np.ndarray, n_axes: int) -> np.ndarray:
 class RBFFieldPrior(DensityPrior):
     """Gaussian, half-normal, or log-normal prior on the weights of an RBF expansion.
 
-    The field over the axes of the prior's grid is ``s(x) = sum_j w_j
-    phi(||x - c_j|| / length_scale)`` with the centers ``c_j`` at the points
+    The field over the axes of the prior's grid is `s(x) = sum_j w_j
+    phi(||x - c_j|| / length_scale)` with the centers `c_j` at the points
     of that grid, usually a regular lattice from `grid.lattice_grid`. The
-    weights ``w`` are i.i.d. ``N(0, stddev**2)``; for
-    ``weight_distribution="halfnormal"`` they are the absolute values of such
-    draws, and for ``"lognormal"`` their exponentials. Every kernel is
+    weights `w` are i.i.d. `N(0, stddev**2)`; for
+    `weight_distribution="halfnormal"` they are the absolute values of such
+    draws, and for `"lognormal"` their exponentials. Every kernel is
     non-negative, so half-normal weights give a non-negative field with mean
-    ``stddev * sqrt(2 / pi) * sum_j phi_j(x)``, and log-normal weights a
-    positive field (non-negative for ``wendland``) with mean
-    ``exp(stddev**2 / 2) * sum_j phi_j(x)``.
-    Sampling and the log density cost ``O(n_total)`` per row, and ``field``
+    `stddev * sqrt(2 / pi) * sum_j phi_j(x)`, and log-normal weights a
+    positive field (non-negative for `wendland`) with mean
+    `exp(stddev**2 / 2) * sum_j phi_j(x)`.
+    Sampling and the log density cost `O(n_total)` per row, and `field`
     evaluates the expansion at the points of any grid that has the axes of
-    the prior's grid. ``stddev`` is the scale of the weights, not of the
-    field, whose interior variance grows like ``(length_scale / h)**d`` for a
-    lattice spacing ``h`` (and, for ``imq`` with two or more axes, with the
-    size of the box). The design matrix of ``n_points * n_total`` float64
-    values is stored dense. The ``split`` is ignored. See
-    ``docs/dev/features/2026.007__rbf_prior__1-plan.md`` for the mathematics.
+    the prior's grid. `stddev` is the scale of the weights, not of the
+    field, whose interior variance grows like `(length_scale / h)**d` for a
+    lattice spacing `h` (and, for `imq` with two or more axes, with the
+    size of the box). The design matrix of `n_points * n_total` float64
+    values is stored dense. The `split` is ignored. See
+    `docs/dev/features/2026.007__rbf_prior__1-plan.md` for the mathematics.
 
     Attributes:
         name: Name of the variable.
         grid: Grid of the centers, with at least one axis; its axes are the
             axes the field depends on, in the order of the field's array
             axes, and all share one length unit.
-        kernel: Radial profile, one of ``RBF_KERNELS``.
+        kernel: Radial profile, one of `RBF_KERNELS`.
         length_scale: Shape parameter in the unit of the axes; the support
-            radius for ``wendland``.
-        stddev: Scale ``sigma`` of every weight: the standard deviation of the
+            radius for `wendland`.
+        stddev: Scale `sigma` of every weight: the standard deviation of the
             Gaussian weights, of the Gaussian whose absolute value gives the
             half-normal weights, and of the logarithm of the log-normal
             weights (whose median is 1).
         weight_distribution: Distribution of the weights, one of
-            ``RBF_WEIGHT_DISTRIBUTIONS``.
+            `RBF_WEIGHT_DISTRIBUTIONS`.
         parameters: The single parameter `Variable(name, grid)`, derived from
             the other fields.
     """
@@ -570,10 +572,10 @@ class RBFFieldPrior(DensityPrior):
         """Validate the settings and derive the variable.
 
         Raises:
-            ValueError: If the name is empty, the grid has no axis, ``stddev``
-                or ``length_scale`` is not positive, ``kernel`` is not in
-                ``RBF_KERNELS``, or ``weight_distribution`` is not in
-                ``RBF_WEIGHT_DISTRIBUTIONS``.
+            ValueError: If the name is empty, the grid has no axis, `stddev`
+                or `length_scale` is not positive, `kernel` is not in
+                `RBF_KERNELS`, or `weight_distribution` is not in
+                `RBF_WEIGHT_DISTRIBUTIONS`.
         """
         if not self.grid.axes:
             raise ValueError("the grid of the centers needs at least one axis")
@@ -602,22 +604,10 @@ class RBFFieldPrior(DensityPrior):
         """Return the centers, the points of the grid in C order.
 
         Returns:
-            Float64 array of shape ``(n_total, n_axes)``; the last axis varies
+            Float64 array of shape `(n_total, n_axes)`; the last axis varies
             fastest.
         """
         return _coordinates(self.grid, self.grid.axis_names)
-
-    # --------------------------------------
-    # RBFFieldPrior: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return the tag of the grid of the centers.
-
-        Returns:
-            ``grid.tag()``.
-        """
-        return self.grid.tag()
 
     def design(self, grid: Grid) -> np.ndarray:
         """Return the design matrix at the points of a grid, cached and read-only.
@@ -627,12 +617,12 @@ class RBFFieldPrior(DensityPrior):
                 ignored.
 
         Returns:
-            Float64 array of shape ``(n_points, n_total)`` with entries
-            ``phi(||x_i - c_j|| / length_scale)``, the rows in C order over the
-            named axes, ``n_points`` the product of their sizes.
+            Float64 array of shape `(n_points, n_total)` with entries
+            `phi(||x_i - c_j|| / length_scale)`, the rows in C order over the
+            named axes, `n_points` the product of their sizes.
 
         Raises:
-            KeyError: If ``grid`` has no axis of one of the names.
+            KeyError: If `grid` has no axis of one of the names.
         """
         return _rbf_design(self, grid)
 
@@ -640,19 +630,19 @@ class RBFFieldPrior(DensityPrior):
         """Evaluate the expansion at the points of a grid.
 
         Args:
-            sampled_params: Weights of shape ``(..., n_total)``.
+            sampled_params: Weights of shape `(..., n_total)`.
             grid: Grid with every axis of the prior's grid; further axes are
                 ignored.
 
         Returns:
-            Float64 array of shape ``(..., *field_shape)``, with ``field_shape``
-            the sizes in ``grid`` of the axes of the prior's grid, in their
+            Float64 array of shape `(..., *field_shape)`, with `field_shape`
+            the sizes in `grid` of the axes of the prior's grid, in their
             order.
 
         Raises:
-            ValueError: If the last axis of ``sampled_params`` does not have ``n_total``
+            ValueError: If the last axis of `sampled_params` does not have `n_total`
                 entries.
-            KeyError: If ``grid`` has no axis of one of the names.
+            KeyError: If `grid` has no axis of one of the names.
         """
         sampled_params = np.asarray(sampled_params, dtype=np.float64)
         if sampled_params.shape[-1:] != (self.n_total,):
@@ -666,7 +656,7 @@ class RBFFieldPrior(DensityPrior):
     def sample(
         self, n_samples: int, rng: np.random.Generator, split: str
     ) -> np.ndarray:
-        """Draw weights as ``rng.normal(0, stddev)``, its absolute value, or its exponential.
+        """Draw weights as `rng.normal(0, stddev)`, its absolute value, or its exponential.
 
         Args:
             n_samples: Number of rows.
@@ -674,8 +664,8 @@ class RBFFieldPrior(DensityPrior):
             split: Split name (unused).
 
         Returns:
-            Float64 weights of shape ``(n_samples, n_total)``; non-negative
-            for ``halfnormal`` and positive for ``lognormal``.
+            Float64 weights of shape `(n_samples, n_total)`; non-negative
+            for `halfnormal` and positive for `lognormal`.
         """
         del split  # unused
         weights = rng.normal(0.0, self.stddev, (n_samples, self.n_total))
@@ -689,16 +679,16 @@ class RBFFieldPrior(DensityPrior):
         """Return the log density up to a constant.
 
         Args:
-            sampled_params: Weights of shape ``(n_total,)``.
+            sampled_params: Weights of shape `(n_total,)`.
 
         Returns:
-            ``-0.5 * sum(sampled_params**2) / stddev**2`` for ``gaussian`` and
-            ``halfnormal`` (``-inf`` if a weight is negative), and
-            ``-0.5 * sum(log(sampled_params)**2) / stddev**2 - sum(log(sampled_params))`` for
-            ``lognormal`` (``-inf`` if a weight is not positive).
+            `-0.5 * sum(sampled_params**2) / stddev**2` for `gaussian` and
+            `halfnormal` (`-inf` if a weight is negative), and
+            `-0.5 * sum(log(sampled_params)**2) / stddev**2 - sum(log(sampled_params))` for
+            `lognormal` (`-inf` if a weight is not positive).
 
         Raises:
-            ValueError: If ``sampled_params`` does not have shape ``(n_total,)``.
+            ValueError: If `sampled_params` does not have shape `(n_total,)`.
         """
         if np.shape(sampled_params) != (self.n_total,):
             raise ValueError(
@@ -718,6 +708,18 @@ class RBFFieldPrior(DensityPrior):
             )
         return -0.5 * float(np.sum(np.square(sampled_params))) / self.stddev**2
 
+    # --------------------------------------
+    # RBFFieldPrior: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return the tag of the grid of the centers.
+
+        Returns:
+            `grid.tag()`.
+        """
+        return self.grid.tag()
+
 
 @lru_cache(maxsize=4)
 def _rbf_design(prior: RBFFieldPrior, grid: Grid) -> np.ndarray:
@@ -728,7 +730,7 @@ def _rbf_design(prior: RBFFieldPrior, grid: Grid) -> np.ndarray:
         grid: Grid with every axis of the prior's grid.
 
     Returns:
-        Float64 array of shape ``(n_points, n_total)``.
+        Float64 array of shape `(n_points, n_total)`.
     """
     axis_names = prior.grid.axis_names
     r = cdist(_coordinates(grid, axis_names), prior.centers())
@@ -760,7 +762,7 @@ class LoadedParams(Prior):
         """Validate the parameters and the scale.
 
         Raises:
-            ValueError: If the parameters are no valid layout, or ``stddev`` is
+            ValueError: If the parameters are no valid layout, or `stddev` is
                 given and its keys differ from the parameter names or a value
                 is not positive.
         """
@@ -783,7 +785,7 @@ class LoadedParams(Prior):
             split: Split name.
 
         Returns:
-            Float64 sampled params of shape ``(n_samples, flat_size)``.
+            Float64 sampled params of shape `(n_samples, flat_size)`.
 
         Raises:
             ValueError: If the split has no file or the shape does not match.
@@ -811,14 +813,14 @@ class LoadedParams(Prior):
     # --------------------------------------
 
     def record(self) -> dict[str, Any]:
-        """Return the record without ``param_files``.
+        """Return the record without `param_files`.
 
-        The files are inputs, recorded with their sha256 in the ``params``
-        sidecar; ``--load-params`` replaces one of them for the ``params``
+        The files are inputs, recorded with their sha256 in the `params`
+        sidecar; `--load-params` replaces one of them for the `params`
         stage only, so the spec hash must not depend on them.
 
         Returns:
-            ``record_fields(self)`` without ``param_files``.
+            `record_fields(self)` without `param_files`.
         """
         result = record_fields(self)
         del result["param_files"]

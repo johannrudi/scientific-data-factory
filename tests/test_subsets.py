@@ -258,7 +258,7 @@ def gaussian_slice(mean: np.ndarray, std: np.ndarray) -> DatasetSlice:
 def shell_directions(
     points: np.ndarray, mean: np.ndarray, std: np.ndarray, n_shell: int, k: int
 ) -> np.ndarray:
-    """Return the std-scaled offsets of the points of shell ``k``."""
+    """Return the std-scaled offsets of the points of shell `k`."""
     start = 1 + k * n_shell
     return (points[start : start + n_shell] - mean) / std
 

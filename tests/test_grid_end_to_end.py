@@ -4,9 +4,9 @@
 
 """Ship gate: a factory on a two-axis grid with an array parameter, end to end.
 
-The toy factory of ``helpers.py`` runs through ``cli.run`` with every stage
-(``params``, ``states`` in 2 processes, ``stats``, ``finalize``) and an
-``mcmc`` run with emcee. The tests check the conversion between shaped
+The toy factory of `helpers.py` runs through `cli.run` with every stage
+(`params`, `states` in 2 processes, `stats`, `finalize`) and an
+`mcmc` run with emcee. The tests check the conversion between shaped
 variables and flat files: the shapes, the column entries, the axis files, the
 record scales, and the MCMC files on the observed subgrid.
 """
@@ -93,7 +93,7 @@ class ShipRun(NamedTuple):
 
 @pytest.fixture(scope="module")
 def ship_run(tmp_path_factory: pytest.TempPathFactory) -> ShipRun:
-    """Run every stage and an MCMC run of the toy factory through ``cli.run``."""
+    """Run every stage and an MCMC run of the toy factory through `cli.run`."""
     root = tmp_path_factory.mktemp("ship")
     save_dir = root / "out"
     argv = ["all", "--save-dir", str(save_dir), "--n-processes", "2", "--allow-dirty"]
@@ -136,7 +136,7 @@ def test_params_columns_and_summary(ship_run: ShipRun, split: str, n: int) -> No
 
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> None:
-    """Check states ``(rows, 1, 20)`` that reshape exactly to the model output."""
+    """Check states `(rows, 1, 20)` that reshape exactly to the model output."""
     sampled_params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
     states, sidecar = load(ship_run, f"toy_{split}_N{n}_states_{TAG}.npy")
     assert states.shape == (n, 1, 20)

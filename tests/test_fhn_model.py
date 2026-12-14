@@ -19,7 +19,7 @@ MODEL = replace(cast(FitzhughNagumo, SPEC.model), grid=GRID)
 LOOSE_MODEL = replace(MODEL, rtol=1e-3, atol=1e-6)
 INDICES = (0, 10, 25, 40, 49)
 
-# frozen with SciPy 1.18.1; regenerate with ``uv run python tests/test_fhn_model.py``
+# frozen with SciPy 1.18.1; regenerate with `uv run python tests/test_fhn_model.py
 FROZEN_LOOSE: dict[int, list[float]] = {
     0: [0.0, 0.0],
     10: [-1.3789687684553908, 1.0392828803525793],
@@ -43,7 +43,7 @@ def default_trajectory(model: FitzhughNagumo) -> np.ndarray:
         model: Model to simulate.
 
     Returns:
-        Trajectory of shape ``(2, *GRID.shape)``.
+        Trajectory of shape `(2, *GRID.shape)`.
     """
     return model.simulate(model.default_params, np.random.default_rng(0))
 
@@ -83,7 +83,7 @@ def print_frozen(name: str, traj: np.ndarray) -> None:
 
     Args:
         name: Name of the constant.
-        traj: Trajectory of shape ``(2, *GRID.shape)``.
+        traj: Trajectory of shape `(2, *GRID.shape)`.
     """
     print(f"{name}: dict[int, list[float]] = {{")
     for idx in INDICES:

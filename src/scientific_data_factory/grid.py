@@ -6,11 +6,11 @@
 
 A grid is the tensor product of its axes; a variable has one value per grid
 point, and the points are flattened in C order in the output files. The empty
-grid has no axis, shape ``()``, and one point.
+grid has no axis, shape `()`, and one point.
 
-An axis records how its points are made: a uniform axis as ``(start, step,
-n)``, any other axis as its points. Equality, hashing, and the grid tag come
-from that record.
+An axis records how its points are made: a uniform axis as `(start, step, n)`,
+any other axis as its points. Equality, hashing, and the grid tag come from
+that record.
 """
 
 import hashlib
@@ -25,6 +25,10 @@ from numpy.typing import ArrayLike
 
 from scientific_data_factory.naming import check_axis_name
 
+# --------------------------------------
+# Axis
+# --------------------------------------
+
 
 @dataclass(frozen=True, init=False, eq=False)
 class Axis:
@@ -33,8 +37,8 @@ class Axis:
     Attributes:
         name: Axis name; also the datatype of its coordinate file.
         points: The coordinates, a read-only float64 array.
-        uniform: ``(start, step, n)`` if the points are
-            ``start + step * arange(n)``, else ``None``.
+        uniform: `(start, step, n)` if the points are
+            `start + step * arange(n)`, else `None`.
     """
 
     name: str
@@ -52,13 +56,13 @@ class Axis:
         Args:
             name: Axis name.
             points: Any 1-D sequence or array of numbers.
-            uniform: ``(start, step, n)`` that made the points; given by
+            uniform: `(start, step, n)` that made the points; given by
                 `uniform_axis`.
 
         Raises:
             ValueError: If the name is not a valid axis name
                 (`naming.check_axis_name`), the points are not 1-D, empty, not
-                finite, or not strictly increasing, or ``uniform`` does not
+                finite, or not strictly increasing, or `uniform` does not
                 make exactly the points.
         """
         check_axis_name(name)
@@ -98,8 +102,8 @@ class Axis:
         """Return how the points are made.
 
         Returns:
-            ``{"name", "start", "step", "n"}`` for a uniform axis, else
-            ``{"name", "points"}``.
+            `{"name", "start", "step", "n"}` for a uniform axis, else
+            `{"name", "points"}`.
         """
         if self.uniform is not None:
             start, step, n = self.uniform
@@ -118,7 +122,7 @@ class Axis:
 
 
 def uniform_axis(name: str, start: float, step: float, n: int) -> Axis:
-    """Return the axis of the points ``start + step * arange(n)``.
+    """Return the axis of the points `start + step * arange(n)`.
 
     Args:
         name: Axis name.
@@ -127,10 +131,10 @@ def uniform_axis(name: str, start: float, step: float, n: int) -> Axis:
         n: Number of points.
 
     Returns:
-        The axis, which records ``(start, step, n)``.
+        The axis, which records `(start, step, n)`.
 
     Raises:
-        ValueError: If ``n < 1`` or ``step <= 0``.
+        ValueError: If `n < 1` or `step <= 0`.
     """
     if n < 1:
         raise ValueError(f"axis {name!r} needs at least 1 point, got {n}")
@@ -138,6 +142,11 @@ def uniform_axis(name: str, start: float, step: float, n: int) -> Axis:
         raise ValueError(f"axis {name!r} needs a positive step, got {step}")
     points = float(start) + float(step) * np.arange(n, dtype=np.float64)
     return Axis(name, points, (start, step, n))
+
+
+# --------------------------------------
+# Grid
+# --------------------------------------
 
 
 @dataclass(frozen=True)
@@ -170,7 +179,7 @@ class Grid:
 
     @property
     def n_points(self) -> int:
-        """Total number of grid points, the product of ``shape``."""
+        """Total number of grid points, the product of `shape`."""
         return math.prod(self.shape)
 
     @property
@@ -185,7 +194,7 @@ class Grid:
             name: Axis name.
 
         Returns:
-            The read-only float64 points, shape ``(size,)``.
+            The read-only float64 points, shape `(size,)`.
 
         Raises:
             KeyError: If the grid has no axis of that name.
@@ -198,7 +207,7 @@ class Grid:
         )
 
     def subgrid(self, strides: Mapping[str, int]) -> "Grid":
-        """Return every ``k``-th point per axis, copying the points bit for bit.
+        """Return every `k`-th point per axis, copying the points bit for bit.
 
         Args:
             strides: Stride per axis name; a missing axis has stride 1.
@@ -230,8 +239,8 @@ class Grid:
         """Return a one-line description for printing.
 
         Returns:
-            One ``{name}: {size} points in [{first}, {last}]`` entry per axis,
-            or ``no axes``.
+            One `{name}: {size} points in [{first}, {last}]` entry per axis,
+            or `no axes`.
         """
         if not self.axes:
             return "no axes"
@@ -249,7 +258,7 @@ class Grid:
         """Return the records of the axes.
 
         Returns:
-            ``{"axes": [axis.record(), ...]}``.
+            `{"axes": [axis.record(), ...]}`.
         """
         return {"axes": [axis.record() for axis in self.axes]}
 
@@ -261,8 +270,8 @@ class Grid:
         """Return the file name token of the grid.
 
         Returns:
-            ``("g" + the first 8 hex digits of the sha256 of the record,)``,
-            or ``()`` for the empty grid.
+            `("g" + the first 8 hex digits of the sha256 of the record,)`,
+            or `()` for the empty grid.
         """
         if not self.axes:
             return ()
@@ -270,8 +279,13 @@ class Grid:
         return (f"g{hashlib.sha256(text.encode()).hexdigest()[:8]}",)
 
 
+# --------------------------------------
+# Grid generators
+# --------------------------------------
+
+
 def time_grid(nt: int, dt: float, t0: float = 0.0) -> Grid:
-    """Return the grid of the single uniform axis ``timesteps``.
+    """Return the grid of the single uniform axis `timesteps`.
 
     Args:
         nt: Number of time points.
@@ -279,10 +293,10 @@ def time_grid(nt: int, dt: float, t0: float = 0.0) -> Grid:
         t0: First time point.
 
     Returns:
-        The grid of the points ``t0 + dt * arange(nt)``.
+        The grid of the points `t0 + dt * arange(nt)`.
 
     Raises:
-        ValueError: If ``nt < 1`` or ``dt <= 0``.
+        ValueError: If `nt < 1` or `dt <= 0`.
     """
     if nt < 1:
         raise ValueError(f"nt must be at least 1, got {nt}")
@@ -292,14 +306,14 @@ def time_grid(nt: int, dt: float, t0: float = 0.0) -> Grid:
 
 
 def time_settings(grid: Grid) -> tuple[int, float, float] | None:
-    """Return ``(nt, dt, t0)`` of a grid made by `time_grid`.
+    """Return `(nt, dt, t0)` of a grid made by `time_grid`.
 
     Args:
         grid: Grid to inspect.
 
     Returns:
-        ``(nt, dt, t0)``, or ``None`` if the grid is not one uniform axis
-        ``timesteps``.
+        `(nt, dt, t0)`, or `None` if the grid is not one uniform axis
+        `timesteps`.
     """
     if grid.axis_names != ("timesteps",) or grid.axes[0].uniform is None:
         return None
@@ -308,7 +322,7 @@ def time_settings(grid: Grid) -> tuple[int, float, float] | None:
 
 
 def index_grid(axis: str, n: int) -> Grid:
-    """Return the grid of one index axis with the points ``0, 1, ..., n-1``.
+    """Return the grid of one index axis with the points `0, 1, ..., n-1`.
 
     Args:
         axis: Axis name.
@@ -318,7 +332,7 @@ def index_grid(axis: str, n: int) -> Grid:
         The grid, for a vector without coordinates.
 
     Raises:
-        ValueError: If ``n < 1``.
+        ValueError: If `n < 1`.
     """
     return Grid((uniform_axis(axis, 0.0, 1.0, n),))
 
@@ -329,18 +343,18 @@ def lattice_grid(
     upper: Sequence[float],
     n_centers: Sequence[int],
 ) -> Grid:
-    """Return a regular lattice in the box ``[lower, upper]``.
+    """Return a regular lattice in the box `[lower, upper]`.
 
     Args:
         axis_names: Axis names, in the order of the lattice.
         lower: Lower corner of the box, one entry per axis.
         upper: Upper corner of the box, one entry per axis.
         n_centers: Number of points per axis; an axis with one point puts it at
-            the midpoint of ``[lower, upper]``.
+            the midpoint of `[lower, upper]`.
 
     Returns:
         The grid with one uniform axis per name, or an explicit midpoint axis
-        for ``n = 1``.
+        for `n = 1`.
 
     Raises:
         ValueError: If the sequences differ in length, an axis has fewer than

@@ -16,16 +16,16 @@ class SummaryAccumulator:
     """Accumulate mean, std, min, max, count_nan per variable, block by block.
 
     A block is a stack of flat vectors in the variable layout: its trailing axes hold
-    ``flat_size`` entries, e.g. ``(rows, flat_size)`` for ``params``,
-    ``(rows, n_state_vars, n_points)`` for ``states`` with one
-    ``Variable(name, model.grid)`` per state, or ``(steps, chains, flat_size)``
+    `flat_size` entries, e.g. `(rows, flat_size)` for `params`,
+    `(rows, n_state_vars, n_points)` for `states` with one
+    `Variable(name, model.grid)` per state, or `(steps, chains, flat_size)`
     for a chain. Each variable is pooled over its elements and the leading axes.
 
     Each block is cast to float64 and merged into the running state with
-    Chan's formula, so no second pass over the data is needed. ``count_nan``
-    counts every non-finite value (``NaN``, ``+inf``, ``-inf``); ``mean``,
-    ``std``, ``min``, and ``max`` are over the finite values only. ``std`` is
-    the population standard deviation (``ddof=0``), as ``numpy.std``.
+    Chan's formula, so no second pass over the data is needed. `count_nan`
+    counts every non-finite value (`NaN`, `+inf`, `-inf`); `mean`,
+    `std`, `min`, and `max` are over the finite values only. `std` is
+    the population standard deviation (`ddof=0`), as `numpy.std`.
 
     Attributes:
         variable_layout: The variables, one summary entry each.
@@ -50,13 +50,13 @@ class SummaryAccumulator:
         """Merge a block into the running summary.
 
         Args:
-            block: Flat vectors of the variable layout, shape ``(rows, ..., *trailing)``
-                where the trailing axes hold ``flat_size`` entries. A block
+            block: Flat vectors of the variable layout, shape `(rows, ..., *trailing)`
+                where the trailing axes hold `flat_size` entries. A block
                 without rows changes nothing.
 
         Raises:
             ValueError: If no trailing axes after the first hold exactly
-                ``flat_size`` entries.
+                `flat_size` entries.
         """
         flat_size = self.variable_layout.flat_size
         trailing = [math.prod(block.shape[k:]) for k in range(1, block.ndim)]
@@ -77,7 +77,7 @@ class SummaryAccumulator:
 
         Args:
             k: Index of the variable.
-            x: Values, shape ``(n,)``.
+            x: Values, shape `(n,)`.
         """
         finite = np.isfinite(x)
         self._count_nan[k] += np.count_nonzero(~finite)
@@ -100,10 +100,10 @@ class SummaryAccumulator:
         """Return the summary without changing the state.
 
         Returns:
-            Dict with keys ``mean``, ``std``, ``min``, ``max`` (lists of
-            ``float``, ``None`` for a variable without finite values) and
-            ``count_nan`` (list of ``int``), one entry per variable in layout
-            order, aligned with the sidecar's top-level ``columns``.
+            Dict with keys `mean`, `std`, `min`, `max` (lists of
+            `float`, `None` for a variable without finite values) and
+            `count_nan` (list of `int`), one entry per variable in layout
+            order, aligned with the sidecar's top-level `columns`.
         """
         has = self._count > 0
         std = np.sqrt(
@@ -111,7 +111,7 @@ class SummaryAccumulator:
         )
 
         def values(array: np.ndarray) -> list[float | None]:
-            """Return Python floats, ``None`` for variables without finite values."""
+            """Return Python floats, `None` for variables without finite values."""
             return [float(v) if h else None for v, h in zip(array, has, strict=True)]
 
         return {

@@ -2,11 +2,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Adapter of reddemcee's parallel tempering sampler to ``run_sampler``.
+"""Adapter of reddemcee's parallel tempering sampler to `run_sampler`.
 
-reddemcee draws its moves from the private ``sampler._random`` and its
+reddemcee draws its moves from the private `sampler._random` and its
 temperature swaps from NumPy's global state, so both streams are seeded, with
-two seeds from ``package_seeds``. Only the cold chain, at ``beta = 1``, is
+two seeds from `package_seeds`. Only the cold chain, at `beta = 1`, is
 returned.
 """
 
@@ -37,33 +37,33 @@ def run(
     Args:
         target: Log posterior to sample; its prior and likelihood are passed
             separately.
-        config: reddemcee settings, already validated against ``n_steps``.
-        n_steps: Number of steps per walker, a multiple of ``steps_per_sweep``.
+        config: reddemcee settings, already validated against `n_steps`.
+        n_steps: Number of steps per walker, a multiple of `steps_per_sweep`.
         seed: Seed of the initial points and of the sampler's random draws.
         n_processes: Number of processes; above 1, a spawned process pool.
         progress: Show reddemcee's progress bar.
 
     Returns:
         The result of the cold chain, with one chain per walker. Its
-        ``acceptance`` is reddemcee's ``acceptance_fraction`` at ``beta = 1``:
-        the fraction of the ``n_steps`` proposals of each walker's moves that
-        were accepted; temperature swaps are not counted. Its ``info`` holds:
+        `acceptance` is reddemcee's `acceptance_fraction` at `beta = 1`:
+        the fraction of the `n_steps` proposals of each walker's moves that
+        were accepted; temperature swaps are not counted. Its `info` holds:
 
-        - ``package``: ``"reddemcee"``.
-        - ``version``: Version of reddemcee.
-        - ``n_temps``: Number of temperatures.
-        - ``steps_per_sweep``: Steps per temperature between two swaps.
-        - ``betas``: Final inverse temperatures of the adapted ladder, from
-          ``1`` (the cold chain) down to the hottest.
-        - ``swap_acceptance``: Fraction of accepted swaps between each pair of
-          neighboring temperatures, averaged over the sweeps; ``n_temps - 1``
+        - `package`: `"reddemcee"`.
+        - `version`: Version of reddemcee.
+        - `n_temps`: Number of temperatures.
+        - `steps_per_sweep`: Steps per temperature between two swaps.
+        - `betas`: Final inverse temperatures of the adapted ladder, from
+          `1` (the cold chain) down to the hottest.
+        - `swap_acceptance`: Fraction of accepted swaps between each pair of
+          neighboring temperatures, averaged over the sweeps; `n_temps - 1`
           values.
-        - ``move_fraction``: Fraction of the ``n_steps`` steps, the first from
+        - `move_fraction`: Fraction of the `n_steps` steps, the first from
           the starting point, in which each cold-chain walker's position
           changed, either by an accepted move or by a temperature swap.
 
     Raises:
-        RuntimeError: If index 0 of the temperature ladder is not ``beta = 1``.
+        RuntimeError: If index 0 of the temperature ladder is not `beta = 1`.
     """
     d = target.n_sampled_params
     n_temps, n_walkers = config.n_temps, config.n_walkers

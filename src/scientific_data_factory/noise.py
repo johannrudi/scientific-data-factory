@@ -16,9 +16,9 @@ from scientific_data_factory.grid import Grid
 class Noise(Component):
     """Additive noise of an observation with known standard deviation per variable.
 
-    Shapes: ``clean``, ``predicted``, and ``observed`` are
-    ``(n_obs_vars, n_obs_points)``, the observed grid points flattened in C
-    order; ``sigma`` is ``(n_obs_vars,)``.
+    Shapes: `clean`, `predicted`, and `observed` are
+    `(n_obs_vars, n_obs_points)`, the observed grid points flattened in C
+    order; `sigma` is `(n_obs_vars,)`.
     """
 
     @abstractmethod
@@ -26,10 +26,10 @@ class Noise(Component):
         """Return the noise standard deviation per observed variable.
 
         Args:
-            clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
 
         Returns:
-            Float64 standard deviations, shape ``(n_obs_vars,)``.
+            Float64 standard deviations, shape `(n_obs_vars,)`.
         """
 
     @abstractmethod
@@ -43,13 +43,13 @@ class Noise(Component):
         """Return the clean observation plus one noise draw.
 
         Args:
-            clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Standard deviation per variable, shape ``(n_obs_vars,)``.
-            grid: Observed grid, with ``n_points == n_obs_points``.
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Standard deviation per variable, shape `(n_obs_vars,)`.
+            grid: Observed grid, with `n_points == n_obs_points`.
             rng: Random number generator of the noise.
 
         Returns:
-            Noisy observation, shape ``(n_obs_vars, n_obs_points)``.
+            Noisy observation, shape `(n_obs_vars, n_obs_points)`.
         """
 
     @abstractmethod
@@ -59,12 +59,12 @@ class Noise(Component):
         """Return the log density of the residual up to a constant.
 
         Args:
-            predicted: Model prediction, shape ``(n_obs_vars, n_obs_points)``.
-            observed: Observed data, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Standard deviation per variable, shape ``(n_obs_vars,)``.
+            predicted: Model prediction, shape `(n_obs_vars, n_obs_points)`.
+            observed: Observed data, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Standard deviation per variable, shape `(n_obs_vars,)`.
 
         Returns:
-            The log-likelihood without terms that depend only on ``sigma``.
+            The log-likelihood without terms that depend only on `sigma`.
         """
 
 
@@ -83,19 +83,19 @@ class _RelativeNoise(Noise):
         """Validate the noise level.
 
         Raises:
-            ValueError: If ``noise_level <= 0``.
+            ValueError: If `noise_level <= 0`.
         """
         if not self.noise_level > 0:
             raise ValueError(f"noise_level must be positive, got {self.noise_level}")
 
     def sigma(self, clean: np.ndarray) -> np.ndarray:
-        """Return ``noise_level * clean.std(axis=1)``.
+        """Return `noise_level * clean.std(axis=1)`.
 
         Args:
-            clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
 
         Returns:
-            Float64 standard deviations, shape ``(n_obs_vars,)``.
+            Float64 standard deviations, shape `(n_obs_vars,)`.
 
         Raises:
             ValueError: If a variable is constant over the observed points, so
@@ -127,16 +127,16 @@ class GaussianNoise(_RelativeNoise):
         grid: Grid,
         rng: np.random.Generator,
     ) -> np.ndarray:
-        """Return ``clean`` plus independent Gaussian noise.
+        """Return `clean` plus independent Gaussian noise.
 
         Args:
-            clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Standard deviation per variable, shape ``(n_obs_vars,)``.
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Standard deviation per variable, shape `(n_obs_vars,)`.
             grid: Observed grid (unused).
             rng: Random number generator of the noise.
 
         Returns:
-            Noisy observation, shape ``(n_obs_vars, n_obs_points)``.
+            Noisy observation, shape `(n_obs_vars, n_obs_points)`.
         """
         del grid  # unused
         return clean + rng.normal(0.0, np.asarray(sigma)[:, None], clean.shape)
@@ -144,12 +144,12 @@ class GaussianNoise(_RelativeNoise):
     def log_likelihood(
         self, predicted: np.ndarray, observed: np.ndarray, sigma: np.ndarray
     ) -> float:
-        """Return ``-0.5 * sum(((predicted - observed) / sigma[:, None]) ** 2)``.
+        """Return `-0.5 * sum(((predicted - observed) / sigma[:, None]) ** 2)`.
 
         Args:
-            predicted: Model prediction, shape ``(n_obs_vars, n_obs_points)``.
-            observed: Observed data, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Standard deviation per variable, shape ``(n_obs_vars,)``.
+            predicted: Model prediction, shape `(n_obs_vars, n_obs_points)`.
+            observed: Observed data, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Standard deviation per variable, shape `(n_obs_vars,)`.
 
         Returns:
             The log-likelihood up to a constant.
@@ -177,7 +177,7 @@ class AR1Noise(_RelativeNoise):
         """Validate the noise level and the correlation coefficient.
 
         Raises:
-            ValueError: If ``noise_level <= 0`` or ``abs(rho) >= 1``.
+            ValueError: If `noise_level <= 0` or `abs(rho) >= 1`.
         """
         super().__post_init__()
         if not abs(self.rho) < 1:
@@ -190,20 +190,20 @@ class AR1Noise(_RelativeNoise):
         grid: Grid,
         rng: np.random.Generator,
     ) -> np.ndarray:
-        """Return ``clean`` plus stationary AR(1) noise with marginal std ``sigma``.
+        """Return `clean` plus stationary AR(1) noise with marginal std `sigma`.
 
-        The series ``e_0 ~ N(0, 1)``, ``e_i = rho * e_{i-1} + N(0, 1 - rho**2)``
-        has unit marginal variance and is scaled by ``sigma`` per variable.
-        ``rho`` applies per observed point, so the points must be evenly spaced.
+        The series `e_0 ~ N(0, 1)`, `e_i = rho * e_{i-1} + N(0, 1 - rho**2)`
+        has unit marginal variance and is scaled by `sigma` per variable.
+        `rho` applies per observed point, so the points must be evenly spaced.
 
         Args:
-            clean: Noise-free observation, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Marginal standard deviation per variable, shape ``(n_obs_vars,)``.
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Marginal standard deviation per variable, shape `(n_obs_vars,)`.
             grid: Observed grid with one axis of evenly spaced points.
             rng: Random number generator of the noise.
 
         Returns:
-            Noisy observation, shape ``(n_obs_vars, n_obs_points)``.
+            Noisy observation, shape `(n_obs_vars, n_obs_points)`.
 
         Raises:
             ValueError: If the grid has more than one axis, fewer than two
@@ -238,14 +238,14 @@ class AR1Noise(_RelativeNoise):
     ) -> float:
         """Return the exact log density of a stationary AR(1) residual up to a constant.
 
-        With ``r = (predicted - observed) / sigma[:, None]``, the value is
-        ``-0.5 * sum(r[:, 0] ** 2)
-        - 0.5 * sum((r[:, 1:] - rho * r[:, :-1]) ** 2) / (1 - rho**2)``.
+        With `r = (predicted - observed) / sigma[:, None]`, the value is
+        `-0.5 * sum(r[:, 0] ** 2)
+        - 0.5 * sum((r[:, 1:] - rho * r[:, :-1]) ** 2) / (1 - rho**2)`.
 
         Args:
-            predicted: Model prediction, shape ``(n_obs_vars, n_obs_points)``.
-            observed: Observed data, shape ``(n_obs_vars, n_obs_points)``.
-            sigma: Marginal standard deviation per variable, shape ``(n_obs_vars,)``.
+            predicted: Model prediction, shape `(n_obs_vars, n_obs_points)`.
+            observed: Observed data, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Marginal standard deviation per variable, shape `(n_obs_vars,)`.
 
         Returns:
             The log-likelihood up to a constant.

@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Sampler configs, the common result layout, and ``run_sampler``.
+"""Sampler configs, the common result layout, and `run_sampler`.
 
-This module imports no sampler package. ``run_sampler`` checks the config and
+This module imports no sampler package. `run_sampler` checks the config and
 the installed package, then imports the adapter module of the package lazily.
-Every adapter returns a ``SamplerResult`` with the chain of shape
-``(n_steps, n_chains, d)``, whatever layout the package uses.
+Every adapter returns a `SamplerResult` with the chain of shape
+`(n_steps, n_chains, d)`, whatever layout the package uses.
 """
 
 import importlib
@@ -37,10 +37,10 @@ class Target(Protocol):
         ...
 
     def log_prior(self, sampled_params: np.ndarray) -> float:
-        """Return the log prior density, ``-inf`` outside the support.
+        """Return the log prior density, `-inf` outside the support.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
             The log prior density.
@@ -51,7 +51,7 @@ class Target(Protocol):
         """Return the log-likelihood.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
             The log-likelihood.
@@ -62,10 +62,10 @@ class Target(Protocol):
         """Return the log posterior.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
-            ``log_prior + log_likelihood``, ``-inf`` outside the support.
+            `log_prior + log_likelihood`, `-inf` outside the support.
         """
         ...
 
@@ -74,10 +74,10 @@ class Target(Protocol):
 
         Args:
             n: Number of points.
-            seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
+            seed: Seed of `rng_for(seed, "initial_points", POSTERIOR_STAGE)`.
 
         Returns:
-            Float64 points of shape ``(n, n_sampled_params)``.
+            Float64 points of shape `(n, n_sampled_params)`.
         """
         ...
 
@@ -116,7 +116,7 @@ def _check_at_least(value: int, minimum: int, field: str) -> None:
         field: Name of the field, for the message.
 
     Raises:
-        ValueError: If ``value < minimum``.
+        ValueError: If `value < minimum`.
     """
     if value < minimum:
         raise ValueError(f"{field} must be at least {minimum}, got {value}")
@@ -126,8 +126,8 @@ class SamplerConfig(Component):
     """Settings of one sampler package.
 
     Attributes:
-        package: Import name of the package, for example ``"emcee"``; the
-            adapter module is ``samplers/{package}_sampler.py``. Read on the
+        package: Import name of the package, for example `"emcee"`; the
+            adapter module is `samplers/{package}_sampler.py`. Read on the
             class.
     """
 
@@ -143,7 +143,7 @@ class SamplerConfig(Component):
             n_steps: Number of steps per chain.
 
         Raises:
-            ValueError: If the config does not fit ``n_sampled_params`` or ``n_steps``.
+            ValueError: If the config does not fit `n_sampled_params` or `n_steps`.
         """
 
 
@@ -154,7 +154,7 @@ class EmceeConfig(SamplerConfig):
     Attributes:
         n_walkers: Number of walkers, at least 2 and at least twice the number
             of sampled values.
-        move: Proposal move, one of ``EMCEE_MOVES``.
+        move: Proposal move, one of `EMCEE_MOVES`.
     """
 
     package: ClassVar[str] = "emcee"
@@ -165,7 +165,7 @@ class EmceeConfig(SamplerConfig):
         """Validate the fields.
 
         Raises:
-            ValueError: If ``n_walkers < 2`` or ``move`` is unknown.
+            ValueError: If `n_walkers < 2` or `move` is unknown.
         """
         _check_at_least(self.n_walkers, 2, "n_walkers")
         if self.move not in EMCEE_MOVES:
@@ -182,7 +182,7 @@ class EmceeConfig(SamplerConfig):
             n_steps: Number of steps per chain.
 
         Raises:
-            ValueError: If ``n_walkers < 2 * n_sampled_params`` (emcee's requirement).
+            ValueError: If `n_walkers < 2 * n_sampled_params` (emcee's requirement).
         """
         del n_steps  # unused
         if self.n_walkers < 2 * n_sampled_params:
@@ -226,7 +226,7 @@ class ReddemceeConfig(SamplerConfig):
             n_steps: Number of steps per chain.
 
         Raises:
-            ValueError: If ``n_steps`` is not a multiple of ``steps_per_sweep``.
+            ValueError: If `n_steps` is not a multiple of `steps_per_sweep`.
         """
         del n_sampled_params  # unused
         if n_steps % self.steps_per_sweep != 0:
@@ -241,7 +241,7 @@ class PintsConfig(SamplerConfig):
     """Settings of a PINTS MCMC method.
 
     Attributes:
-        method: Name of a gradient-free PINTS method, one of ``PINTS_METHODS``.
+        method: Name of a gradient-free PINTS method, one of `PINTS_METHODS`.
         n_chains: Number of chains, at least 1.
     """
 
@@ -253,8 +253,8 @@ class PintsConfig(SamplerConfig):
         """Validate the fields.
 
         Raises:
-            ValueError: If ``method`` is not a gradient-free PINTS method or
-                ``n_chains < 1``.
+            ValueError: If `method` is not a gradient-free PINTS method or
+                `n_chains < 1`.
         """
         if self.method not in PINTS_METHODS:
             raise ValueError(
@@ -264,7 +264,7 @@ class PintsConfig(SamplerConfig):
         _check_at_least(self.n_chains, 1, "n_chains")
 
     def validate(self, n_sampled_params: int, n_steps: int) -> None:
-        """Check nothing beyond ``__post_init__``; PINTS checks its chain minimums.
+        """Check nothing beyond `__post_init__`; PINTS checks its chain minimums.
 
         Args:
             n_sampled_params: Number of sampled values, the length of the flat
@@ -286,7 +286,7 @@ def require_package(config: SamplerConfig) -> None:
         config: Sampler config.
 
     Raises:
-        ImportError: If ``importlib.util.find_spec`` finds no package; the
+        ImportError: If `importlib.util.find_spec` finds no package; the
             message names the extra to install.
     """
     package = type(config).package
@@ -303,15 +303,15 @@ def require_package(config: SamplerConfig) -> None:
 class SamplerResult:
     """Result of one run in the layout common to every package.
 
-    ``eq=False``, since the fields are arrays.
+    `eq=False`, since the fields are arrays.
 
     Attributes:
-        chain: Float64 chain of shape ``(n_steps, n_chains, d)``.
-        log_posterior: Float64 log posterior of shape ``(n_steps, n_chains)``.
-        acceptance: Float64 acceptance rate per chain, shape ``(n_chains,)``:
+        chain: Float64 chain of shape `(n_steps, n_chains, d)`.
+        log_posterior: Float64 log posterior of shape `(n_steps, n_chains)`.
+        acceptance: Float64 acceptance rate per chain, shape `(n_chains,)`:
             the package's own rate of accepted proposals where it keeps one,
-            else ``acceptance_fraction(chain)``; see each adapter's ``run``.
-        info: JSON values: ``package``, ``version``, and sampler-specific entries.
+            else `acceptance_fraction(chain)`; see each adapter's `run`.
+        info: JSON values: `package`, `version`, and sampler-specific entries.
     """
 
     chain: np.ndarray
@@ -335,17 +335,17 @@ def run_sampler(
 ) -> SamplerResult:
     """Run the package of a config on a target.
 
-    Calls ``config.validate(target.n_sampled_params, n_steps)`` and
-    ``require_package(config)``, then imports the adapter module of the
-    package lazily and calls its ``run``.
+    Calls `config.validate(target.n_sampled_params, n_steps)` and
+    `require_package(config)`, then imports the adapter module of the
+    package lazily and calls its `run`.
 
     Args:
-        target: Log posterior to sample, for example a ``LogPosterior``.
+        target: Log posterior to sample, for example a `LogPosterior`.
         config: Sampler config; its type selects the package.
         n_steps: Number of steps per chain, at least 1.
         seed: Seed of the initial points and of the sampler's random draws.
         n_processes: Number of processes; above 1, emcee and reddemcee use a
-            spawned process pool and PINTS ``set_parallel``.
+            spawned process pool and PINTS `set_parallel`.
         progress: Show emcee's and reddemcee's progress bars and PINTS's
             screen log.
 
@@ -353,11 +353,11 @@ def run_sampler(
         The chain, log posterior, acceptance fractions, and info of the run.
 
     Raises:
-        ValueError: If ``n_steps < 1``, ``n_processes < 1``, or
-            ``config.validate`` fails.
+        ValueError: If `n_steps < 1`, `n_processes < 1`, or
+            `config.validate` fails.
         ImportError: If the package is missing; the message names the extra
-            (``uv sync --extra mcmc`` or
-            ``pip install scientific-data-factory[mcmc]``).
+            (`uv sync --extra mcmc` or
+            `pip install scientific-data-factory[mcmc]`).
     """
     _check_at_least(n_steps, 1, "n_steps")
     _check_at_least(n_processes, 1, "n_processes")
@@ -378,11 +378,11 @@ def package_seeds(seed: int, n: int) -> tuple[int, ...]:
         n: Number of seeds, at least 1.
 
     Returns:
-        ``rng_for(seed, "sampler", POSTERIOR_STAGE).integers(2**32, size=n)``
+        `rng_for(seed, "sampler", POSTERIOR_STAGE).integers(2**32, size=n)`
         as Python ints.
 
     Raises:
-        ValueError: If ``n < 1``.
+        ValueError: If `n < 1`.
     """
     _check_at_least(n, 1, "n")
     rng = rng_for(seed, "sampler", POSTERIOR_STAGE)
@@ -412,14 +412,14 @@ def seeded_global_numpy(seed: int) -> Generator[None]:
 def acceptance_fraction(chain: np.ndarray) -> np.ndarray:
     """Return the fraction of steps per chain in which any coordinate changed.
 
-    The denominator is the number of transitions, ``n_steps - 1``: a chain of
-    ``n_steps`` entries has ``n_steps - 1`` steps between them.
+    The denominator is the number of transitions, `n_steps - 1`: a chain of
+    `n_steps` entries has `n_steps - 1` steps between them.
 
     Args:
-        chain: Chain of shape ``(n_steps, n_chains, d)``.
+        chain: Chain of shape `(n_steps, n_chains, d)`.
 
     Returns:
-        Float64 array of shape ``(n_chains,)``; NaN for every chain when the
+        Float64 array of shape `(n_chains,)`; NaN for every chain when the
         chain has fewer than 2 steps, since it has no transition.
 
     Raises:

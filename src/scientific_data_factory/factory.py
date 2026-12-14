@@ -44,11 +44,11 @@ class FactorySpec:
         splits: Number of distinct parameter samples per split.
         seed: Base seed.
         n_replicas: Replicas per parameter sample.
-        validation_fraction: Fraction of the ``train`` split, at its end, that
-            forms the validation subset; in ``[0, 1)``.
-        scaling: Scaling method per datatype (``"params"``, ``"states"``,
-            ``"stats"``), ``"standardize"`` or ``"none"``; a missing key means
-            ``"standardize"``. The ``"stats"`` entry is ignored without
+        validation_fraction: Fraction of the `train` split, at its end, that
+            forms the validation subset; in `[0, 1)`.
+        scaling: Scaling method per datatype (`"params"`, `"states"`,
+            `"stats"`), `"standardize"` or `"none"`; a missing key means
+            `"standardize"`. The `"stats"` entry is ignored without
             statistics.
         index_selector: Optional function selecting named index sets.
     """

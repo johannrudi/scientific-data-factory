@@ -20,13 +20,13 @@ def compute_spike_indicator(
     """Compute the spike indicator of a voltage trace and its discrete gradient.
 
     Args:
-        state0: Voltage trace, shape ``(Nt,)``.
+        state0: Voltage trace, shape `(Nt,)`.
         threshold: Voltage above which the indicator is 1.
         delta_threshold: Minimum peak-to-trough difference between two spike
             onsets; smaller spikes are removed.
 
     Returns:
-        The indicator and its gradient, both of shape ``(Nt,)``.
+        The indicator and its gradient, both of shape `(Nt,)`.
     """
     # compute indicator for spikes
     indicator = np.empty_like(state0)
@@ -63,16 +63,16 @@ def compute_spike_rate_and_duration(
     """Compute the spike rate and the mean spike duration of a voltage trace.
 
     Args:
-        state0: Voltage trace, shape ``(Nt,)``.
-        time_steps_ms: Time points in milliseconds, shape ``(Nt,)``.
+        state0: Voltage trace, shape `(Nt,)`.
+        time_steps_ms: Time points in milliseconds, shape `(Nt,)`.
         threshold: Voltage above which the indicator is 1.
         delta_threshold: Minimum peak-to-trough difference between two spike
             onsets.
 
     Returns:
-        The spike rate in spikes per second (``NaN`` with fewer than two spikes)
-        and the mean spike duration in milliseconds (``0.0`` without spikes);
-        both are scalars, the duration is typed as ``np.trapezoid`` returns.
+        The spike rate in spikes per second (`NaN` with fewer than two spikes)
+        and the mean spike duration in milliseconds (`0.0` without spikes);
+        both are scalars, the duration is typed as `np.trapezoid` returns.
     """
     indicator, indicator_grad = compute_spike_indicator(
         state0, threshold, delta_threshold
@@ -91,7 +91,7 @@ def compute_spike_rate_and_duration(
 
 @dataclass(frozen=True)
 class SpikeStatistics(Statistics):
-    """Spike rate and duration of the voltage ``x``.
+    """Spike rate and duration of the voltage `x`.
 
     Attributes:
         threshold: Voltage above which a spike is detected.
@@ -103,22 +103,22 @@ class SpikeStatistics(Statistics):
 
     @property
     def names(self) -> tuple[str, ...]:
-        """Names of the statistics, ``("spike_rate", "spike_duration")``."""
+        """Names of the statistics, `("spike_rate", "spike_duration")`."""
         return ("spike_rate", "spike_duration")
 
     def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
         """Compute the spike statistics of one trajectory.
 
         Args:
-            state: Trajectory of shape ``(2, nt)``; only ``state[0]`` is used.
-            grid: Grid with the axis ``timesteps`` of time points in
-                milliseconds, shape ``(nt,)``.
+            state: Trajectory of shape `(2, nt)`; only `state[0]` is used.
+            grid: Grid with the axis `timesteps` of time points in
+                milliseconds, shape `(nt,)`.
 
         Returns:
-            Float64 array ``(spike_rate, spike_duration)`` of shape ``(2,)``.
+            Float64 array `(spike_rate, spike_duration)` of shape `(2,)`.
 
         Raises:
-            KeyError: If the grid has no axis ``timesteps``.
+            KeyError: If the grid has no axis `timesteps`.
         """
         rate, duration = compute_spike_rate_and_duration(
             state[0], grid.points("timesteps"), self.threshold, self.delta_threshold

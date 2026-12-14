@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests for the record written by ``finalize``, including the index sets."""
+"""Tests for the record written by `finalize`, including the index sets."""
 
 import dataclasses
 import json

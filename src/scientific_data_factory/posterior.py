@@ -35,10 +35,10 @@ def _check_spec(spec: FactorySpec) -> DensityPrior:
         spec: Factory spec.
 
     Returns:
-        ``spec.prior``, narrowed to a prior with a log density.
+        `spec.prior`, narrowed to a prior with a log density.
 
     Raises:
-        TypeError: If the prior is no ``DensityPrior`` or the model is
+        TypeError: If the prior is no `DensityPrior` or the model is
             stochastic.
     """
     prior = spec.prior
@@ -56,7 +56,7 @@ def _check_spec(spec: FactorySpec) -> DensityPrior:
 
 
 def _log_prior(spec: FactorySpec, sampled_params: np.ndarray) -> float:
-    """Return the log prior density, ``-inf`` outside the support.
+    """Return the log prior density, `-inf` outside the support.
 
     Args:
         spec: Factory spec whose prior has a log density.
@@ -90,7 +90,7 @@ class ObservationOperator:
 
     Attributes:
         state_names: Names of the observed state variables, in output order.
-        strides: ``(axis, k)`` pairs: every ``k``-th point of that axis is
+        strides: `(axis, k)` pairs: every `k`-th point of that axis is
             observed; an axis not listed has stride 1. Pairs keep the operator
             hashable.
     """
@@ -102,8 +102,8 @@ class ObservationOperator:
         """Validate the state names and the strides.
 
         Raises:
-            ValueError: If ``state_names`` is empty or has duplicates, an axis
-                is listed twice in ``strides``, or a stride is below 1.
+            ValueError: If `state_names` is empty or has duplicates, an axis
+                is listed twice in `strides`, or a stride is below 1.
         """
         if not self.state_names:
             raise ValueError("state_names must not be empty")
@@ -125,7 +125,7 @@ class ObservationOperator:
             model: Model whose state names and grid are observed.
 
         Returns:
-            The observed grid ``model.grid.subgrid(dict(strides))``, its
+            The observed grid `model.grid.subgrid(dict(strides))`, its
             points copied bit for bit.
 
         Raises:
@@ -152,11 +152,11 @@ class ObservationOperator:
         Args:
             model: Model whose `states` label the rows of `state` and
                 whose grid carries it.
-            state: Trajectory of shape ``(n_state_vars, *model.grid.shape)``.
+            state: Trajectory of shape `(n_state_vars, *model.grid.shape)`.
 
         Returns:
-            The rows for ``state_names`` at every ``k``-th point per axis, the
-            grid points flattened, shape ``(n_obs_vars, n_obs_points)``; and
+            The rows for `state_names` at every `k`-th point per axis, the
+            grid points flattened, shape `(n_obs_vars, n_obs_points)`; and
             the observed grid of `check`.
 
         Raises:
@@ -177,19 +177,19 @@ class Observation:
     """A manufactured observation and how it was made; eq=False, since the fields are arrays.
 
     Attributes:
-        data: Noisy observation, float64, shape ``(n_obs_vars, n_obs_points)``.
-        sigma: Noise standard deviation per variable, shape ``(n_obs_vars,)``.
-        grid: Observed grid, the coordinates of ``data``, with
-            ``n_points == n_obs_points``.
+        data: Noisy observation, float64, shape `(n_obs_vars, n_obs_points)`.
+        sigma: Noise standard deviation per variable, shape `(n_obs_vars,)`.
+        grid: Observed grid, the coordinates of `data`, with
+            `n_points == n_obs_points`.
         true_sampled_params: Sampled params of the clean trajectory, shape
             `(n_sampled_params,)`.
-        operator: Observation operator that made ``data``.
-        noise: Noise model that made ``data``.
-        seed: Key of ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
-        rtol: Relative solver tolerance of the clean trajectory, ``None`` if
-            the model has no ``rtol`` and ``atol`` fields.
-        atol: Absolute solver tolerance of the clean trajectory, ``None`` if
-            the model has no ``rtol`` and ``atol`` fields.
+        operator: Observation operator that made `data`.
+        noise: Noise model that made `data`.
+        seed: Key of `rng_for(seed, "observation", POSTERIOR_STAGE)`.
+        rtol: Relative solver tolerance of the clean trajectory, `None` if
+            the model has no `rtol` and `atol` fields.
+        atol: Absolute solver tolerance of the clean trajectory, `None` if
+            the model has no `rtol` and `atol` fields.
     """
 
     data: np.ndarray
@@ -204,13 +204,13 @@ class Observation:
 
 
 def _has_tolerances(model: Model) -> bool:
-    """Return whether a model has ``rtol`` and ``atol`` fields.
+    """Return whether a model has `rtol` and `atol` fields.
 
     Args:
         model: Model of a spec.
 
     Returns:
-        ``True`` if ``dataclasses.replace(model, rtol=..., atol=...)`` works.
+        `True` if `dataclasses.replace(model, rtol=..., atol=...)` works.
     """
     names = {f.name for f in dataclasses.fields(model)}
     return {"rtol", "atol"} <= names
@@ -232,23 +232,23 @@ def manufacture_observation(
         observation_operator: Observed state variables and strides.
         noise: Noise model added to the clean observation.
         true_sampled_params: True sampled params, shape `(n_sampled_params,)`.
-        seed: Seed of the noise, ``rng_for(seed, "observation", POSTERIOR_STAGE)``.
+        seed: Seed of the noise, `rng_for(seed, "observation", POSTERIOR_STAGE)`.
         rtol: Relative solver tolerance of the clean trajectory; applied only
-            if the model has ``rtol`` and ``atol`` fields.
+            if the model has `rtol` and `atol` fields.
         atol: Absolute solver tolerance of the clean trajectory; applied only
-            if the model has ``rtol`` and ``atol`` fields.
+            if the model has `rtol` and `atol` fields.
 
     Returns:
-        The observation with the settings that made it; its ``rtol`` and
-        ``atol`` are ``None`` for a model without these fields.
+        The observation with the settings that made it; its `rtol` and
+        `atol` are `None` for a model without these fields.
 
     Raises:
         TypeError: If the prior has no log density or the model is stochastic.
         ValueError: If a stride names an unknown axis, fewer than 2 points are
-            observed, ``true_sampled_params`` is outside the support, a state name is
+            observed, `true_sampled_params` is outside the support, a state name is
             unknown, the model output has a wrong shape, or an observed
             variable is constant.
-        SimulationError: If the solver fails at ``true_sampled_params``.
+        SimulationError: If the solver fails at `true_sampled_params`.
     """
     _check_spec(spec)
     observation_operator.check(spec.model)
@@ -303,7 +303,7 @@ class LogPosterior:
         spec: Factory spec with a deterministic model and a prior density.
         observation_operator: Observed state variables and strides.
         noise: Noise model of the observation.
-        observation: Observation made with ``observation_operator`` and ``noise``.
+        observation: Observation made with `observation_operator` and `noise`.
     """
 
     spec: FactorySpec
@@ -364,14 +364,14 @@ class LogPosterior:
         return self.spec.prior.variable_layout.flat_size
 
     def log_prior(self, sampled_params: np.ndarray) -> float:
-        """Return the log prior density, ``-inf`` outside the support.
+        """Return the log prior density, `-inf` outside the support.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
-            ``prior.log_density(sampled_params)``, or ``-inf`` if ``spec.accept`` rejects
-            ``sampled_params``.
+            `prior.log_density(sampled_params)`, or `-inf` if `spec.accept` rejects
+            `sampled_params`.
         """
         return _log_prior(self.spec, np.asarray(sampled_params, dtype=np.float64))
 
@@ -379,10 +379,10 @@ class LogPosterior:
         """Return the log-likelihood of the observation up to a constant.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
-            ``noise.log_likelihood`` of the predicted observation, or ``-inf``
+            `noise.log_likelihood` of the predicted observation, or `-inf`
             if the solver fails or the prediction is not finite.
         """
         spec = self.spec
@@ -401,11 +401,11 @@ class LogPosterior:
         """Return the log posterior up to a constant.
 
         Args:
-            sampled_params: Parameter vector of shape ``(n_sampled_params,)``.
+            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
 
         Returns:
-            ``log_prior + log_likelihood``; the likelihood is skipped when the
-            prior is ``-inf``.
+            `log_prior + log_likelihood`; the likelihood is skipped when the
+            prior is `-inf`.
         """
         sampled_params = np.asarray(sampled_params, dtype=np.float64)
         lp = self.log_prior(sampled_params)
@@ -418,14 +418,14 @@ class LogPosterior:
 
         Args:
             n: Number of points.
-            seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
+            seed: Seed of `rng_for(seed, "initial_points", POSTERIOR_STAGE)`.
 
         Returns:
-            Float64 points of shape ``(n, n_sampled_params)``, inside the prior box and
-            accepted by ``spec.accept`` when it is set.
+            Float64 points of shape `(n, n_sampled_params)`, inside the prior box and
+            accepted by `spec.accept` when it is set.
 
         Raises:
-            ValueError: If ``n < 1``.
+            ValueError: If `n < 1`.
             RuntimeError: If the filters reject almost all draws.
         """
         if n < 1:

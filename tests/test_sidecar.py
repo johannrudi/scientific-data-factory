@@ -65,13 +65,13 @@ def save_json(path: Path, data: dict[str, Any]) -> None:
 
 @dataclass(frozen=True)
 class LineModel(Model):
-    """Deterministic model ``a + b * t`` with one state variable."""
+    """Deterministic model `a + b * t` with one state variable."""
 
     grid: Grid = field(default=time_grid(10, 0.5), kw_only=True)
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar parameters ``a`` and ``b``."""
+        """Return the scalar parameters `a` and `b`."""
         return (Variable("a"), Variable("b"))
 
     @property
@@ -91,7 +91,7 @@ class LineModel(Model):
 
 @dataclass(frozen=True)
 class MarkedNanStats(Statistics):
-    """Statistics ``(a, 2 a)`` of a line, ``NaN`` for ``a`` in ``{1, 3}``."""
+    """Statistics `(a, 2 a)` of a line, `NaN` for `a` in `{1, 3}`."""
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -107,7 +107,7 @@ class MarkedNanStats(Statistics):
 
 
 def line_spec(path: Path, n: int) -> FactorySpec:
-    """Return a spec loading ``n`` rows ``(i, 1)`` from a new file at path."""
+    """Return a spec loading `n` rows `(i, 1)` from a new file at path."""
     rows = np.stack([np.arange(n, dtype=np.float64), np.ones(n)], axis=1)
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(

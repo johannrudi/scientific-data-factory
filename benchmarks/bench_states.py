@@ -2,12 +2,12 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Benchmarks of the ``states`` stage for several process counts.
+"""Benchmarks of the `states` stage for several process counts.
 
 The benchmarks run only when asked for, because each takes seconds to tens of
-seconds: ``uv run pytest benchmarks``. ``uv run pytest`` collects ``tests/``
-only. Save a run with ``--benchmark-autosave`` and compare a later run with
-``--benchmark-compare``; ``--benchmark-compare-fail=mean:10%`` fails on a
+seconds: `uv run pytest benchmarks`. `uv run pytest` collects `tests/`
+only. Save a run with `--benchmark-autosave` and compare a later run with
+`--benchmark-compare`; `--benchmark-compare-fail=mean:10%` fails on a
 slowdown. Times depend on the machine, so compare runs of the same machine
 only.
 """
@@ -32,10 +32,10 @@ def build_runconfig(save_dir: Path, n_processes: int) -> RunConfig:
 
     Args:
         save_dir: Root directory of the generated files.
-        n_processes: Number of processes of the ``states`` stage.
+        n_processes: Number of processes of the `states` stage.
 
     Returns:
-        The run config of split ``check`` with ``N_SAMPLES`` samples.
+        The run config of split `check` with `N_SAMPLES` samples.
     """
     return RunConfig(
         split="check",
@@ -49,13 +49,13 @@ def build_runconfig(save_dir: Path, n_processes: int) -> RunConfig:
 
 @pytest.fixture(scope="module")
 def params_dirs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Generate the ``params`` file of every benchmarked factory once.
+    """Generate the `params` file of every benchmarked factory once.
 
     Args:
         tmp_path_factory: Factory of temporary directories.
 
     Returns:
-        The root directory holding the ``params`` file, per factory name.
+        The root directory holding the `params` file, per factory name.
     """
     dirs = {}
     for name in FACTORY_NAMES:
@@ -73,7 +73,7 @@ def bench_states(
     name: str,
     n_processes: int,
 ) -> None:
-    """Time the ``states`` stage of a factory with a given number of processes."""
+    """Time the `states` stage of a factory with a given number of processes."""
     if n_processes > (os.cpu_count() or 1):
         pytest.skip(f"{n_processes} processes need as many CPUs")
     spec = FACTORIES[name]

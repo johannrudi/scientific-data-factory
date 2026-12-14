@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Factory spec ``lorenz63``."""
+"""Factory spec `lorenz63`."""
 
 import sys
 

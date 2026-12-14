@@ -30,7 +30,7 @@ class AR1(TimeModel):
         """Validate the grid and the options.
 
         Raises:
-            ValueError: If the grid is no time grid or ``n_vars < 1``.
+            ValueError: If the grid is no time grid or `n_vars < 1`.
         """
         super().__post_init__()
         if self.n_vars < 1:
@@ -80,8 +80,8 @@ class AR1(TimeModel):
             rng: Random number generator of the noise.
 
         Returns:
-            Trajectory of shape ``(n_vars, nt)`` on the axis ``timesteps``;
-            ``dt`` is the spacing of its points.
+            Trajectory of shape `(n_vars, nt)` on the axis `timesteps`;
+            `dt` is the spacing of its points.
 
         Raises:
             ValueError: If there are fewer than two time points.

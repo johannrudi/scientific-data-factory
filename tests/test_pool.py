@@ -16,13 +16,13 @@ MARKER = "imported"
 
 
 def report(_: int) -> tuple[int, str]:
-    """Return the process id and ``MARKER`` as the worker sees it.
+    """Return the process id and `MARKER` as the worker sees it.
 
     Args:
         _: Ignored task.
 
     Returns:
-        ``os.getpid()`` and ``MARKER``.
+        `os.getpid()` and `MARKER`.
     """
     return os.getpid(), MARKER
 

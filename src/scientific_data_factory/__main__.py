@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Entry point for ``python -m scientific_data_factory``."""
+"""Entry point for `python -m scientific_data_factory`."""
 
 import sys
 

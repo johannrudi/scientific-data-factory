@@ -47,7 +47,7 @@ class ToyModel(TimeModel):
         return tuple(Variable(f"v{i}", self.grid) for i in range(self.n_vars))
 
     def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """Return ``a + b * t`` plus standard normal noise per state variable."""
+        """Return `a + b * t` plus standard normal noise per state variable."""
         timesteps = self.grid.points("timesteps")
         return (
             params[0]
@@ -64,7 +64,7 @@ class DeterministicToyModel(ToyModel):
     stochastic: ClassVar[bool] = False
 
     def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """Return ``a + b * t`` per state variable."""
+        """Return `a + b * t` per state variable."""
         timesteps = self.grid.points("timesteps")
         line = params[0] + params[1] * timesteps
         return np.broadcast_to(line, (self.n_vars, len(timesteps))).copy()
@@ -86,9 +86,9 @@ class ToyStats(Statistics):
 
 @pytest.fixture(autouse=True)
 def allow_dirty_tree(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Skip the dirty-tree prompt of ``all``, as stdin is no terminal under pytest.
+    """Skip the dirty-tree prompt of `all`, as stdin is no terminal under pytest.
 
-    Tests of the prompt remove the variable with ``monkeypatch.delenv``.
+    Tests of the prompt remove the variable with `monkeypatch.delenv`.
     """
     monkeypatch.setenv("DATA_FACTORY_ALLOW_DIRTY", "1")
 

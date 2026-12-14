@@ -11,8 +11,8 @@ Usage::
     data-factory <factory> <stage> [options]  # stage: params | states | stats | finalize | all
     data-factory <factory> mcmc --config <file> [options]
 
-``all`` runs ``params``, ``states``, and ``stats`` per split, then ``finalize``
-once if it ran every split of the spec. ``mcmc`` samples the posterior of the
+`all` runs `params`, `states`, and `stats` per split, then `finalize`
+once if it ran every split of the spec. `mcmc` samples the posterior of the
 factory's parameters given an observation manufactured from a config file.
 """
 
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     """Resolve the factory from the registry and run the command.
 
     Args:
-        argv: Command line arguments; ``None`` means ``sys.argv[1:]``.
+        argv: Command line arguments; `None` means `sys.argv[1:]`.
 
     Returns:
         The exit status.
@@ -79,10 +79,10 @@ def main(argv: list[str] | None = None) -> int:
 
 
 class _SpecDefaultsFormatter(argparse.ArgumentDefaultsHelpFormatter):
-    """Help formatter that shows a default only when it is not ``None``."""
+    """Help formatter that shows a default only when it is not `None`."""
 
     def _get_help_string(self, action: argparse.Action) -> str | None:
-        """Return the help text, with the default appended unless it is ``None``.
+        """Return the help text, with the default appended unless it is `None`.
 
         Args:
             action: The argument action.
@@ -105,7 +105,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         The parser.
 
     Raises:
-        TypeError: If a model setting is not an ``int``, ``float``, or ``str``.
+        TypeError: If a model setting is not an `int`, `float`, or `str`.
     """
     parser = argparse.ArgumentParser(
         prog=f"data-factory {spec.name}",
@@ -215,7 +215,7 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
 
 
 def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
-    """Build the argument parser of the ``mcmc`` command of a factory.
+    """Build the argument parser of the `mcmc` command of a factory.
 
     Args:
         spec: Factory spec.
@@ -259,22 +259,22 @@ def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
 
 
 def _mcmc_command(spec: FactorySpec, argv: list[str]) -> int:
-    """Run the ``mcmc`` command of one factory.
+    """Run the `mcmc` command of one factory.
 
     Usage errors (the run name, the config file, and every check of
-    ``prepare_mcmc``) exit with status 2 before the dirty-tree check; errors
+    `prepare_mcmc`) exit with status 2 before the dirty-tree check; errors
     of the sampling and writing propagate.
 
     Args:
         spec: Factory spec.
-        argv: Command line arguments after ``mcmc``.
+        argv: Command line arguments after `mcmc`.
 
     Returns:
-        The exit status, ``0`` on success.
+        The exit status, `0` on success.
 
     Raises:
         SystemExit: On a usage error, or on a dirty git tree without
-            ``--allow-dirty`` if the run is not confirmed.
+            `--allow-dirty` if the run is not confirmed.
         FileExistsError: If an output file of the run exists.
     """
     # import lazily, since mcmc imports noise, which imports the factories
@@ -320,21 +320,21 @@ def _mcmc_command(spec: FactorySpec, argv: list[str]) -> int:
 def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     """Run a stage of one factory from command line arguments.
 
-    Without arguments, prints the stages and ``mcmc``, one per line. The
-    command ``mcmc`` runs ``_mcmc_command``.
+    Without arguments, prints the stages and `mcmc`, one per line. The
+    command `mcmc` runs `_mcmc_command`.
 
     Args:
         spec: Factory spec.
-        argv: Command line arguments after the factory name; ``None`` means
-            ``sys.argv[1:]``.
+        argv: Command line arguments after the factory name; `None` means
+            `sys.argv[1:]`.
 
     Returns:
-        The exit status, ``0`` on success. User errors exit with status 2
-        through ``argparse``; errors from the stages propagate.
+        The exit status, `0` on success. User errors exit with status 2
+        through `argparse`; errors from the stages propagate.
 
     Raises:
-        SystemExit: On a user error, or if ``all`` or ``mcmc`` runs on a dirty
-            git tree without ``--allow-dirty`` and the run is not confirmed.
+        SystemExit: On a user error, or if `all` or `mcmc` runs on a dirty
+            git tree without `--allow-dirty` and the run is not confirmed.
     """
     # build and parse arguments
     argv = sys.argv[1:] if argv is None else argv

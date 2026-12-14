@@ -46,7 +46,7 @@ class GaussianTarget:
 
     @property
     def cov(self) -> np.ndarray:
-        """Covariance matrix of the Gaussian, shape ``(2, 2)``."""
+        """Covariance matrix of the Gaussian, shape `(2, 2)`."""
         sd0, sd1 = self.sd
         off = self.corr * sd0 * sd1
         return np.array([[sd0**2, off], [off, sd1**2]])
@@ -58,7 +58,7 @@ class GaussianTarget:
             sampled_params: Sampled params of shape `(2,)`.
 
         Returns:
-            ``0.0`` inside the closed box ``mean ± width * sd``, ``-inf`` outside.
+            `0.0` inside the closed box `mean ± width * sd`, `-inf` outside.
         """
         sampled_params = np.asarray(sampled_params, dtype=np.float64)
         mean = np.asarray(self.mean)
@@ -84,13 +84,13 @@ class GaussianTarget:
         return -0.5 * quad - np.log(2.0 * np.pi) - 0.5 * float(logdet)
 
     def __call__(self, sampled_params: np.ndarray) -> float:
-        """Return the log posterior, as ``LogPosterior.__call__``.
+        """Return the log posterior, as `LogPosterior.__call__`.
 
         Args:
             sampled_params: Sampled params of shape `(2,)`.
 
         Returns:
-            ``log_prior + log_likelihood``, ``-inf`` outside the box.
+            `log_prior + log_likelihood`, `-inf` outside the box.
         """
         lp = self.log_prior(sampled_params)
         if not np.isfinite(lp):
@@ -98,17 +98,17 @@ class GaussianTarget:
         return lp + self.log_likelihood(sampled_params)
 
     def initial_points(self, n: int, seed: int) -> np.ndarray:
-        """Draw starting points uniformly from the box ``mean ± 3 * sd``.
+        """Draw starting points uniformly from the box `mean ± 3 * sd`.
 
         Args:
             n: Number of points.
-            seed: Seed of ``rng_for(seed, "initial_points", POSTERIOR_STAGE)``.
+            seed: Seed of `rng_for(seed, "initial_points", POSTERIOR_STAGE)`.
 
         Returns:
-            Float64 points of shape ``(n, 2)``.
+            Float64 points of shape `(n, 2)`.
 
         Raises:
-            ValueError: If ``n < 1``.
+            ValueError: If `n < 1`.
         """
         if n < 1:
             raise ValueError(f"n must be at least 1, got {n}")
@@ -119,14 +119,14 @@ class GaussianTarget:
 
 
 def shaped(name: str, *shape: int) -> Variable:
-    """Return a variable on a grid of index axes ``i0, i1, ...``.
+    """Return a variable on a grid of index axes `i0, i1, ...`.
 
     Args:
         name: Variable name.
         *shape: Number of points per axis, each at least 1.
 
     Returns:
-        ``Variable(name, grid)`` with `grid.shape == shape`; equal shapes give
+        `Variable(name, grid)` with `grid.shape == shape`; equal shapes give
         equal grids.
     """
     axes = tuple(uniform_axis(f"i{k}", 0.0, 1.0, n) for k, n in enumerate(shape))
@@ -137,10 +137,10 @@ def column_shape(column: dict[str, Any]) -> tuple[int, ...]:
     """Return the shape of a sidecar column from the record of its grid.
 
     Args:
-        column: Column entry ``{"name", "grid"}`` of a sidecar.
+        column: Column entry `{"name", "grid"}` of a sidecar.
 
     Returns:
-        ``n`` of each uniform axis, else the number of its points.
+        `n` of each uniform axis, else the number of its points.
     """
     return tuple(
         axis["n"] if "n" in axis else len(axis["points"])
@@ -157,10 +157,10 @@ TOY_PARAMETERS = (Variable("a"), shaped("w", 2, 3))
 
 @dataclass(frozen=True)
 class ToyModel(Model):
-    """Deterministic model ``u = a * q + sum(w * c) * x**2`` on the axes q and x.
+    """Deterministic model `u = a * q + sum(w * c) * x**2` on the axes q and x.
 
-    ``c`` holds the weights ``1, 2, ..., 6`` in the shape of ``w``, so every
-    element of ``w`` changes the output. The model has no solver tolerances.
+    `c` holds the weights `1, 2, ..., 6` in the shape of `w`, so every
+    element of `w` changes the output. The model has no solver tolerances.
     Module-level and frozen, so it pickles into process pools.
     """
 
@@ -168,7 +168,7 @@ class ToyModel(Model):
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar ``a`` and the array ``w`` of shape ``(2, 3)``."""
+        """Return the scalar `a` and the array `w` of shape `(2, 3)`."""
         return TOY_PARAMETERS
 
     @property
@@ -182,14 +182,14 @@ class ToyModel(Model):
         return (Variable("u", self.grid),)
 
     def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-        """Return the field of shape ``(1, len(q), len(x))``.
+        """Return the field of shape `(1, len(q), len(x))`.
 
         Args:
             params: Full parameter vector in the flat layout of `parameters`.
             rng: Random number generator (unused).
 
         Returns:
-            The field ``u``, shape ``(1, *grid.shape)``.
+            The field `u`, shape `(1, *grid.shape)`.
         """
         del rng  # unused
         values = VariableLayout(self.parameters).unflatten(np.asarray(params))
@@ -201,10 +201,10 @@ class ToyModel(Model):
 
 @dataclass(frozen=True)
 class ToyStatistics(Statistics):
-    """Mean of ``u`` and its slope along ``q`` at the first ``x``.
+    """Mean of `u` and its slope along `q` at the first `x`.
 
-    The slope ``(u[-1, 0] - u[0, 0]) / (q[-1] - q[0])`` equals ``a`` of
-    ``ToyModel``, and indexing by ``q`` and ``x`` fails on flattened states.
+    The slope `(u[-1, 0] - u[0, 0]) / (q[-1] - q[0])` equals `a` of
+    `ToyModel`, and indexing by `q` and `x` fails on flattened states.
     Module-level and frozen, so it pickles into process pools.
     """
 
@@ -214,17 +214,17 @@ class ToyStatistics(Statistics):
         return ("mean_u", "slope_q")
 
     def summarize(self, state: np.ndarray, grid: Grid) -> np.ndarray:
-        """Return the mean of ``u`` and its slope along ``q`` at the first ``x``.
+        """Return the mean of `u` and its slope along `q` at the first `x`.
 
         Args:
-            state: States of shape ``(1, len(q), len(x))``.
-            grid: Grid with the axes ``q`` and ``x``.
+            state: States of shape `(1, len(q), len(x))`.
+            grid: Grid with the axes `q` and `x`.
 
         Returns:
-            The statistics, shape ``(2,)``.
+            The statistics, shape `(2,)`.
 
         Raises:
-            ValueError: If ``state`` does not have the shape ``(1, *grid.shape)``.
+            ValueError: If `state` does not have the shape `(1, *grid.shape)`.
         """
         if state.shape != (1, *grid.shape):
             raise ValueError(
@@ -324,14 +324,14 @@ def dataset_slice(
 
     Args:
         prior: Prior of the slice.
-        params: Parameters of shape ``(n, n_params)``, one row per sample.
+        params: Parameters of shape `(n, n_params)`, one row per sample.
         subset: Subset name.
         n_state_vars: Number of state variables of the zero states.
         n_timesteps: Number of time points of the zero states.
 
     Returns:
         Slice with one replica, states of shape
-        ``(n, 1, n_state_vars, n_timesteps)``, the time grid ``0, 1, ...``, and
+        `(n, 1, n_state_vars, n_timesteps)`, the time grid `0, 1, ...`, and
         no statistics.
     """
     params = np.asarray(params, dtype=np.float64)

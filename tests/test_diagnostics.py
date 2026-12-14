@@ -32,7 +32,7 @@ def ar1_series(
         seed: Seed of the generator.
 
     Returns:
-        Float64 chain of shape ``(n_steps, n_chains, d)``.
+        Float64 chain of shape `(n_steps, n_chains, d)`.
     """
     rng = np.random.default_rng(seed)
     noise = rng.standard_normal((n_steps, n_chains, d)) * np.sqrt(1.0 - phi**2)
@@ -54,7 +54,7 @@ def test_autocorr_time_matches_emcee() -> None:
 
 
 def test_ess_of_independent_draws() -> None:
-    """Independent draws have an ESS near ``n_steps * n_chains``."""
+    """Independent draws have an ESS near `n_steps * n_chains`."""
     rng = np.random.default_rng(1)
     chain = rng.standard_normal((2000, 4, 3))
     ess = effective_sample_size(chain)
@@ -95,7 +95,7 @@ def test_all_frozen_gives_nan() -> None:
 
 
 def test_frozen_chains_counts_constant_chains() -> None:
-    """``frozen_chains`` counts the chains in which no coordinate changes."""
+    """`frozen_chains` counts the chains in which no coordinate changes."""
     chain = ar1_series(50, 5, 2, phi=0.5, seed=5)
     chain[:, 1] = chain[0, 1]
     chain[:, 3] = chain[0, 3]
@@ -124,7 +124,7 @@ def test_summarize_discards_and_is_json(discard: int) -> None:
 
 @pytest.mark.parametrize("case", ["few_steps", "all_constant"])
 def test_summarize_writes_null_with_note(case: str) -> None:
-    """Values that are not computable are ``None`` and the note names the reason."""
+    """Values that are not computable are `None` and the note names the reason."""
     if case == "few_steps":
         chain = ar1_series(10, 3, 2, phi=0.5, seed=7)
         summary = summarize(chain, discard=7)
@@ -143,7 +143,7 @@ def test_summarize_writes_null_with_note(case: str) -> None:
 
 
 def test_too_few_steps_raise() -> None:
-    """The numerical functions raise ``ValueError`` below 4 steps."""
+    """The numerical functions raise `ValueError` below 4 steps."""
     chain = np.random.default_rng(9).standard_normal((3, 2, 2))
     for func in (integrated_autocorr_time, effective_sample_size, split_rhat):
         with pytest.raises(ValueError, match="3 steps, need at least 4"):

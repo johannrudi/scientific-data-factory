@@ -2,9 +2,9 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""End-to-end test of ``finalize``: reproducible across split orders, detects tampering.
+"""End-to-end test of `finalize`: reproducible across split orders, detects tampering.
 
-The short time grid (``--nt 250``) keeps the test fast; it still gives ``NaN`` spike
+The short time grid (`--nt 250`) keeps the test fast; it still gives `NaN` spike
 rates, non-constant statistics, and the warning for a validation subset too small for the
 representative index set.
 """
@@ -30,7 +30,7 @@ def load_record(directory: Path) -> dict[str, Any]:
         directory: Save directory of the run.
 
     Returns:
-        The record without ``activity.started``, ``duration_s``, and ``command``.
+        The record without `activity.started`, `duration_s`, and `command`.
     """
     record = json.loads((directory / "fhn" / RECORD).read_text())
     for key in ("started", "duration_s", "command"):
@@ -39,7 +39,7 @@ def load_record(directory: Path) -> dict[str, Any]:
 
 
 def npy_bytes(directory: Path) -> dict[str, bytes]:
-    """Return the bytes of every ``.npy`` file of the fhn directory.
+    """Return the bytes of every `.npy` file of the fhn directory.
 
     Args:
         directory: Save directory of the run.

@@ -34,7 +34,7 @@ class DummyModel(Model):
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return the scalar parameters ``a``, ``b``, ``c``."""
+        """Return the scalar parameters `a`, `b`, `c`."""
         return (Variable("a"), Variable("b"), Variable("c"))
 
     @property
@@ -61,11 +61,11 @@ class StochasticDummy(DummyModel):
 
 @dataclass(frozen=True)
 class ArrayDummy(DummyModel):
-    """Dummy model with a scalar ``a`` and an array parameter ``w`` of shape (2, 3)."""
+    """Dummy model with a scalar `a` and an array parameter `w` of shape (2, 3)."""
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Return ``a`` and ``w``."""
+        """Return `a` and `w`."""
         return (Variable("a"), shaped("w", 2, 3))
 
     @property
@@ -182,7 +182,7 @@ def test_spec_accepts(kwargs: dict) -> None:
 
 @dataclass(frozen=True)
 class DuckModel:
-    """Model with every member of ``Model`` that does not subclass it."""
+    """Model with every member of `Model` that does not subclass it."""
 
     defaults: dict[str, float] = dataclasses.field(
         default_factory=lambda: {"a": 1.0, "b": 2.0, "c": 3.0}
