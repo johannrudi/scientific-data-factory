@@ -57,9 +57,9 @@ Code under test: `factory.py` (`FactorySpec`: `prior_to_model_maps`, `map_to_mod
 | `test_map_to_model_params_applies_the_maps` | `map_to_model_params` runs the maps in order, passes an unmapped prior parameter through, and keeps the defaults of the others; a list of maps becomes a tuple. |
 | `test_spec_rejects_bad_maps` | A map with a missing input or an input on another grid, an output that reuses a name, and an output that is no model parameter raise. |
 | `test_spec_rejects_a_map_that_is_no_variable_map` | An item of `prior_to_model_maps` that is no `VariableMap` raises `TypeError`. |
-| `test_spec_settings_collect_and_route` | `settings` collects the settings of the maps and the model, and `with_settings` routes each value to its owner and rejects unknown names. |
+| `test_spec_settings_collect_and_route` | `settings` collects the spec's own settings (`splits`, `seed`, `n_replicas`, `dtype`) and those of the maps and the model, and `with_settings` routes each value to its owner and rejects unknown names. |
 | `test_spec_rejects_a_setting_of_two_members` | Two members that declare a setting of the same name raise. |
-| `test_spec_rejects` | An inconsistent spec raises, including a prior parameter that is no model parameter and one on another grid. |
+| `test_spec_rejects` | An inconsistent spec raises, including empty splits, an unsupported dtype, a prior parameter that is no model parameter, and one on another grid. |
 | `test_spec_rejects_components_without_interface` | A model with every member of `Model` that does not subclass it and statistics that are no `Statistics` raise `TypeError` naming the interface to subclass. |
 | `test_spec_rejects_components_that_are_no_frozen_dataclass` | The spec runs `check_frozen` on its components and names the field of an undecorated model. |
 | `test_spec_accepts` | Valid variants build a spec, including an array parameter. |
@@ -82,7 +82,7 @@ Code under test: `components.py` (`Component`, `check_frozen`, `record_fields`, 
 | `test_record_has_type_and_init_fields` | A record holds the type and the init fields, with nested components, tuples, and mappings converted. |
 | `test_record_rejects_values` | A non-finite float, a type, and an unknown object raise, naming the field path. |
 | `test_registered_components_subclass_their_interface` | Every registered factory's `model`, `prior`, and `statistics` (if any) are instances of `Model`, `Prior`, and `Statistics`. |
-| `test_registered_models_have_the_capabilities` | Every registered model is a `Recorder`, a `Tagger`, and `Settable`. |
+| `test_registered_models_have_the_capabilities` | Every registered model is a `Recorder` and `Settable`, and no `Tagger`: the file name tags come from the spec's views. |
 | `test_noise_and_sampler_configs_subclass_their_interface` | `GaussianNoise` and `AR1Noise` are `Noise`s, and the three sampler configs are `SamplerConfig`s. |
 
 ### `test_grids.py`
@@ -99,10 +99,9 @@ Code under test: `grids.py` (`Axis`, `Grid`, `time_grid`, `time_settings`, `unif
 | `test_uniform_axis_records_its_config` | A uniform axis records `start`, `step`, and `n` instead of its points. |
 | `test_axis_equality_and_hash_from_record` | Axes with equal records are equal and hash alike, and copies round trip. |
 | `test_grid_shape_and_points` | `shape`, `n_points`, `axis_names`, and `points` are right; an unknown axis raises `KeyError` naming the known axes. |
-| `test_empty_grid` | The empty grid has shape `()`, one point, and the tag `()`. |
+| `test_empty_grid` | The empty grid has shape `()` and one point. |
 | `test_grid_rejects_duplicate_axis_names` | Two axes of the same name raise. |
-| `test_tag_pinned_hash` | The tags are pinned to `("g008de997",)` and, for `time_grid(2000, 0.2)`, `("g8d4e389d",)`; one moved point changes the hash. |
-| `test_record_survives_json` | A record survives a JSON round trip and rebuilds an equal grid with the same tag. |
+| `test_record_survives_json` | A record survives a JSON round trip and rebuilds an equal grid. |
 | `test_subgrid_copies_points_bit_for_bit` | A subgrid holds `points[::k]` per axis bit for bit. |
 | `test_subgrid_rejects` | `subgrid` rejects an unknown axis and a stride below 1. |
 | `test_describe` | `describe` gives one entry per axis with its size and range. |
@@ -135,14 +134,14 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 | `test_load_config_orders_true_prior_params_by_prior_names` | `true_prior_params` follows the prior names, not the order in the file, and the other fields are read. |
 | `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other `true_prior_params` names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `true_prior_params`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
 | `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `true_prior_params` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
-| `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the `states` spec hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
+| `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the software in the activity, the `states` view without a split and its hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
 | `test_sidecar_records_sampler_name` | For emcee, reddemcee, and pints, every sidecar's `config.sampler` holds the package name and all keys of the sampler config, defaults included; the sampler is a stand-in. |
 | `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
 | `test_observation_file_reloads_bit_for_bit` | The stored observation and time points equal the prepared observation exactly. |
 | `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
 | `test_dry_run_writes_nothing` | Preparing and printing a dry run prints the paths and writes nothing. |
 | `test_invalid_sidecar_content_writes_nothing` | A NaN in the sampler's info raises `ValueError` before any file is written. |
-| `test_settings_apply_to_the_spec` | The `[settings]` table makes the spec of the run: the `params` hash stays and the `states` hash follows them. |
+| `test_settings_apply_to_the_spec` | The `[settings]` table makes the spec of the run: the hash of the `params` view stays and that of the `states` view follows them. |
 | `test_load_config_rejects_settings` | An unknown key, a float for `nt`, an integer for `dt`, and `nt = 0` in `[settings]` raise `ValueError` naming the dotted key. |
 | `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
 | `test_stride_table_equals_integer` | `stride = { timesteps = 10 }` gives the same config as `stride = 10`. |
@@ -153,7 +152,7 @@ Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `p
 
 ### `test_models.py`
 
-Code under test: `models.py` (`Model`, `TimeModel`: the declarations `parameters`, `defaults`, `states` and their checks, `default_model_params`, `settings`, `with_settings`, `tag`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, a model whose declarations are fields, and models with an int, a float, and a tuple setting.
+Code under test: `models.py` (`Model`, `TimeModel`: the declarations `parameters`, `defaults`, `states` and their checks, `default_model_params`, `settings`, `with_settings`) and `statistics.py` (`Statistics.n_stats`), on the factory models, the toy model of `helpers.py`, a model whose declarations are fields, and models with an int, a float, and a tuple setting.
 
 | Test | Checks that |
 |---|---|
@@ -166,21 +165,17 @@ Code under test: `models.py` (`Model`, `TimeModel`: the declarations `parameters
 | `test_statistics_count` | `SpikeStatistics().n_stats` is 2, counted from its `names` property. |
 | `test_settings_of_fields_and_time_grid` | `settings` describes the setting fields, plus `nt` and `dt` for a time model, with types and defaults. |
 | `test_with_settings` | `with_settings` replaces fields and rebuilds the time grid with its `t0`, and rejects unknown names and bad values. |
-| `test_tag` | The tag has one token per setting, then the grid tag. |
 | `test_settings_read_the_class` | An instance attribute named `setting_fields` is ignored. |
 
 ### `test_naming.py`
 
-Code under test: `naming.py` (`file_name`, the record name, `axis_file_name`, `check_axis_name`, `mcmc_file_name`).
+Code under test: `naming.py` (`file_name`, `check_axis_name`, `mcmc_file_name`).
 
 | Test | Checks that |
 |---|---|
-| `test_file_name` | `file_name` builds the documented names, with time grid and rectilinear grid tokens. |
-| `test_file_name_rejects` | `file_name` rejects invalid datatypes (including `timesteps`), model and grid tokens, and counts. |
-| `test_record_name` | The record name has the replicas, a model tag, and the time grid. |
-| `test_axis_file_name` | `axis_file_name` builds the coordinate file names of a time grid and a rectilinear grid. |
-| `test_axis_file_name_rejects` | `axis_file_name` rejects a bad name, an axis name that is no token, starts with a digit, or is reserved, a bad grid token, and a bad extension. |
-| `test_reserved_axis_names_cover_every_datatype` | The reserved axis names are the datatypes, `mcmc`, and the MCMC datatypes. |
+| `test_file_name` | `file_name` builds the documented names of the per-split arrays, an axis file, and the manifest, each ending in the first 8 hex digits of the view hash. |
+| `test_file_name_rejects` | `file_name` rejects a bad name, a datatype that is neither a datatype nor an axis name, a bad tag token, a hash that is no sha256, and a bad extension. |
+| `test_reserved_axis_names_cover_every_datatype` | The reserved axis names are the datatypes (including `manifest`), `mcmc`, and the MCMC datatypes. |
 | `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype, an axis name, and an extension. |
 | `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, datatype, axis name, or extension. |
 
@@ -279,39 +274,26 @@ Code under test: `priors.py` (`GaussianPrior`, `TruncatedGaussianPrior`, `Gaussi
 
 ### `test_provenance.py`
 
-Code under test: `provenance.py` (`spec_to_dict`, `stage_spec_hashes`, `STAGE_SPEC_FIELDS`, `RUN_DEFAULT_FIELDS`, `git_state`), and how the stages use the hashes, through `cli.run`.
+Code under test: `provenance.py` (`git_state`, `confirm_clean_tree`).
 
 | Test | Checks that |
 |---|---|
-| `test_spec_to_dict_is_json` | Every registry spec converts to strict JSON with types. |
-| `test_fhn_types_and_fhnsg_param_files` | The recorded classes and the model's grid are right, and `fhnsg` leaves its parameter files out of the record. |
-| `test_numpy_values_and_mapping_keys` | Numpy scalars, arrays, and int keys convert; an unsupported type raises. |
-| `test_equal_fields_different_class_differ` | Two classes with equal fields give different hashes. |
-| `test_stable_callables_are_named` | A static method and a function are recorded as `module:qualname`. |
-| `test_unstable_callables_raise` | Callables without a stable name raise naming the field. |
-| `test_hash_stable_and_sensitive` | The stage hashes are stable and change with a prior value. |
-| `test_non_finite_value_raises` | A NaN in the spec raises naming the field path. |
-| `test_sidecar_spec_hash_follows_settings` | `--nt` gives the hash of the spec with the setting applied, and `--n-replicas` keeps it. |
-| `test_stage_tags_and_records_come_from_the_members` | `stage_tag` and `stage_records` gather the tags and records of the members of each stage. |
-| `test_stage_fields_cover_the_spec` | Every spec field is hashed by a stage or is a run default. |
-| `test_run_defaults_leave_hashes_unchanged` | Seed, splits, replicas, and time grid change no stage hash. |
-| `test_finalize_fields_change_only_finalize_hash` | `finalize` reruns on the old data after a finalize-only change. |
-| `test_changed_statistics_reject_old_stats` | New statistics keep the earlier hashes and reject old stats. |
 | `test_git_state_clean_untracked_dirty` | The git fields are right for a clean, an untracked, and a dirty state. |
 | `test_non_utf8_untracked_name` | A non-UTF-8 untracked file name is listed escaped, not raised. |
 | `test_no_repo_gives_none` | A directory outside a repository gives null git fields. |
 | `test_confirm_clean_tree_asks_for_mcmc` | `mcmc` on a dirty tree without a terminal and without the variable aborts. |
 
-### `test_record.py`
+### `test_finalize.py`
 
-Code under test: `record.py` (`generate_record`), including how it checks a selector's output and writes the index sets, through `cli.run` with the `det` and `toy` factories.
+Code under test: `finalize.py` (`generate_manifest`, `manifest_path`), including how it checks a selector's output and writes the index sets, through `cli.run` with the `det` and `toy` factories.
 
 | Test | Checks that |
 |---|---|
-| `test_finalize_without_statistics` | A factory without statistics has no stats in its record, and its selector gets `stats=None`; the record lists the axis files under `artifacts["grid"]` and the grid under `config.grid`. |
+| `test_finalize_without_statistics` | A factory without statistics has no stats in its manifest, and its selector gets `stats=None`; the manifest has its blocks in order, the finalize view and its hash, and lists the axis files under `artifacts.axes` with axis, file, and sha256. |
 | `test_out_of_range_samples_raise` | A selector returning a sample outside the slice raises. |
 | `test_bare_array_is_wrapped` | A bare array becomes an index set without info, with absolute samples and rows. |
-| `test_replicas_give_sample_level_slices` | Selectors see one row per sample with `R=3`, and the record lists the rows of all replicas. |
+| `test_replicas_give_sample_level_slices` | Selectors see one row per sample with `R=3`, and the manifest lists the rows of all replicas. |
+| `test_manifest_needs_a_train_split` | `generate_manifest` on splits without `train` raises naming the splits. |
 
 ### `test_samplers.py`
 
@@ -343,43 +325,67 @@ Code under test: `samplers/base.py` (the configs, `run_sampler`, `package_seeds`
 
 ### `test_sidecar.py`
 
-Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, `Provenance`), and the provenance checks in `stages.py`.
+Code under test: `sidecar.py` (`write_sidecar`, `read_sidecar`, `sidecar_path`, `check_input`, `Activity`), and the provenance checks in `stages.py`.
 
 | Test | Checks that |
 |---|---|
-| `test_round_trip` | A written sidecar reads back with its fields in order. |
+| `test_round_trip` | A written sidecar reads back with its blocks `artifact`, `activity`, `spec_view`, and `spec_view_sha256` in order, and another schema version raises. |
 | `test_corrupt_sidecar_raises` | A sidecar that is not a JSON object raises naming its path. |
 | `test_nan_statistics_are_counted` | `count_nan` is right for stats with known NaN rows and 0 for the states; the column entries are top-level only. |
-| `test_states_rejects_other_seed_and_edited_params` | `states` refuses params of another seed or an edited file. |
-| `test_states_rejects_other_n_replicas` | `states` refuses a params file recorded with other replicas. |
-| `test_missing_sidecar_names_command` | A missing sidecar names the command with the model option. |
+| `test_states_rejects_other_view_and_edited_params` | `states` refuses params whose recorded view has another seed or other replicas, naming the view key, or another view hash, and an edited file. |
+| `test_other_seed_names_other_files` | Another seed names other files, so `states` finds no params and names the command with `--seed`. |
+| `test_missing_sidecar_names_command` | A missing sidecar names the command with the splits and the model option. |
 | `test_other_git_commit_warns` | A params sidecar of another commit warns, not fails. |
-| `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the params sidecar, and later stages run without it. |
-| `test_axis_sidecar_has_only_grid` | The axis file sidecar holds only the grid and no columns; the states sidecar has the column entry `Variable("v0", model.grid).record()`. |
+| `test_loaded_params_recorded_and_not_rechecked` | The loaded file is in the inputs of the params sidecar's activity and not in its view, and later stages run without it. |
+| `test_axis_sidecar_has_only_grid` | The axis file is named by the grid's view, its sidecar holds only that view and no columns; the states sidecar has the column entry `Variable("v0", model.grid).record()` and the model in its view. |
 | `test_split_order_does_not_matter` | Rewriting the axis file from another split keeps stats valid. |
-| `test_provenance_start_hashes_the_spec` | The provenance holds the stage hashes of the spec of the run. |
-| `test_provenance_sidecar_uses_hash_stage` | `hash_stage` picks the recorded spec hash and `stage` the recorded name. |
+| `test_activity_records_seed_and_inputs_of_per_split_files` | An activity finished without inputs, as for an axis file, records neither seed nor inputs; one with inputs records both. |
+
+### `test_spec_views.py`
+
+Code under test: `factory.py` (`FactorySpec.record`, `FactorySpec.view`, `SpecView`, `axis_view`, `STAGE_FIELDS`, `parse_splits`, `format_splits`), and how the stages use the views, through `cli.run`.
+
+| Test | Checks that |
+|---|---|
+| `test_spec_record_is_json` | Every registry spec records as strict JSON, one key per field, with the types of its members. |
+| `test_fhn_record_and_fhnsg_param_files` | The recorded classes, the model's grid, and the run values are right, and `fhnsg` leaves its parameter files out of the record. |
+| `test_numpy_values_and_mapping_keys` | Numpy scalars, arrays, and int keys convert; an unsupported type raises. |
+| `test_equal_fields_different_class_differ` | Two classes with equal fields give different view hashes in every stage. |
+| `test_stable_callables_are_named` | A static method and a function are recorded as `module:qualname`. |
+| `test_unstable_callables_raise` | Callables without a stable name raise naming the field. |
+| `test_view_hash_stable_and_sensitive` | The view hashes are stable, distinct per stage, and change with a prior value. |
+| `test_non_finite_value_raises` | A NaN in the spec raises naming the field path. |
+| `test_view_fields_and_tags` | A per-split view holds the fields of its stage plus `n_samples`, its tags are split, `N`, and `R` above 1, the finalize view holds the whole record without tags, and the axis view holds only the grid. |
+| `test_view_rejects` | An unknown stage, a split for finalize, and a split not in the spec raise. |
+| `test_stage_fields_cover_the_spec` | The finalize view covers every spec field, and each stage's fields extend the previous stage's. |
+| `test_split_views_follow_their_own_split` | Another size of another split changes only the finalize view; seed, the split's size, and dtype change every view; `nt` keeps the params view. |
+| `test_splits_setting_parses_and_formats` | `parse_splits` reads `name=n` entries and rejects bad or repeated ones, and `format_splits` joins them. |
+| `test_sidecar_view_follows_settings` | `--n-vars` and `--n-replicas` give the view of the spec with the settings, in the sidecar and in the file name. |
+| `test_finalize_fields_change_only_finalize_view` | `finalize` reruns on the old data after a finalize-only change. |
+| `test_changed_statistics_keep_earlier_views` | New statistics keep the params and states views and need new stats files. |
 
 ### `test_stages.py`
 
-Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_stats`, the run config); the parallel tests spawn worker processes that import the test models from this file and from `conftest.py`.
+Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_stats`, `ExecOptions`); the parallel tests spawn worker processes that import the test models from this file and from `conftest.py`.
 
 | Test | Checks that |
 |---|---|
 | `test_accept_sees_the_defaults_of_unsampled_parameters` | `accept` receives full params, with the default of the parameter the prior does not sample, and filters the prior params. |
 | `test_failed_rows_raise_and_leave_no_file` | NaN rows raise naming their indices and leave no file. |
 | `test_params_write_the_axis_files_of_the_prior_grids` | `params` writes the axis files of the grid of an array variable of the prior. |
-| `test_sidecar_config_has_the_stage_components` | Each sidecar records the components of its stage under `config.components`. |
+| `test_sidecar_has_the_view_of_its_stage` | Each sidecar records the view of its stage and split; the params view has no model. |
 | `test_ode_nan_rhs_is_a_failed_row` | A NaN ODE right-hand side under BDF is a failed row. |
 | `test_parallel_failed_rows_match_serial` | 2 processes raise the serial `SimulationError` with the same message and rows and leave no file. |
-| `test_states_and_stats_on_rectilinear_grid` | For `TOY_SPEC` (two-axis grid, array parameter `w`), the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid tag, `summarize` gets `(n_state_vars, *grid.shape)` (its slope recovers `a`), and stats record the states and axis files as inputs. |
+| `test_states_and_stats_on_rectilinear_grid` | For `TOY_SPEC` (two-axis grid, array parameter `w`), the states hold the exact model output flattened over the points, the axis files hold the points bit for bit under the grid view's hash, `summarize` gets `(n_state_vars, *grid.shape)` (its slope recovers `a`), and stats record the states and axis files as inputs. |
 | `test_states_reject_flat_model_output` | A `TOY_SPEC` model output of the right size but flat shape raises before the reshape. |
 | `test_stats_skipped_without_statistics` | `stats` is skipped with a message for a factory without statistics. |
-| `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows. |
+| `test_params_replicas_contiguous_without_shuffle` | `n_replicas = 3` repeats each distinct row in 3 contiguous rows, in a file with the tag `R3`. |
+| `test_dtype_setting_changes_the_arrays` | The `dtype` setting `float64` writes float64 arrays under another name. |
 | `test_states_replicas` | Replica 0 equals the `R=1` row and the replicas differ. |
 | `test_block_rows_do_not_change_states` | `block_rows` 2 and 256 give byte-identical states files. |
 | `test_states_without_params_names_command` | A missing params file names the command that creates it. |
-| `test_run_config_reject` | An invalid run config raises. |
+| `test_exec_options_reject` | `block_rows` or `n_processes` below 1 raise. |
+| `test_unknown_split_is_rejected` | A stage rejects a split that is not in the spec's splits. |
 
 ### `test_subsets.py`
 
@@ -536,14 +542,15 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 
 | Test | Checks that |
 |---|---|
-| `test_dry_run_writes_nothing_and_prints_paths` | `--dry-run` prints every path and writes nothing. |
-| `test_model_option_tags_states_and_reuses_params` | `--n-vars 3` writes tagged states and reuses the untagged params. |
-| `test_help_shows_spec_defaults` | `--help` shows the defaults of the spec. |
+| `test_dry_run_writes_nothing_and_prints_paths` | `--dry-run` prints every path, the manifest `toy_manifest_<hash>.json` included, and writes nothing. |
+| `test_model_option_names_states_and_reuses_params` | `--n-vars 3` writes states under another name and reuses the params, whose name does not change. |
+| `test_help_shows_spec_defaults` | `--help` shows the defaults of the spec, `--splits` and `--dtype` included, and no `--n-samples`. |
 | `test_load_params` | `toyloaded` runs with `--load-params` and needs `--split` for it. |
 | `test_replicas_in_names_and_rejected_for_deterministic` | `toy` gets `_R2` names, and the error names the deterministic model. |
 | `test_listings_exit_zero` | The bare command lists factories and a factory lists stages. |
-| `test_user_errors_exit_2` | User errors exit with status 2 and a message, including `--n-processes 0` and `--n-processes 2` with `params`, `stats`, or `finalize`. |
-| `test_model_without_time_grid_has_no_time_options` | A model on two axes rejects `--nt` and `--dt`, and its dry run prints the grid and the axis and record names with the grid tag. |
+| `test_user_errors_exit_2` | User errors exit with status 2 and a message, including a `--split` not in the splits, the removed `--n-samples`, bad `--splits` and `--dtype` values, `finalize` without a `train` split, `--n-processes 0`, and `--n-processes 2` with `params`, `stats`, or `finalize`. |
+| `test_model_without_time_grid_has_no_time_options` | A model on two axes rejects `--nt` and `--dt`, also as prefixes of `--dtype`, and its dry run prints the grid and the axis and manifest names. |
+| `test_splits_option_and_finalize_skip` | `--splits check=3` writes the files of split `check` and `all` skips finalize with a message; `--split` selects a split without changing its file names. |
 | `test_n_processes_flag` | `--n-processes 2` writes the same states bytes as the default run, and a dry run prints `n_processes: 2`. |
 | `test_unknown_factory` | An unknown factory returns status 2 and names the known ones. |
 | `test_dirty_all` | `all` on a dirty tree runs only with the flag or the variable set to 1. |
@@ -551,8 +558,8 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_load_params_rejected_outside_params` | `--load-params` with `states`, `stats`, or `finalize` exits with 2. |
 | `test_load_params_accepted_with_params` | The `params` stage accepts `--load-params`. |
 | `test_finalize_rejects_split` | `finalize` with `--split` exits with 2. |
-| `test_record_copies_loaded_param_file` | The record copies the `loaded_param_file` of the params sidecars. |
-| `test_finalize_rejects_changed_sidecar_seed` | An edited seed in a states sidecar makes `finalize` raise. |
+| `test_manifest_lists_the_params_of_loaded_files` | The manifest lists the params files with their sha256, and their sidecars name the loaded files in the activity's inputs. |
+| `test_finalize_rejects_changed_sidecar_seed` | An edited seed in a states sidecar's view makes `finalize` raise naming `fields.seed`. |
 | `test_factory_lists_mcmc` | A factory lists the stages and `mcmc`. |
 | `test_mcmc_command_end_to_end` | The tiny config runs through `cli.main` and writes the four arrays with their sidecars. |
 | `test_mcmc_default_run_name_from_config_stem` | The run name defaults to the config file's stem. |
@@ -587,7 +594,7 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 
 ### `test_outputs_baseline.py`
 
-Code under test: `generate_params`, `generate_states`, and `generate_stats` in `stages.py` for `ar1` (2 replicas), `fhn`, and `lorenz63` (split `test`, 4 samples, seed 0, 100 time points), and `load_mcmc_config`, `prepare_mcmc`, and `mcmc_paths` in `mcmc.py` for an `fhn` config with `x` at stride 3 of `Nt = 200, dt = 0.2`. The frozen values were generated before plan 2026.005 (grids and shaped variables) and guard that the time series factories keep their file names and values; `uv run python tests/test_outputs_baseline.py` prints them for pasting. Stride 3 makes the observed time points carry last-bit rounding, so a recomputed grid would fail the test.
+Code under test: `generate_params`, `generate_states`, and `generate_stats` in `stages.py` for `ar1` (2 replicas), `fhn`, and `lorenz63` (split `test`, 4 samples, seed 0, 100 time points), and `load_mcmc_config`, `prepare_mcmc`, and `mcmc_paths` in `mcmc.py` for an `fhn` config with `x` at stride 3 of `Nt = 200, dt = 0.2`. The frozen values were generated before plan 2026.005 (grids and shaped variables) and guard that the time series factories keep their values; the frozen file names follow plan 2026.012 and change with any recorded spec field. `uv run python tests/test_outputs_baseline.py` prints them for pasting. Stride 3 makes the observed time points carry last-bit rounding, so a recomputed grid would fail the test.
 
 | Test | Checks that |
 |---|---|
@@ -607,29 +614,29 @@ Code under test: `generate_states` in `stages.py` with `n_processes` 1 and 2, fo
 
 | Test | Checks that |
 |---|---|
-| `test_process_count_does_not_change_states` | 1 and 2 processes give identical states bytes, sidecar summary, and sha256 (ship gate). |
+| `test_process_count_does_not_change_states` | 1 and 2 processes give identical states bytes, sidecar `artifact` block, and view hash (ship gate). |
 | `test_every_registered_model_pickles` | The model of every registered factory pickles to an equal model. |
 
 ### `test_finalize_end_to_end.py`
 
-Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`stages.py`, `sidecar.py`, `subsets.py`, `record.py`), with a short time grid.
+Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`stages.py`, `sidecar.py`, `subsets.py`, `finalize.py`), with a short time grid.
 
 | Test | Checks that |
 |---|---|
-| `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and record, the scales match the train rows, a validation subset too small for the representative set warns and gets none, and a changed states file makes `finalize` raise. |
+| `test_finalize_is_reproducible_and_detects_tampering` | Running the splits in another order gives the same files and manifest, the scales match the train rows, a validation subset too small for the representative set warns and gets none, and a changed states file makes `finalize` raise. |
 
 ### `test_grid_end_to_end.py`
 
-Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `record.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `true_prior_params.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
+Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `finalize.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `true_prior_params.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
 
 | Test | Checks that |
 |---|---|
-| `test_file_names` | The factory directory holds exactly the frozen names: `params`, `states`, and `stats` of both splits with the grid tag `q4_x5_gb198cc02`, the shared axis files, the record, and the MCMC axis files and arrays. |
+| `test_file_names` | The factory directory holds exactly the expected names: `prior_params`, `states`, and `stats` of both splits, each with its view hash, the shared axis files with the hash of their grid's view, the manifest, and the MCMC axis files and arrays. |
 | `test_params_columns_and_summary` | `params` is `(rows, 7)` with the column entries `a` `[]` and `w` `[2, 3]` and one summary entry per variable; the mean of `w` pools its six elements. |
 | `test_states_are_the_model_output` | `states` is `(rows, 1, 20)` with the column entry `u` `[4, 5]`, and each row reshaped to `(1, 4, 5)` equals the model output exactly. |
 | `test_stats_see_the_grid` | `stats` is `(rows, 2)` with scalar column entries, and the slope along `q` equals `a`, so the statistics got shaped states and the grid. |
-| `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid in its config. |
-| `test_record_scales_per_variable` | The record scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its config, and one artifact per axis. |
+| `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid's view in its sidecar. |
+| `test_manifest_scales_per_variable` | The manifest scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its view, and one `axes` entry per axis. |
 | `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `true_prior_params.w` as file and sha256. |
 
 ## Test documentation

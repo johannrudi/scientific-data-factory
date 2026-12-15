@@ -19,7 +19,7 @@ tags:
 - **A model owns the grid of its states:** a model without spatial or temporal structure owns the empty grid, of shape `()`. A model parameter on a grid of its own, such as a stimulus, carries that grid in its `Variable`.
 - **A prior owns zero or one grid:** the grid of its parameters, e.g. the points of a Gaussian field; a prior over variables on grids, such as RBF weights on a lattice of centers, carries them in its variables.
 - **A variable map owns no grid:** its input and output variables carry the grids, e.g. the centers and the output points of an RBF expansion.
-- **No other component owns a grid:** statistics and noise receive the grid they need as an argument; the spec, the run config, and the mcmc config hold none.
+- **No other component owns a grid:** statistics and noise receive the grid they need as an argument; the spec, the execution options, and the mcmc config hold none.
 - **An observation carries the observed grid:** the coordinates of its data, as returned by the observation operator; it is a value, not a component.
 
 ## Grids and variables
@@ -31,7 +31,7 @@ tags:
 - **`VariableMap`:** a deterministic map that consumes its `inputs` and adds its `outputs` under new names; the other variables pass through. `chain_variables` checks a chain of maps on variables, and `apply_maps` applies it to values by name.
 - **Per-variable values by name:** a prior's `mean`, `stddev`, and `bounds` are mappings by variable name; `Prior.variable_layout` is derived from `parameters` and not recorded.
 - **Constructors:** `time_grid(nt, dt, t0)` gives one uniform axis `timesteps`; `index_grid(axis, n)` gives one index axis; `lattice_grid(axis_names, lower, upper, n_centers)` gives uniform axes in a box.
-- **Record, not points:** a uniform axis records `(start, step, n)`, an explicit axis its points. Equality, hashing, and the grid tag `g<sha256[:8]>` come from the record.
+- **Record, not points:** a uniform axis records `(start, step, n)`, an explicit axis its points. Equality and hashing come from the record, and so does the hash of the grid's axis view, which names its axis files.
 
 ## Interfaces
 
@@ -39,24 +39,27 @@ Components are abstract base classes with shared code; capabilities are Protocol
 
 | Component | Main method | Capabilities |
 |---|---|---|
-| `Model` | `simulate(model_params, rng)` | `Recorder`, `Tagger`, `Settable` |
-| `Prior` | `sample(n_samples, rng, split)` | `Recorder`, `Tagger`, `Settable` |
+| `Model` | `simulate(model_params, rng)` | `Recorder`, `Settable` |
+| `Prior` | `sample(n_samples, rng, split)` | `Recorder`, `Settable` |
 | `DensityPrior` | `log_density(prior_params)` | as `Prior` |
-| `VariableMap` | `apply(values)` | `Recorder`, `Tagger`, `Settable` |
-| `Statistics` | `summarize(state, grid)` | `Recorder`, `Tagger`, `Settable` |
+| `VariableMap` | `apply(values)` | `Recorder`, `Settable` |
+| `Statistics` | `summarize(state, grid)` | `Recorder`, `Settable` |
 | `Noise` | `sample(clean, sigma, grid, rng)` | `Recorder` |
 | `SamplerConfig` | `validate()` | `Recorder` |
+| `FactorySpec` | `view(stage, split)` | `Recorder`, `Settable` |
+| `SpecView` | `sha256()` | `Recorder`, `Tagger` |
 
 | Capability | Methods | Used for |
 |---|---|---|
-| `Recorder` | `record() -> dict` | spec hash, equality, sidecars, the finalize record |
-| `Tagger` | `tag() -> tuple[str, ...]` | file name tokens |
+| `Recorder` | `record() -> dict` | spec views and their hashes, equality, sidecars, the manifest |
+| `Tagger` | `tag() -> tuple[str, ...]` | file name tokens of a spec view: the split, `N{n}`, and `R{r}` above 1 |
 | `Settable` | `settings()`, `with_settings(values) -> Self` | command line flags and the `[settings]` table of an mcmc config |
 
-- **`Component`:** the base of the components; its `record()` records the init fields, and a field that is a `Recorder` through its own `record()`. Its `settings()` describes the fields named in `setting_fields`, `with_settings` replaces them, and `tag()` gives one `{setting}{value}` token per setting.
+- **`Component`:** the base of the components; its `record()` records the init fields, and a field that is a `Recorder` through its own `record()`. Its `settings()` describes the fields named in `setting_fields`, and `with_settings` replaces them.
 - **Frozen:** every component is a frozen dataclass; `check_frozen` walks a spec and its nested members, and `FactorySpec` calls it.
 - **Prior to model:** `FactorySpec` runs the prior's parameters through `chain_variables(prior_to_model_maps, ...)` and raises unless each result is a model parameter with the same grid; `map_to_model_params` applies the maps and fills the other model parameters with their defaults.
-- **One settings namespace:** `FactorySpec.settings()` collects the settings of the prior, the maps, the model, and the statistics and rejects a name declared twice; `FactorySpec.with_settings` routes each value to its owner.
+- **One settings namespace:** `FactorySpec.settings()` collects its own settings `splits`, `seed`, `n_replicas`, and `dtype` and the settings of the prior, the maps, the model, and the statistics, and rejects a name declared twice; `FactorySpec.with_settings` routes each value to its owner.
+- **Spec views:** `FactorySpec.view(stage, split)` is a `SpecView` with the fields of `STAGE_FIELDS[stage]` from `record()`, plus the split's `n_samples`; the finalize view has no split and holds the whole record. `axis_view(grid)` holds only the grid.
 - **`TimeModel`:** a model on `time_grid`; its settings `nt` and `dt` (flags `--nt` and `--dt`) rebuild the grid.
 
 ## Diagram
@@ -112,7 +115,6 @@ package "components" {
     + record() : dict[str, Any]
     + settings() : Mapping[str, Setting]
     + with_settings(values: Mapping[str, Any]) : Self
-    + tag() : tuple[str, ...]
   }
 }
 
@@ -132,7 +134,6 @@ package "grids" {
     + points(name: str) : ndarray
     + subgrid(strides: Mapping[str, int]) : Grid
     + record() : dict[str, Any]
-    + tag() : tuple[str, ...]
     + describe() : str
   }
 }
@@ -184,7 +185,6 @@ package "models" {
     + {abstract} /states : tuple[Variable, ...]
     + default_model_params() : ndarray
     + {abstract} simulate(model_params: ndarray, rng: Generator) : ndarray
-    + tag() : tuple[str, ...]
   }
   abstract class TimeModel <<dc>> {
     + __post_init__()
@@ -208,7 +208,6 @@ package "priors" {
     + mean, stddev, length_scale, nu, jitter : float
     + parameters : tuple[Variable, ...] {init=False}
     + covariance() : ndarray
-    + tag() : tuple[str, ...]
   }
 }
 
@@ -230,11 +229,21 @@ package "values" {
     + prior_to_model_maps : tuple[VariableMap, ...] = ()
     + model : Model
     + statistics : Statistics | None
-    .. accept, splits, seed, n_replicas, validation_fraction, scaling, index_selector ..
+    .. accept, splits, seed, n_replicas, dtype, validation_fraction, scaling, index_selector ..
     + __post_init__()
     + map_to_model_params(prior_params: ndarray) : ndarray
+    + record() : dict[str, Any]
+    + view(stage: str, split: str | None) : SpecView
     + settings() : dict[str, Setting]
     + with_settings(values: Mapping[str, Any]) : FactorySpec
+  }
+  class SpecView <<dc>> {
+    + stage : str | None
+    + split : str | None
+    + fields : Mapping[str, Any]
+    + record() : dict[str, Any]
+    + sha256() : str
+    + tag() : tuple[str, ...]
   }
   class ObservationOperator <<dc>> {
     + state_names : tuple[str, ...]
@@ -253,11 +262,13 @@ package "values" {
 }
 
 Recorder <|.. Component
-Tagger <|.. Component
 Settable <|.. Component
 Recorder <|.. Grid
 Recorder <|.. Axis
-Tagger <|.. Grid
+Recorder <|.. FactorySpec
+Settable <|.. FactorySpec
+Recorder <|.. SpecView
+Tagger <|.. SpecView
 
 Component <|-- Model
 Component <|-- Prior
@@ -284,6 +295,7 @@ Variable *-- "1" Grid
 VariableLayout *-- "*" Variable
 Observation *-- "1" Grid : observed
 McmcConfig ..> FactorySpec : with_settings(settings)
+FactorySpec ..> SpecView : view(stage, split)
 
 Statistics ..> Grid : summarize(.., grid)
 Noise ..> Grid : sample(.., grid, ..)
@@ -295,7 +307,7 @@ ObservationOperator ..> Model : observe(model, state)
 
 - **Command line:** `cli.run` adds one flag per setting of `spec.settings()` and replaces the spec by `spec.with_settings(values)`.
 - **Stages:** the `params` stage samples on the grids of the prior's parameters and writes the `prior_params` file; the `states` stage maps them with `spec.map_to_model_params` and calls `model.simulate(model_params, rng)` on `model.grid`; the `stats` stage calls `statistics.summarize(state, model.grid)`.
-- **File names:** a file carries the tags of the `Tagger` members in `STAGE_SPEC_FIELDS[stage]`, in that order.
-- **Axis files:** a stage writes one coordinate file per axis of each distinct, non-empty grid of its variables, named by the grid tag.
-- **Spec hash:** the sha256 of the records of the stage's fields, after the settings are applied.
+- **File names:** a per-split file is named by its view `spec.view(stage, split)`: the view's tags, the datatype, and the first 8 hex digits of the view's hash; the manifest by the finalize view, without tags.
+- **Axis files:** a stage writes one coordinate file per axis of each distinct, non-empty grid of its variables, named by the hash of `axis_view(grid)`.
+- **View hash:** the sha256 of the view's record as compact JSON with sorted keys, after the settings are applied; the sidecar holds the view and its hash, and the input checks compare them.
 - **MCMC:** the `[settings]` table is applied with `spec.with_settings`; the posterior simulates on `model.grid`, and `ObservationOperator.observe` selects the observed states and strides them to the observed grid, which the noise receives.

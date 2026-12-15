@@ -76,12 +76,12 @@ The settings per subset (`REPRESENTATIVE_PARAMS_SETTINGS`):
 
 The different offsets give `validation` and `test` targets that differ from each other and from those of `train`.
 
-Distances are Euclidean after dividing each parameter by the prior's `stddev` (`subsets.nearest_param_index_set`). The record stores, per subset, the selected samples and rows, the targets, the selected parameters, and the distances. A subset without settings (an extra split such as `check`) gets no index sets. If two targets select the same sample, the selector prints a warning and that subset gets no `representative` set. This is common in small runs: with `--n-samples 200` (160 `train` and 40 `validation` samples), both `train` and `validation` get no `representative` set.
+Distances are Euclidean after dividing each parameter by the prior's `stddev` (`subsets.nearest_param_index_set`). The manifest stores, per subset, the selected samples and rows, the targets, the selected parameters, and the distances. A subset without settings (an extra split such as `check`) gets no index sets. If two targets select the same sample, the selector prints a warning and that subset gets no `representative` set. This is common in small runs: with `--splits train=200,test=200` (160 `train` and 40 `validation` samples), both `train` and `validation` get no `representative` set.
 
 ## Examples
 
 ```bash
 # small checks
-uv run data-factory lorenz63 all --split check --n-samples 10 --save-dir <tmp dir>
-uv run data-factory lorenz63 all --n-samples 20 --save-dir <tmp dir>
+uv run data-factory lorenz63 all --splits check=10 --save-dir <tmp dir>
+uv run data-factory lorenz63 all --splits train=20,test=20 --save-dir <tmp dir>
 ```

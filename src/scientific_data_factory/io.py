@@ -6,34 +6,67 @@
 
 import hashlib
 import os
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import DTypeLike
 
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.summary import SummaryAccumulator
+from scientific_data_factory.variables import Variable
 
 
 @dataclass(frozen=True)
 class ArrayInfo:
-    """Description of a finished array.
+    """Description of a finished array, the `artifact` of its sidecar.
+
+    The store fills the path, shape, dtype, sha256, and format; the stage
+    adds the columns and the summary with `dataclasses.replace`.
 
     Attributes:
         path: Final path of the array.
         shape: Array shape.
         dtype: Name of the dtype.
-        sha256: Checksum; filled from M2 on.
+        sha256: Checksum of the file.
+        format: Format of the store that wrote the array.
+        columns: One variable per entry along the column axis; empty for an
+            array without a column axis.
+        summary: Dataset summary, `None` if there is none; its lists align
+            with `columns`.
     """
 
     path: Path
     shape: tuple[int, ...]
     dtype: str
-    sha256: str | None = None
+    sha256: str
+    format: str
+    columns: tuple[Variable, ...] = ()
+    summary: Mapping[str, Any] | None = None
+
+    # --------------------------------------
+    # ArrayInfo: Recorder interface
+    # --------------------------------------
+
+    def record(self) -> dict[str, Any]:
+        """Return the description as JSON data, the `artifact` of a sidecar.
+
+        Returns:
+            Dict with `file` (the file name), `sha256`, `format`, `shape`,
+            `dtype`, `columns` (each `{"name", "grid"}`), and `summary`.
+        """
+        return {
+            "file": self.path.name,
+            "sha256": self.sha256,
+            "format": self.format,
+            "shape": list(self.shape),
+            "dtype": self.dtype,
+            "columns": [v.record() for v in self.columns],
+            "summary": None if self.summary is None else dict(self.summary),
+        }
 
 
 def sha256_file(path: Path) -> str:
@@ -195,7 +228,9 @@ class NpyWriter:
             self._array = None
         sha256 = sha256_file(self._tmp)
         os.replace(self._tmp, self._path)
-        self._info = ArrayInfo(self._path, self._shape, self._dtype.name, sha256)
+        self._info = ArrayInfo(
+            self._path, self._shape, self._dtype.name, sha256, NpyStore.format
+        )
         return self._info
 
     def abort(self) -> None:

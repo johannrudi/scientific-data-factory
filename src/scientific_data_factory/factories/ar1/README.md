@@ -70,14 +70,14 @@ The settings per subset (`REPRESENTATIVE_PARAMS_SETTINGS`):
 
 The different offsets give `validation` and `test` targets that differ from each other and from those of `train`. All targets lie well inside the acceptance region `abs(rho) < 1`, `sigma > 0`.
 
-Distances are Euclidean after dividing each parameter by the prior's `stddev` (`subsets.nearest_param_index_set`). The selector picks distinct samples; with replicas, the record lists each selected sample and all of its `n_replicas` rows. The record also stores the targets, the selected parameters, and the distances. A subset without settings (an extra split such as `check`) gets no index sets. If two targets select the same sample, which is common in small runs, the selector prints a warning and that subset gets no `representative` set.
+Distances are Euclidean after dividing each parameter by the prior's `stddev` (`subsets.nearest_param_index_set`). The selector picks distinct samples; with replicas, the manifest lists each selected sample and all of its `n_replicas` rows. The manifest also stores the targets, the selected parameters, and the distances. A subset without settings (an extra split such as `check`) gets no index sets. If two targets select the same sample, which is common in small runs, the selector prints a warning and that subset gets no `representative` set.
 
 ## Examples
 
 ```bash
 # small check with two variables
-uv run data-factory ar1 all --split check --n-samples 10 --n-vars 2 --save-dir <tmp dir>
+uv run data-factory ar1 all --splits check=10 --n-vars 2 --save-dir <tmp dir>
 
 # 2000 distinct samples with 10 replicas each: ar1_train_N2000_R10_*.npy, 20000 rows
-uv run data-factory ar1 all --split train --n-samples 2000 --n-replicas 10 --save-dir <tmp dir>
+uv run data-factory ar1 all --splits train=2000,test=200 --n-replicas 10 --save-dir <tmp dir>
 ```

@@ -186,11 +186,20 @@ def test_spec_settings_collect_and_route() -> None:
     spec = make_spec(
         prior=gaussian(Variable("la"), Variable("c")), prior_to_model_maps=(scaled,)
     )
-    assert list(spec.settings()) == ["scale", "nvars", "step"]
-    changed = spec.with_settings({"scale": 3.0, "step": 0.25})
+    assert list(spec.settings()) == [
+        "splits",
+        "seed",
+        "n_replicas",
+        "dtype",
+        "scale",
+        "nvars",
+        "step",
+    ]
+    changed = spec.with_settings({"scale": 3.0, "step": 0.25, "seed": 7})
     assert changed.prior_to_model_maps == (dataclasses.replace(scaled, scale=3.0),)
     assert changed.model == DummyModel(step=0.25)
     assert changed.prior == spec.prior
+    assert changed.seed == 7
     assert spec.with_settings({}) == spec
     with pytest.raises(ValueError, match=r"unknown settings \['Nt'\]"):
         spec.with_settings({"Nt": 4})
@@ -235,7 +244,8 @@ def test_spec_rejects_a_setting_of_two_members() -> None:
         ({"validation_fraction": -0.1}, "validation_fraction"),
         ({"scaling": {"prior_params": "minmax"}}, "scaling method"),
         ({"scaling": {"inputs": "none"}}, "scaling key"),
-        ({"splits": {"test": 5}}, "'train'"),
+        ({"splits": {}}, "splits are empty"),
+        ({"dtype": "float16"}, "dtype 'float16' is not one of"),
         ({"splits": {"train": 5, "validation": 2}}, "'validation' is reserved"),
     ],
 )

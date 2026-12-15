@@ -6,7 +6,7 @@
 # MCMC sampling at every representative point of a subset of a generated data
 # set, with several independent runs at the same time.
 #
-# The script works for any factory: the factory comes from the record of the
+# The script works for any factory: the factory comes from the manifest of the
 # data set, and the base config is the config of that factory, with one
 # single-line true_prior_params whose values are replaced per point.
 #

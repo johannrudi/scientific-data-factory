@@ -37,13 +37,15 @@ def run_ar1(
     Returns:
         The paths of the `params` and `states` files.
     """
-    opts = ["--split", split, "--n-samples", str(N_SAMPLES), "--nt", str(NT)]
+    splits = f"test={N_SAMPLES},train={N_SAMPLES}"
+    opts = ["--split", split, "--splits", splits, "--nt", str(NT)]
     opts += ["--seed", str(seed), "--n-replicas", str(n_replicas)]
     assert cli.main(["ar1", "all", *opts, "--save-dir", str(save_dir)]) == 0
     stem = f"ar1_{split}_N{N_SAMPLES}" + (f"_R{n_replicas}" if n_replicas > 1 else "")
     directory = save_dir / "ar1"
-    (states,) = directory.glob(f"{stem}_states_nvars1_nt{NT}_dt0.2_g*.npy")
-    return directory / f"{stem}_prior_params.npy", states
+    (params,) = directory.glob(f"{stem}_prior_params_*.npy")
+    (states,) = directory.glob(f"{stem}_states_*.npy")
+    return params, states
 
 
 def load_ar1(paths: tuple[Path, Path]) -> tuple[np.ndarray, np.ndarray]:
@@ -97,11 +99,10 @@ def test_replicas(tmp_path: Path) -> None:
 
 def test_lorenz_params_positive(tmp_path: Path) -> None:
     """Check that lorenz63 runs and saves only positive parameter rows (T1)."""
-    argv = ["lorenz63", "all", "--split", "check", "--n-samples", "3", "--nt", "40"]
+    argv = ["lorenz63", "all", "--splits", "check=3", "--nt", "40"]
     assert cli.main([*argv, "--save-dir", str(tmp_path)]) == 0
-    params = np.load(
-        tmp_path / "lorenz63" / "lorenz63_check_N3_prior_params.npy", allow_pickle=False
-    )
+    (path,) = (tmp_path / "lorenz63").glob("lorenz63_check_N3_prior_params_*.npy")
+    params = np.load(path, allow_pickle=False)
     assert params.shape == (3, 3)
     assert np.all(params > 0)
 

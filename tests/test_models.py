@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests of the model interface: declarations, defaults, grid, settings, and tags."""
+"""Tests of the model interface: declarations, defaults, grid, and settings."""
 
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -197,18 +197,8 @@ def test_with_settings() -> None:
         model.with_settings({"Nt": 4})
 
 
-def test_tag() -> None:
-    """Check one token per setting, then the grid tag."""
-    assert SettingModel().tag() == ("nvars1", "step0.5")
-    assert SettingModel(nvars=2, step=0.25).tag() == ("nvars2", "step0.25")
-    assert AR1(grid=TIME_GRID).tag() == ("nvars1", "nt2000", "dt0.2", "g8d4e389d")
-    assert ToyModel().tag() == TOY_GRID.tag()
-    with pytest.raises(ValueError, match="collide"):
-        SettingModel(step=0.1234567).tag()
-
-
 def test_settings_read_the_class() -> None:
     """Check that an instance attribute named setting_fields is ignored."""
     model = SettingModel()
     object.__setattr__(model, "setting_fields", ())
-    assert model.tag() == ("nvars1", "step0.5")
+    assert list(model.settings()) == ["nvars", "step"]

@@ -43,7 +43,6 @@ from scientific_data_factory.mcmc import (
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.noise import AR1Noise
 from scientific_data_factory.posterior import ObservationOperator
-from scientific_data_factory.provenance import stage_spec_sha256
 from scientific_data_factory.samplers.base import (
     EmceeConfig,
     SamplerResult,
@@ -314,9 +313,10 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         assert array.shape == shape
         assert array.dtype == dtype
         sidecar = read_sidecar(paths[datatype])
+        artifact = sidecar["artifact"]
         shape = (NT_OBS,) if datatype == "observation" else ()
-        assert [c["name"] for c in sidecar["columns"]] == columns
-        assert all(column_shape(c) == shape for c in sidecar["columns"])
+        assert [c["name"] for c in artifact["columns"]] == columns
+        assert all(column_shape(c) == shape for c in artifact["columns"])
         assert sidecar["activity"]["stage"] == "mcmc"
         assert sidecar["activity"]["inputs"] == []
         assert sidecar["activity"]["seed"] == {
@@ -325,33 +325,30 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
             "stage": POSTERIOR_STAGE,
             "keys": ["observation", "initial_points", "sampler"],
         }
-        spec = with_nt(FHN_SPEC, 200)
-        assert sidecar["spec_sha256"] == stage_spec_sha256(spec, "states")
+        view = with_nt(FHN_SPEC, 200).view("states", None)
+        assert sidecar["spec_view"] == view.record()
+        assert sidecar["spec_view_sha256"] == view.sha256()
         assert sidecar["config"]["config_sha256"] == config_sha256
-        assert sidecar["config"]["spec_hash_stage"] == "states"
-        assert sidecar["config"]["components"] == {
-            "prior": spec.prior.record(),
-            "prior_to_model_maps": [],
-            "model": spec.model.record(),
-        }
-        assert sidecar["sha256"] == sha256_file(paths[datatype])
+        assert "components" not in sidecar["config"]
+        assert "git_commit" in sidecar["activity"]["software"]
+        assert artifact["sha256"] == sha256_file(paths[datatype])
         if datatype == "timesteps":
-            assert sidecar["summary"] is None
+            assert artifact["summary"] is None
         else:
-            assert len(sidecar["summary"]["count_nan"]) == len(columns)
+            assert len(artifact["summary"]["count_nan"]) == len(columns)
     observation = read_sidecar(paths["observation"])
     assert "reproducible" in observation["config"]
     assert observation["config"]["observation"]["true_prior_params"] == {
         "alpha": 0.7,
         "beta": 0.8,
     }
-    summary = read_sidecar(paths["chain"])["summary"]
+    summary = read_sidecar(paths["chain"])["artifact"]["summary"]
     assert summary["diagnostics"]["discard"] == N_STEPS // 2
     assert len(summary["diagnostics"]["split_rhat"]) == 2
     assert len(summary["acceptance"]) == N_WALKERS
     assert summary["info"]["package"] == "emcee"
     logpost = np.load(paths["logpost"])
-    count_nan = read_sidecar(paths["logpost"])["summary"]["count_nan"]
+    count_nan = read_sidecar(paths["logpost"])["artifact"]["summary"]["count_nan"]
     assert len(count_nan) == N_WALKERS
     assert sum(count_nan) == int(np.sum(~np.isfinite(logpost)))
 
@@ -465,11 +462,10 @@ def test_settings_apply_to_the_spec(tmp_path: Path) -> None:
     assert run.spec.model.grid == time_grid(200, 0.2)
     assert run.spec.model.grid != FHN_SPEC.model.grid
     assert run.spec == with_nt(FHN_SPEC, 200)
-    params = stage_spec_sha256(FHN_SPEC, "params")
-    assert stage_spec_sha256(run.spec, "params") == params
-    assert stage_spec_sha256(run.spec, "states") != stage_spec_sha256(
-        FHN_SPEC, "states"
-    )
+    params = FHN_SPEC.view("params", None).sha256()
+    assert run.spec.view("params", None).sha256() == params
+    states = FHN_SPEC.view("states", None).sha256()
+    assert run.spec.view("states", None).sha256() != states
 
 
 @pytest.mark.parametrize(
@@ -516,10 +512,11 @@ def test_run_with_frozen_walker_writes_sidecar(
     for path in paths.values():
         assert path.is_file()
         assert sidecar_path(path).is_file()
-    sidecar = read_sidecar(paths["chain"])
-    assert sidecar["summary"]["diagnostics"]["n_frozen_chains"] == 1
-    assert sidecar["summary"]["acceptance"][0] == 0.0
-    assert read_sidecar(paths["logpost"])["summary"]["count_nan"] == [0, 3, 0, 0]
+    summary = read_sidecar(paths["chain"])["artifact"]["summary"]
+    assert summary["diagnostics"]["n_frozen_chains"] == 1
+    assert summary["acceptance"][0] == 0.0
+    logpost = read_sidecar(paths["logpost"])["artifact"]["summary"]
+    assert logpost["count_nan"] == [0, 3, 0, 0]
     assert config_path.read_text() == "# rewritten during sampling\n"
     for path in paths.values():
         recorded = read_sidecar(path)["config"]
@@ -666,15 +663,16 @@ def test_toy_run_writes_axis_files_and_array_prior_params(
     for axis in ("q", "x"):
         points = np.load(paths[axis])
         assert points.tobytes() == observed.points(axis).tobytes()
-        assert read_sidecar(paths[axis])["columns"] == []
+        assert read_sidecar(paths[axis])["artifact"]["columns"] == []
     assert np.load(paths["observation"]).shape == (1, 1, 12)
-    assert read_sidecar(paths["observation"])["columns"] == [
+    assert read_sidecar(paths["observation"])["artifact"]["columns"] == [
         Variable("u", observed).record()
     ]
     assert np.load(paths["chain"]).shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
-    assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
-    assert len(sidecar["summary"]["diagnostics"]["split_rhat"]) == 7
+    artifact = sidecar["artifact"]
+    assert artifact["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
+    assert len(artifact["summary"]["diagnostics"]["split_rhat"]) == 7
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
     assert recorded["rtol"] is None and recorded["atol"] is None

@@ -444,18 +444,6 @@ class GaussianFieldPrior(DensityPrior):
         y = solve_triangular(self._cholesky, prior_params - self.mean, lower=True)
         return -0.5 * float(y @ y)
 
-    # --------------------------------------
-    # GaussianFieldPrior: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return the tokens of the settings, then the tag of the grid of the field.
-
-        Returns:
-            The setting tokens and `grid.tag()`.
-        """
-        return (*super().tag(), *self.grid.tag())
-
 
 # --------------------------------------
 # Loaded from Files
@@ -533,9 +521,9 @@ class LoadedPriorParams(Prior):
     def record(self) -> dict[str, Any]:
         """Return the record without `param_files`.
 
-        The files are inputs, recorded with their sha256 in the `params`
-        sidecar; `--load-params` replaces one of them for the `params`
-        stage only, so the spec hash must not depend on them.
+        The files are inputs, recorded with their sha256 in the `activity`
+        of the `params` sidecar; `--load-params` replaces one of them for
+        the `params` stage only, so the spec views must not depend on them.
 
         Returns:
             `record_fields(self)` without `param_files`.

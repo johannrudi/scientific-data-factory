@@ -12,24 +12,26 @@ Usage::
     data-factory <factory> mcmc --config <file> [options]
 
 `all` runs `params`, `states`, and `stats` per split, then `finalize`
-once if it ran every split of the spec. `mcmc` samples the posterior of the
-factory's parameters given an observation manufactured from a config file.
+once if it ran every split of the spec and the splits have a `train` split.
+Every setting of the spec is a flag, e.g. `--splits train=200,test=50`;
+`--split` selects one split of the spec and changes no data. `mcmc` samples
+the posterior of the factory's parameters given an observation manufactured
+from a config file.
 """
 
 import argparse
 import dataclasses
 import sys
 from pathlib import Path
-from typing import Any
 
 from scientific_data_factory.factory import FactorySpec
+from scientific_data_factory.finalize import generate_manifest
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.priors import LoadedPriorParams
 from scientific_data_factory.provenance import confirm_clean_tree
-from scientific_data_factory.record import generate_record
 from scientific_data_factory.stages import (
-    RunConfig,
+    ExecOptions,
     generate_params,
     generate_states,
     generate_stats,
@@ -107,11 +109,12 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     Raises:
         TypeError: If a model setting is not an `int`, `float`, or `str`.
     """
+    # turn off abbreviations, so a missing --dt is no prefix of --dtype
     parser = argparse.ArgumentParser(
         prog=f"data-factory {spec.name}",
         formatter_class=_SpecDefaultsFormatter,
+        allow_abbrev=False,
     )
-    split_sizes = ", ".join(f"{k}={v}" for k, v in spec.splits.items())
     parser.add_argument(
         "stage",
         choices=STAGES,
@@ -120,26 +123,8 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     parser.add_argument(
         "--split",
         default=None,
-        help="split name; required for params, states, stats; for all, omitted means "
-        f"every split of the spec ({', '.join(spec.splits)}); not allowed for finalize",
-    )
-    parser.add_argument(
-        "--n-samples",
-        type=int,
-        default=None,
-        help=f"distinct parameter samples; default: from the split ({split_sizes})",
-    )
-    parser.add_argument(
-        "--n-replicas",
-        type=int,
-        default=spec.n_replicas,
-        help="replicas per sample; above 1 only for stochastic models",
-    )
-    parser.add_argument(
-        "--seed",
-        type=int,
-        default=spec.seed,
-        help="base seed",
+        help="split of the spec to run, see --splits; required for params, states, "
+        "stats; for all, omitted means every split; not allowed for finalize",
     )
     parser.add_argument(
         "--save-dir",
@@ -171,7 +156,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         action="store_true",
         help="run on a dirty git tree without asking; also DATA_FACTORY_ALLOW_DIRTY=1",
     )
-    # add one flag per setting of the spec's components
+    # add one flag per setting of the spec and its components
     try:
         settings = spec.settings()
     except TypeError as exc:
@@ -187,7 +172,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
 
 
 def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> FactorySpec:
-    """Return the spec with the settings, loaded file, and replicas applied.
+    """Return the spec with the settings and the loaded file applied.
 
     Args:
         spec: Factory spec.
@@ -199,17 +184,15 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
     Raises:
         ValueError: If the resulting spec is invalid.
     """
-    settings = spec.settings()
-    if settings:
-        spec = spec.with_settings({name: getattr(args, name) for name in settings})
-    changes: dict[str, Any] = {"n_replicas": args.n_replicas}
+    spec = spec.with_settings({name: getattr(args, name) for name in spec.settings()})
     load_params = getattr(args, "load_params", None)
     if isinstance(spec.prior, LoadedPriorParams) and load_params is not None:
-        changes["prior"] = dataclasses.replace(
+        prior = dataclasses.replace(
             spec.prior,
             param_files={**spec.prior.param_files, args.split: load_params},
         )
-    return dataclasses.replace(spec, **changes)
+        spec = dataclasses.replace(spec, prior=prior)
+    return spec
 
 
 def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
@@ -224,6 +207,7 @@ def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog=f"data-factory {spec.name} mcmc",
         formatter_class=_SpecDefaultsFormatter,
+        allow_abbrev=False,
     )
     # TODO: the name table should not be used; use "config" throughout
     # TODO: the block name "settings" is generic and does not mean anything
@@ -364,50 +348,42 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     if 1 < args.n_processes and args.stage not in ("states", "all"):
         parser.error("--n-processes above 1 applies only to the 'states' stage")
 
-    # create the target splits and num samples per split
-    splits: list[str] = [args.split] if args.split is not None else list(spec.splits)
-    sizes: dict[str, int] = {}
-    for split in splits:
-        n_samples = (
-            args.n_samples if args.n_samples is not None else spec.splits.get(split)
-        )
-        if n_samples is None:
-            parser.error(
-                f"split {split!r} is not in the spec, give --n-samples; "
-                f"known splits: {', '.join(spec.splits)}"
-            )
-        sizes[split] = n_samples
-
-    # create the target runs
+    # apply the settings and create the execution options
     try:
         effective_spec = _apply_cli_overrides(spec, args)
-        runs = [
-            RunConfig(
-                split=split,
-                n_samples=n_samples,
-                n_replicas=effective_spec.n_replicas,
-                seed=args.seed,
-                save_dir=args.save_dir,
-                dry_run=args.dry_run,
-                n_processes=args.n_processes,
-            )
-            for split, n_samples in sizes.items()
-        ]
+        options = ExecOptions(
+            save_dir=args.save_dir, n_processes=args.n_processes, dry_run=args.dry_run
+        )
     except ValueError as exc:
         parser.error(str(exc))
+
+    # select the splits to run; finalize needs every split and a train split
+    known = list(effective_spec.splits)
+    if args.split is not None and args.split not in known:
+        parser.error(f"split {args.split!r} is not in the splits {known}; see --splits")
+    splits = [args.split] if args.split is not None else known
+    has_train = "train" in effective_spec.splits
+    if args.stage == "finalize" and not has_train:
+        parser.error(
+            f"finalize needs a 'train' split for the scales and the validation "
+            f"subset, the splits are {known}"
+        )
 
     # ask for user confirmation; a dry run writes nothing, so it needs no confirmation
     if not args.dry_run:
         confirm_clean_tree(args.stage, args.allow_dirty)
 
     # run stages
-    for runconfig in runs:
+    for split in splits:
         if args.stage in ("params", "all"):
-            generate_params(effective_spec, runconfig)
+            generate_params(effective_spec, split, options)
         if args.stage in ("states", "all"):
-            generate_states(effective_spec, runconfig)
+            generate_states(effective_spec, split, options)
         if args.stage in ("stats", "all"):
-            generate_stats(effective_spec, runconfig)
-    if args.stage in ("finalize", "all") and set(sizes) == set(spec.splits):
-        generate_record(effective_spec, runs)
+            generate_stats(effective_spec, split, options)
+    if args.stage == "finalize" or (args.stage == "all" and args.split is None):
+        if has_train:
+            generate_manifest(effective_spec, options)
+        else:
+            print(f"finalize skipped: the splits {known} have no 'train' split")
     return 0

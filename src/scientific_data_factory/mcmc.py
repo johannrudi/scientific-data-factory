@@ -71,7 +71,6 @@ from scientific_data_factory.posterior import (
     ObservationOperator,
     manufacture_observation,
 )
-from scientific_data_factory.provenance import stage_records
 from scientific_data_factory.samplers.base import (
     SAMPLER_CONFIGS,
     SamplerConfig,
@@ -79,7 +78,7 @@ from scientific_data_factory.samplers.base import (
     run_sampler,
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
-from scientific_data_factory.sidecar import Provenance, sidecar_path
+from scientific_data_factory.sidecar import Activity, sidecar_path, write_sidecar
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
 from scientific_data_factory.variables import Variable, VariableLayout
@@ -1021,7 +1020,6 @@ def _sidecar_config(
         "config_file": None if config_path is None else str(config_path),
         "config_sha256": config_sha256,
         "run_name": run_name,
-        "components": stage_records(spec, "states"),
         "observation": {
             "state_names": list(config.observation_operator.state_names),
             "strides": dict(config.observation_operator.strides),
@@ -1037,7 +1035,6 @@ def _sidecar_config(
         },
         "n_steps": config.n_steps,
         "n_processes": config.n_processes,
-        "spec_hash_stage": "states",
     }
 
 
@@ -1206,7 +1203,7 @@ def execute_mcmc(
     sidecar_config = _sidecar_config(run, run_name, config_path)
 
     # sample
-    prov = Provenance.start(spec)
+    activity = Activity.start("mcmc")
     result = run_sampler(
         run.log_posterior,
         config.sampler,
@@ -1240,8 +1237,7 @@ def execute_mcmc(
                 "info": info,
                 "config": sidecar_config,
                 "seed": seed,
-                "started": prov.started,
-                "software": prov.software,
+                "activity": activity.record(),
             },
             allow_nan=False,
         )
@@ -1293,17 +1289,16 @@ def execute_mcmc(
         with writing(store, paths[datatype], b.data.shape, b.dtype, summary=acc) as w:
             w.write(slice(0, b.data.shape[0]), b.data)
         summary = None if acc is None else {**acc.result(), **b.summary_extra}
-        prov.sidecar(
+        info = dataclasses.replace(
             w.info,
-            store_format=store.format,
-            stage="mcmc",
-            hash_stage="states",
             columns=() if block_layout is None else block_layout.variables,
             summary=summary,
-            inputs=[],
-            config={**sidecar_config, **b.config_extra},
-            seed=seed,
-            shared=False,
+        )
+        write_sidecar(
+            info,
+            activity.finish(seed=seed, inputs=[]),
+            spec.view("states", None),
+            extra={"config": {**sidecar_config, **b.config_extra}},
         )
 
     _report_diagnostics(variable_layout, diagnostics, acceptance)

@@ -117,14 +117,14 @@ Each subset scales the grid about the prior mean `(0.4, 0.4)`, `target = s * (ba
 
 All targets lie inside the prior box. The targets are ordered row by row, from the largest `beta` down to the smallest, with `alpha` increasing within a row. Running the module, `uv run python -m scientific_data_factory.factories.fhn.selectors`, prints the base grid and the targets of each subset.
 
-Distances are Euclidean after dividing each parameter by the prior's `stddev`, `(0.3, 0.4)` in both factories (`subsets.nearest_param_index_set`). The record stores, per subset, the selected samples and rows, the targets, the selected parameters, and the distances, so a poor match is visible. A subset without targets (an extra split such as `check`) gets no index sets. If two targets select the same sample, which is common in small runs, the selector prints a warning and that subset gets no `representative` set.
+Distances are Euclidean after dividing each parameter by the prior's `stddev`, `(0.3, 0.4)` in both factories (`subsets.nearest_param_index_set`). The manifest stores, per subset, the selected samples and rows, the targets, the selected parameters, and the distances, so a poor match is visible. A subset without targets (an extra split such as `check`) gets no index sets. If two targets select the same sample, which is common in small runs, the selector prints a warning and that subset gets no `representative` set.
 
 ## Examples
 
 ```bash
 # small checks
-uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
-uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
+uv run data-factory fhn all --splits check=10 --save-dir <tmp dir>
+uv run data-factory fhn all --splits train=20,test=20 --save-dir <tmp dir>
 
 # fhnsg with a parameter file of the test split (210 rows)
 uv run data-factory fhnsg all --split test --load-params <params file> --save-dir <tmp dir>

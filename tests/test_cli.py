@@ -18,10 +18,21 @@ from helpers import TINY_MCMC_CONFIG, TOY_SPEC, fail_if_called, write_mcmc_confi
 from scientific_data_factory import cli, factories, mcmc, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
+from scientific_data_factory.finalize import manifest_path
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import ProvenanceError
+from scientific_data_factory.stages import (
+    ExecOptions,
+    axis_paths,
+    prior_params_path,
+    states_path,
+    stats_path,
+)
 
 pytestmark = pytest.mark.usefixtures("toy_registry")
+
+# Options of the path functions; only the file names are compared
+NAME_OPTIONS = ExecOptions(Path("."))
 
 
 def names(directory: Path) -> set[str]:
@@ -29,8 +40,42 @@ def names(directory: Path) -> set[str]:
     return {p.name for p in directory.iterdir()}
 
 
+def split_names(spec: FactorySpec, split: str) -> dict[str, str]:
+    """Return the file names of the per-split arrays of a spec.
+
+    Args:
+        spec: Factory spec with the run's settings.
+        split: Split name.
+
+    Returns:
+        The file name per datatype.
+    """
+    return {
+        "prior_params": prior_params_path(spec, split, NAME_OPTIONS).name,
+        "states": states_path(spec, split, NAME_OPTIONS).name,
+        "stats": stats_path(spec, split, NAME_OPTIONS).name,
+    }
+
+
+def axis_names(spec: FactorySpec) -> list[str]:
+    """Return the file names of the axes of the model's grid.
+
+    Args:
+        spec: Factory spec.
+
+    Returns:
+        The file names in the grid's axis order.
+    """
+    return [p.name for p in axis_paths(spec, spec.model.grid, NAME_OPTIONS).values()]
+
+
+def manifest_name(spec: FactorySpec) -> str:
+    """Return the file name of the manifest of a spec."""
+    return manifest_path(spec, NAME_OPTIONS).name
+
+
 def test_dry_run_writes_nothing_and_prints_paths(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Check that --dry-run prints every path and writes nothing."""
     save_dir = tmp_path / "out"
@@ -38,35 +83,38 @@ def test_dry_run_writes_nothing_and_prints_paths(
     assert not save_dir.exists()
     out = capsys.readouterr().out
     expected = [
-        "toy_test_N4_prior_params.npy",
-        "toy_test_N4_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        "toy_timesteps_g4b28ba67.npy",
-        "toy_test_N4_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        "toy_train_N6_prior_params.npy",
-        "toy_train_N6_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        "toy_train_N6_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json",
+        *split_names(toy_spec, "test").values(),
+        *split_names(toy_spec, "train").values(),
+        *axis_names(toy_spec),
+        manifest_name(toy_spec),
     ]
+    assert re.fullmatch(r"toy_manifest_[0-9a-f]{8}\.json", manifest_name(toy_spec))
     for name in expected:
         assert f"output: {save_dir / 'toy' / name}" in out
-    assert f"input: {save_dir / 'toy' / 'toy_test_N4_prior_params.npy'}" in out
+    params = split_names(toy_spec, "test")["prior_params"]
+    assert f"input: {save_dir / 'toy' / params}" in out
     assert out.count("dry run: nothing written") == 7
 
 
-def test_model_option_tags_states_and_reuses_params(tmp_path: Path) -> None:
-    """Check that --n-vars 3 writes tagged states and reuses the untagged params."""
+def test_model_option_names_states_and_reuses_params(
+    toy_spec: FactorySpec, tmp_path: Path
+) -> None:
+    """Check that --n-vars 3 writes other states and reuses the params."""
     save = ["--split", "test", "--save-dir", str(tmp_path)]
     assert cli.main(["toy", "params", *save]) == 0
     assert cli.main(["toy", "states", "--n-vars", "3", *save]) == 0
+    three = toy_spec.with_settings({"n_vars": 3})
     files = {name for name in names(tmp_path / "toy") if name.endswith(".npy")}
     assert files == {
-        "toy_test_N4_prior_params.npy",
-        "toy_test_N4_states_nvars3_nt20_dt0.5_g4b28ba67.npy",
-        "toy_timesteps_g4b28ba67.npy",
+        split_names(toy_spec, "test")["prior_params"],
+        split_names(three, "test")["states"],
+        *axis_names(toy_spec),
     }
-    states = np.load(
-        tmp_path / "toy" / "toy_test_N4_states_nvars3_nt20_dt0.5_g4b28ba67.npy"
+    assert (
+        split_names(three, "test")["prior_params"]
+        == (split_names(toy_spec, "test")["prior_params"])
     )
+    states = np.load(tmp_path / "toy" / split_names(three, "test")["states"])
     assert states.shape == (4, 3, 20)
 
 
@@ -90,6 +138,8 @@ def test_help_shows_spec_defaults(
         ("--dt", "0.25"),
         ("--seed", "7"),
         ("--n-replicas", "2"),
+        ("--splits", "test=4,train=6"),
+        ("--dtype", "float32"),
         ("--n-vars", "1"),
         ("--save-dir", "generated_data"),
     ]:
@@ -99,11 +149,13 @@ def test_help_shows_spec_defaults(
         )
         assert match is not None
         assert match.group(1) == default
-    assert "test=4, train=6" in out
+    assert "--n-samples" not in out
     assert "(default: None)" not in out
 
 
-def test_load_params(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_load_params(
+    loaded_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Check that toyloaded runs with --load-params and needs --split for it."""
     rows = np.array([[1.0, 0.5], [2.0, 0.25], [3.0, 0.125]])
     np.save(tmp_path / "rows.npy", rows, allow_pickle=False)
@@ -112,12 +164,9 @@ def test_load_params(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert cli.main([*argv, "--load-params", str(tmp_path / "rows.npy")]) == 0
     assert f"input: {tmp_path / 'rows.npy'}" in capsys.readouterr().out
     directory = save_dir / "toyloaded"
-    np.testing.assert_array_equal(
-        np.load(directory / "toyloaded_test_N3_prior_params.npy"), rows
-    )
-    assert np.load(
-        directory / "toyloaded_test_N3_stats_nvars1_nt20_dt0.5_g4b28ba67.npy"
-    ).shape == (3, 2)
+    files = split_names(loaded_spec, "test")
+    np.testing.assert_array_equal(np.load(directory / files["prior_params"]), rows)
+    assert np.load(directory / files["stats"]).shape == (3, 2)
     with pytest.raises(FileNotFoundError, match="missing.npy"):
         cli.main(argv)
     with pytest.raises(SystemExit) as exc:
@@ -127,23 +176,23 @@ def test_load_params(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
 
 
 def test_replicas_in_names_and_rejected_for_deterministic(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Check _R2 names for toy and the error naming the deterministic model."""
     assert (
         cli.main(["toy", "all", "--n-replicas", "2", "--save-dir", str(tmp_path)]) == 0
     )
     files = names(tmp_path / "toy")
+    spec = toy_spec.with_settings({"n_replicas": 2})
     for split, n in [("test", 4), ("train", 6)]:
-        stem = f"toy_{split}_N{n}_R2"
-        assert {
-            f"{stem}_prior_params.npy",
-            f"{stem}_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
-            f"{stem}_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        } <= files
-        params = np.load(tmp_path / "toy" / f"{stem}_prior_params.npy")
+        expected = split_names(spec, split)
+        assert set(expected.values()) <= files
+        assert all(
+            name.startswith(f"toy_{split}_N{n}_R2_") for name in expected.values()
+        )
+        params = np.load(tmp_path / "toy" / expected["prior_params"])
         assert params.shape == (2 * n, 2)
-    assert "toy_timesteps_g4b28ba67.npy" in files
+    assert set(axis_names(toy_spec)) <= files
     with pytest.raises(SystemExit) as exc:
         cli.main(["det", "states", "--split", "test", "--n-replicas", "2"])
     assert exc.value.code == 2
@@ -165,8 +214,18 @@ def test_listings_exit_zero(capsys: pytest.CaptureFixture[str]) -> None:
     ("argv", "message"),
     [
         (["toy", "params"], "--split is required"),
-        (["toy", "params", "--split", "check"], "give --n-samples"),
-        (["toy", "params", "--split", "Bad_Split", "--n-samples", "2"], "split"),
+        (
+            ["toy", "params", "--split", "check"],
+            "split 'check' is not in the splits ['test', 'train']; see --splits",
+        ),
+        (["toy", "params", "--n-samples", "2"], "unrecognized arguments"),
+        (["toy", "all", "--splits", "train"], "invalid splits 'train'"),
+        (["toy", "all", "--splits", "Bad_Split=2"], "Bad_Split"),
+        (["toy", "all", "--dtype", "float16"], "dtype 'float16' is not one of"),
+        (
+            ["toy", "finalize", "--splits", "check=2"],
+            "the splits are ['check']",
+        ),
         (["toy", "params", "--split", "test", "--nt", "0"], "nt must be at least 1"),
         (
             ["toy", "states", "--split", "test", "--n-processes", "0"],
@@ -211,17 +270,47 @@ def test_model_without_time_grid_has_no_time_options(
     assert cli.run(spec, ["all", "--dry-run", *save]) == 0
     out = capsys.readouterr().out
     assert "grid: q: 4 points in [0, 3], x: 5 points in [-1, 4]" in out
-    (tag,) = grid.tag()
-    assert f"toy_q_{tag}.npy" in out
-    assert f"toy_x_{tag}.npy" in out
-    assert f"toy_record_{tag}.json" in out
+    q, x = (p.name for p in axis_paths(spec, grid, NAME_OPTIONS).values())
+    assert re.fullmatch(r"toy_q_[0-9a-f]{8}\.npy", q)
+    for name in (q, x, manifest_name(spec)):
+        assert f"output: {tmp_path / 'toy' / name}" in out
 
 
-def test_n_processes_flag(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_splits_option_and_finalize_skip(
+    toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check that --splits replaces the splits and all skips finalize without train."""
+    save = ["--save-dir", str(tmp_path)]
+    assert cli.main(["toy", "all", "--splits", "check=3", *save]) == 0
+    out = capsys.readouterr().out
+    assert "finalize skipped: the splits ['check'] have no 'train' split" in out
+    spec = toy_spec.with_settings({"splits": "check=3"})
+    files = names(tmp_path / "toy")
+    assert set(split_names(spec, "check").values()) <= files
+    assert not any("_manifest_" in name for name in files)
+    assert np.load(tmp_path / "toy" / split_names(spec, "check")["states"]).shape == (
+        3,
+        1,
+        20,
+    )
+    # selecting one of the splits changes no file name
+    assert (
+        cli.main(
+            ["toy", "params", "--split", "train", "--splits", "train=2,test=1", *save]
+        )
+        == 0
+    )
+    spec = toy_spec.with_settings({"splits": "train=2,test=1"})
+    assert split_names(spec, "train")["prior_params"] in names(tmp_path / "toy")
+
+
+def test_n_processes_flag(
+    toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """Check that --n-processes 2 writes the same states bytes as the default run, and a dry run prints n_processes: 2."""
     serial = tmp_path / "serial"
     parallel = tmp_path / "parallel"
-    name = "toy/toy_test_N4_states_nvars1_nt20_dt0.5_g4b28ba67.npy"
+    name = f"toy/{split_names(toy_spec, 'test')['states']}"
     base = ["toy", "all", "--split", "test"]
     assert cli.main([*base, "--save-dir", str(serial)]) == 0
     argv = [*base, "--n-processes", "2", "--save-dir", str(parallel)]
@@ -247,7 +336,6 @@ DIRTY_STATE = {
     "git_untracked": [],
 }
 DIRTY_WARNING = "warning: uncommitted changes in tracked files"
-RECORD = "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json"
 
 
 def fake_git_state(directory: Path) -> dict[str, Any]:
@@ -280,6 +368,7 @@ def dirty_tree(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
 )
 def test_dirty_all(
     dirty_tree: pytest.MonkeyPatch,
+    toy_spec: FactorySpec,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     extra_argv: list[str],
@@ -293,9 +382,10 @@ def test_dirty_all(
     argv = ["toy", "all", *extra_argv, "--save-dir", str(save_dir)]
     if runs:
         assert cli.main(argv) == 0
-        record = json.loads((save_dir / "toy" / RECORD).read_text())
-        assert record["software"]["git_dirty"] is True
-        assert record["software"]["git_diff_sha256"] == "f" * 64
+        path = save_dir / "toy" / manifest_name(toy_spec)
+        software = json.loads(path.read_text())["activity"]["software"]
+        assert software["git_dirty"] is True
+        assert software["git_diff_sha256"] == "f" * 64
     else:
         with pytest.raises(SystemExit) as exc:
             cli.main(argv)
@@ -307,7 +397,10 @@ def test_dirty_all(
 
 
 def test_dirty_single_stages_only_warn(
-    dirty_tree: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    dirty_tree: pytest.MonkeyPatch,
+    toy_spec: FactorySpec,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Check that single stages on a dirty tree run and warn without asking."""
     save = ["--save-dir", str(tmp_path)]
@@ -317,7 +410,7 @@ def test_dirty_single_stages_only_warn(
             assert DIRTY_WARNING in capsys.readouterr().err
     assert cli.main(["toy", "finalize", *save]) == 0
     assert DIRTY_WARNING in capsys.readouterr().err
-    assert (tmp_path / "toy" / RECORD).is_file()
+    assert (tmp_path / "toy" / manifest_name(toy_spec)).is_file()
     assert not list(tmp_path.rglob("*.patch"))
 
 
@@ -339,15 +432,16 @@ def test_load_params_rejected_outside_params(
     assert "--load-params applies to the 'params' stage" in capsys.readouterr().err
 
 
-def test_load_params_accepted_with_params(tmp_path: Path) -> None:
+def test_load_params_accepted_with_params(
+    loaded_spec: FactorySpec, tmp_path: Path
+) -> None:
     """Check that the params stage accepts --load-params."""
     rows = np.array([[1.0, 0.5], [2.0, 0.25], [3.0, 0.125]])
     np.save(tmp_path / "rows.npy", rows, allow_pickle=False)
     argv = ["toyloaded", "params", "--split", "test", "--save-dir", str(tmp_path)]
     assert cli.main([*argv, "--load-params", str(tmp_path / "rows.npy")]) == 0
-    np.testing.assert_array_equal(
-        np.load(tmp_path / "toyloaded" / "toyloaded_test_N3_prior_params.npy"), rows
-    )
+    name = split_names(loaded_spec, "test")["prior_params"]
+    np.testing.assert_array_equal(np.load(tmp_path / "toyloaded" / name), rows)
 
 
 def test_finalize_rejects_split(capsys: pytest.CaptureFixture[str]) -> None:
@@ -358,8 +452,10 @@ def test_finalize_rejects_split(capsys: pytest.CaptureFixture[str]) -> None:
     assert "omit --split" in capsys.readouterr().err
 
 
-def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
-    """Check that the record copies the loaded_param_file of the params sidecars."""
+def test_manifest_lists_the_params_of_loaded_files(
+    loaded_spec: FactorySpec, tmp_path: Path
+) -> None:
+    """Check that the manifest lists the params files, whose sidecars name the loaded files."""
     save = ["--save-dir", str(tmp_path / "out")]
     for split in ("test", "train"):
         rows = np.array([[1.0, 0.5], [2.0, 0.25], [3.0, 0.125]])
@@ -372,26 +468,29 @@ def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
         assert cli.main(["toyloaded", "stats", *split_argv]) == 0
     assert cli.main(["toyloaded", "finalize", *save]) == 0
     directory = tmp_path / "out" / "toyloaded"
-    record = json.loads(
-        (directory / "toyloaded_record_nvars1_nt20_dt0.5_g4b28ba67.json").read_text()
-    )
+    manifest = json.loads((directory / manifest_name(loaded_spec)).read_text())
     for split in ("test", "train"):
-        sidecar = json.loads(
-            (directory / f"toyloaded_{split}_N3_prior_params.json").read_text()
-        )
-        entry = sidecar["config"]["loaded_param_file"]
+        name = split_names(loaded_spec, split)["prior_params"]
+        sidecar = json.loads((directory / name).with_suffix(".json").read_text())
+        (entry,) = sidecar["activity"]["inputs"]
         assert entry["file"] == str((tmp_path / f"{split}.npy").resolve())
-        assert record["artifacts"][split]["loaded_param_file"] == entry
+        assert manifest["artifacts"][split]["prior_params"] == {
+            "file": name,
+            "sha256": sidecar["artifact"]["sha256"],
+        }
 
 
-def test_finalize_rejects_changed_sidecar_seed(tmp_path: Path) -> None:
+def test_finalize_rejects_changed_sidecar_seed(
+    toy_spec: FactorySpec, tmp_path: Path
+) -> None:
     """Check that an edited seed in a states sidecar makes finalize raise."""
     assert cli.main(["toy", "all", "--save-dir", str(tmp_path)]) == 0
-    path = tmp_path / "toy" / "toy_train_N6_states_nvars1_nt20_dt0.5_g4b28ba67.json"
+    name = split_names(toy_spec, "train")["states"]
+    path = (tmp_path / "toy" / name).with_suffix(".json")
     sidecar = json.loads(path.read_text())
-    sidecar["config"]["seed"] += 1
+    sidecar["spec_view"]["fields"]["seed"] += 1
     path.write_text(json.dumps(sidecar, indent=2) + "\n")
-    with pytest.raises(ProvenanceError, match="config.seed"):
+    with pytest.raises(ProvenanceError, match=r"fields\.seed"):
         cli.main(["toy", "finalize", "--save-dir", str(tmp_path)])
 
 

@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Specification of a data factory: prior, maps, model, and statistics.
+"""Specification of a data factory: prior, maps, model, statistics, and run values.
 
 The interface of each component lives in the module of its family (`priors`,
 `variables`, `models`, `statistics`). The spec relates the prior and the
@@ -10,9 +10,14 @@ model: `prior_to_model_maps` defines how variables of the prior map to model
 parameters; and `map_to_model_params` executes the map, turning `prior_params`
 into the full `model_params`; it fills the other parameters (i.e., not mapped
 from the prior) with the model's defaults.
+
+A `SpecView` is the part of the spec's record that one file depends on; its
+record goes into the file's sidecar, its hash and tags into the file name.
 """
 
 import dataclasses
+import hashlib
+import json
 import numbers
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -21,7 +26,13 @@ from typing import Any
 
 import numpy as np
 
-from scientific_data_factory.components import Component, Setting, check_frozen
+from scientific_data_factory.components import (
+    Component,
+    Setting,
+    check_frozen,
+    record_fields,
+)
+from scientific_data_factory.grids import Grid
 from scientific_data_factory.models import Model
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.priors import LoadedPriorParams, Prior
@@ -35,14 +46,165 @@ from scientific_data_factory.variables import (
 )
 
 SCALED_DATATYPES = ("prior_params", "states", "stats")
+DTYPES = ("float32", "float64")
+
+# spec fields per stage, cumulative: each stage adds the fields it uses
+# (`prior_to_model_maps` is in the params stage, since `accept` reads its result)
+_PARAMS_FIELDS = (
+    "name",
+    "prior",
+    "prior_to_model_maps",
+    "accept",
+    "seed",
+    "n_replicas",
+    "dtype",
+)
+STAGE_FIELDS: dict[str, tuple[str, ...]] = {
+    "params": _PARAMS_FIELDS,
+    "states": (*_PARAMS_FIELDS, "model"),
+    "stats": (*_PARAMS_FIELDS, "model", "statistics"),
+    "finalize": (
+        *_PARAMS_FIELDS,
+        "model",
+        "statistics",
+        "splits",
+        "validation_fraction",
+        "scaling",
+        "index_selector",
+    ),
+}
+
+# spec fields that are settings of the spec itself, next to those of its members
+_SPEC_SETTINGS = ("splits", "seed", "n_replicas", "dtype")
+
+
+def format_splits(splits: Mapping[str, int]) -> str:
+    """Return the text of the `splits` setting.
+
+    Args:
+        splits: Number of samples per split.
+
+    Returns:
+        `name=n` per split, joined by commas, e.g. `test=2000,train=20000`.
+    """
+    return ",".join(f"{split}={n}" for split, n in splits.items())
+
+
+def parse_splits(text: str) -> dict[str, int]:
+    """Parse the text of the `splits` setting.
+
+    Args:
+        text: `name=n` per split, joined by commas, e.g. `train=200,test=50`.
+
+    Returns:
+        Number of samples per split, in the order of the text.
+
+    Raises:
+        ValueError: If an entry is not `name=n` with an integer `n`, or a name
+            repeats.
+    """
+    splits: dict[str, int] = {}
+    for entry in text.split(","):
+        name, sep, count = entry.strip().partition("=")
+        try:
+            n = int(count)
+        except ValueError:
+            n = None
+        if not sep or not name or n is None:
+            raise ValueError(
+                f"invalid splits {text!r}: expected name=n per split, joined by "
+                "commas, e.g. train=200,test=50"
+            )
+        if name in splits:
+            raise ValueError(f"invalid splits {text!r}: split {name!r} repeats")
+        splits[name] = n
+    return splits
+
+
+@dataclass(frozen=True)
+class SpecView:
+    """Part of a spec's record that one file depends on.
+
+    The record goes into the file's sidecar, the hash of the record and the
+    tags into the file name, so name, sidecar, and input checks agree.
+
+    Attributes:
+        stage: Stage whose fields the view holds; `None` for an axis file.
+        split: Split of a per-split file; `None` for a file of every split.
+        fields: Recorded spec fields; a per-split view adds `n_samples` of its
+            split in place of `splits`, an axis view holds only `grid`.
+    """
+
+    stage: str | None
+    split: str | None
+    fields: Mapping[str, Any]
+
+    # --------------------------------------
+    # SpecView: Recorder interface
+    # --------------------------------------
+
+    def record(self) -> dict[str, Any]:
+        """Return the view as JSON data, the `spec_view` of a sidecar.
+
+        Returns:
+            Dict with `stage`, `split`, and `fields`.
+        """
+        return {"stage": self.stage, "split": self.split, "fields": dict(self.fields)}
+
+    def sha256(self) -> str:
+        """Return the sha256 of the record, the `spec_view_sha256` of a sidecar.
+
+        Returns:
+            Hex digest of the sorted, compact JSON of `record()`.
+
+        Raises:
+            ValueError: If a float is not finite.
+        """
+        text = json.dumps(
+            self.record(), sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    # --------------------------------------
+    # SpecView: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return the file name tokens of the view.
+
+        Returns:
+            The split, `N{n_samples}`, and `R{n_replicas}` if above 1, for a
+            per-split view; `()` otherwise.
+        """
+        if self.split is None:
+            return ()
+        tokens = [self.split, f"N{self.fields['n_samples']}"]
+        if self.fields["n_replicas"] > 1:
+            tokens.append(f"R{self.fields['n_replicas']}")
+        return tuple(tokens)
+
+
+def axis_view(grid: Grid) -> SpecView:
+    """Return the view of the coordinate files of a grid's axes.
+
+    The files are shared by every split and stage, and their values depend on
+    the grid only.
+
+    Args:
+        grid: Grid of the axes.
+
+    Returns:
+        The view without stage and split, with the field `grid`.
+    """
+    return SpecView(stage=None, split=None, fields={"grid": grid.record()})
 
 
 @dataclass(frozen=True)
 class FactorySpec:
     """Complete description of one data factory.
 
-    The settings of the spec are those of its components (`settings`), with
-    one flat namespace.
+    The settings of the spec are its own (`splits`, `seed`, `n_replicas`,
+    `dtype`) and those of its members (`settings`), in one flat namespace.
 
     Attributes:
         name: Factory name, a valid identifier.
@@ -57,10 +219,13 @@ class FactorySpec:
             `(n, flat_size)` to a boolean mask of the rows to keep; it sees
             the model's defaults of the parameters the maps do not produce.
             Defaults that read a model setting are not part of the
-            params-stage hash.
-        splits: Number of distinct parameter samples per split.
+            params view.
+        splits: Number of distinct parameter samples per split; `finalize`
+            needs a `train` split.
         seed: Base seed.
         n_replicas: Replicas per parameter sample.
+        dtype: Dtype of the saved `prior_params`, `states`, and `stats`, one
+            of `DTYPES`.
         validation_fraction: Fraction of the `train` split, at its end, that
             forms the validation subset; in `[0, 1)`.
         scaling: Scaling method per datatype (`"prior_params"`, `"states"`,
@@ -81,6 +246,7 @@ class FactorySpec:
     )
     seed: int = 0
     n_replicas: int = 1
+    dtype: str = "float32"
     validation_fraction: float = 0.2
     scaling: Mapping[str, str] = field(
         default_factory=lambda: {
@@ -108,6 +274,8 @@ class FactorySpec:
             raise ValueError(
                 f"factory {self.name!r}: accept cannot be used with loaded parameters"
             )
+        if not self.splits:
+            raise ValueError(f"factory {self.name!r}: splits are empty")
         for split, n in self.splits.items():
             check_identifier(split, f"split name of factory {self.name!r}")
             if not isinstance(n, numbers.Integral) or isinstance(n, bool) or n < 1:
@@ -124,10 +292,9 @@ class FactorySpec:
                 f"model; {type(self.model).__name__} is not stochastic, its replicas "
                 "would be identical"
             )
-        if "train" not in self.splits:
+        if self.dtype not in DTYPES:
             raise ValueError(
-                f"factory {self.name!r}: splits {list(self.splits)} need a 'train' "
-                "split, it defines the training subset"
+                f"factory {self.name!r}: dtype {self.dtype!r} is not one of {DTYPES}"
             )
         if "validation" in self.splits:
             raise ValueError(
@@ -262,8 +429,84 @@ class FactorySpec:
         return np.asarray(model_params, dtype=np.float64)
 
     # --------------------------------------
+    # FactorySpec: Recorder interface
+    # --------------------------------------
+
+    def record(self) -> dict[str, Any]:
+        """Return the init fields as JSON-serializable data.
+
+        Returns:
+            `record_fields(self)` without `type`, since the class is fixed.
+
+        Raises:
+            ValueError: If a float is not finite; the message names the field.
+            TypeError: If a callable has no stable name or a value has an
+                unsupported type; the message names the field.
+        """
+        result = record_fields(self)
+        del result["type"]
+        return result
+
+    def view(self, stage: str, split: str | None) -> SpecView:
+        """Return the view of the files of a stage and split.
+
+        Args:
+            stage: Stage name, a key of `STAGE_FIELDS`.
+            split: Split of a per-split file, or `None` for a view of every
+                split; `finalize` takes `None` only.
+
+        Returns:
+            The fields `STAGE_FIELDS[stage]` of `record()`; a per-split view
+            adds `n_samples` of the split.
+
+        Raises:
+            ValueError: If the stage is unknown, the split is no split of the
+                spec, or `finalize` gets a split.
+        """
+        if stage not in STAGE_FIELDS:
+            raise ValueError(
+                f"unknown stage {stage!r}, known: {', '.join(STAGE_FIELDS)}"
+            )
+        if stage == "finalize" and split is not None:
+            raise ValueError(f"the finalize view covers every split, got {split!r}")
+        if split is not None and split not in self.splits:
+            raise ValueError(
+                f"factory {self.name!r}: split {split!r} is not in the splits "
+                f"{list(self.splits)}"
+            )
+        record = self.record()
+        fields = {name: record[name] for name in STAGE_FIELDS[stage]}
+        if split is not None:
+            fields["n_samples"] = self.splits[split]
+        return SpecView(stage=stage, split=split, fields=fields)
+
+    # --------------------------------------
     # FactorySpec: Settable interface
     # --------------------------------------
+
+    def _own_settings(self) -> dict[str, Setting]:
+        """Return the settings of the spec itself.
+
+        Returns:
+            `splits`, `seed`, `n_replicas`, and `dtype` with their values as
+            defaults.
+        """
+        return {
+            "splits": Setting(
+                str,
+                format_splits(self.splits),
+                "samples per split as name=n, joined by commas; replaces the splits",
+            ),
+            "seed": Setting(int, self.seed, "base seed"),
+            "n_replicas": Setting(
+                int,
+                self.n_replicas,
+                "replicas per sample; above 1 only for stochastic models",
+            ),
+            "dtype": Setting(
+                str, self.dtype, f"dtype of the saved arrays: {', '.join(DTYPES)}"
+            ),
+        }
 
     def _components(self) -> list[Component]:
         """Return the components that can have settings, in spec order.
@@ -281,17 +524,17 @@ class FactorySpec:
         return components
 
     def settings(self) -> dict[str, Setting]:
-        """Return the settings of every component, in spec order.
+        """Return the settings of the spec, then of every component in spec order.
 
         Returns:
             The setting per name.
 
         Raises:
-            ValueError: If two components declare a setting of the same name.
+            ValueError: If two owners declare a setting of the same name.
             TypeError: If a setting value is no int, float, or str.
         """
-        result: dict[str, Setting] = {}
-        owner: dict[str, str] = {}
+        result = self._own_settings()
+        owner = dict.fromkeys(result, type(self).__name__)
         for component in self._components():
             for name, setting in component.settings().items():
                 if name in owner:
@@ -304,17 +547,18 @@ class FactorySpec:
         return result
 
     def with_settings(self, values: Mapping[str, Any]) -> "FactorySpec":
-        """Return a copy with some settings changed in the components that own them.
+        """Return a copy with some settings changed in the spec and its components.
 
         Args:
-            values: New value per setting name.
+            values: New value per setting name; `splits` is the text of
+                `format_splits` or a mapping, and replaces the splits.
 
         Returns:
-            The spec with the changed components, validated again.
+            The spec with the changed fields and components, validated again.
 
         Raises:
-            ValueError: If a name is no setting of the spec, or a component
-                rejects its values.
+            ValueError: If a name is no setting of the spec, the splits do not
+                parse, or the spec or a component rejects its values.
         """
         unknown = sorted(set(values) - set(self.settings()))
         if unknown:
@@ -323,6 +567,11 @@ class FactorySpec:
                 f"{list(self.settings())}"
             )
         changes: dict[str, Any] = {
+            k: v for k, v in values.items() if k in _SPEC_SETTINGS
+        }
+        if isinstance(changes.get("splits"), str):
+            changes["splits"] = parse_splits(changes["splits"])
+        changes |= {
             "prior": self._with_own_settings(self.prior, values),
             "prior_to_model_maps": tuple(
                 self._with_own_settings(m, values) for m in self.prior_to_model_maps

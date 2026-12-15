@@ -4,152 +4,65 @@
 
 """Tests for the file naming."""
 
+from typing import Any
+
 import pytest
 
 from scientific_data_factory.naming import (
     MCMC_DATATYPES,
     RESERVED_AXIS_NAMES,
-    axis_file_name,
     file_name,
     mcmc_file_name,
 )
 
-# tags of a time model with nt=2000, dt=0.2, and of its grid
-TIME_TAG = ("nt2000", "dt0.2", "g8d4e389d")
-GRID_TAG = ("g8d4e389d",)
+SHA256 = "7b20e4d1" + "0" * 56
 
 
 @pytest.mark.parametrize(
     ("kwargs", "expected"),
     [
         (
-            {
-                "name": "fhn",
-                "datatype": "prior_params",
-                "split": "train",
-                "n_samples": 20000,
-            },
-            "fhn_train_N20000_prior_params.npy",
+            {"name": "fhn", "datatype": "prior_params", "tag": ("train", "N20000")},
+            "fhn_train_N20000_prior_params_7b20e4d1.npy",
         ),
         (
-            {
-                "name": "fhn",
-                "datatype": "states",
-                "split": "train",
-                "n_samples": 20000,
-                "tag": TIME_TAG,
-            },
-            "fhn_train_N20000_states_nt2000_dt0.2_g8d4e389d.npy",
+            {"name": "ar1", "datatype": "states", "tag": ("test", "N200", "R10")},
+            "ar1_test_N200_R10_states_7b20e4d1.npy",
         ),
         (
-            {
-                "name": "ar1",
-                "datatype": "states",
-                "split": "train",
-                "n_samples": 20000,
-                "tag": ("nvars2", *TIME_TAG),
-            },
-            "ar1_train_N20000_states_nvars2_nt2000_dt0.2_g8d4e389d.npy",
+            {"name": "fhn", "datatype": "timesteps"},
+            "fhn_timesteps_7b20e4d1.npy",
         ),
         (
-            {
-                "name": "ar1",
-                "datatype": "prior_params",
-                "split": "train",
-                "n_samples": 2000,
-                "n_replicas": 10,
-            },
-            "ar1_train_N2000_R10_prior_params.npy",
-        ),
-        (
-            {
-                "name": "ar1",
-                "datatype": "stats",
-                "n_replicas": 10,
-                "tag": ("nvars2",),
-                "ext": "json",
-            },
-            "ar1_stats_R10_nvars2.json",
-        ),
-        (
-            {
-                "name": "toy",
-                "datatype": "prior_params",
-                "split": "test",
-                "n_samples": 4,
-                "tag": ("g3f9a1c2",),
-            },
-            "toy_test_N4_prior_params_g3f9a1c2.npy",
+            {"name": "fhn", "datatype": "manifest", "ext": "json"},
+            "fhn_manifest_7b20e4d1.json",
         ),
     ],
 )
 def test_file_name(kwargs: dict, expected: str) -> None:
-    """Check that file_name builds the documented names."""
-    assert file_name(**kwargs) == expected
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"name": "Fhn", "datatype": "prior_params"},
-        {"name": "f_hn", "datatype": "prior_params"},
-        {"name": "fhn", "datatype": "state"},
-        {"name": "fhn", "datatype": "timesteps"},
-        {"name": "fhn", "datatype": "prior_params", "split": "tr_ain", "n_samples": 1},
-        {"name": "fhn", "datatype": "prior_params", "split": "train"},
-        {"name": "fhn", "datatype": "prior_params", "n_samples": 1},
-        {"name": "fhn", "datatype": "prior_params", "split": "train", "n_samples": 0},
-        {
-            "name": "fhn",
-            "datatype": "prior_params",
-            "split": "train",
-            "n_samples": 1,
-            "n_replicas": 0,
-        },
-        {"name": "fhn", "datatype": "states", "tag": ("Nvars2",)},
-        {"name": "fhn", "datatype": "states", "tag": ("a_b",)},
-        {"name": "fhn", "datatype": "states", "tag": ("2a",)},
-        {"name": "fhn", "datatype": "states", "tag": ("",)},
-        {"name": "fhn", "datatype": "prior_params", "ext": "n.py"},
-    ],
-)
-def test_file_name_rejects(kwargs: dict) -> None:
-    """Check that file_name rejects invalid datatypes, tokens, and counts."""
-    with pytest.raises(ValueError):
-        file_name(**kwargs)
-
-
-def test_record_name() -> None:
-    """Check the record name with replicas and the model's tags."""
-    name = file_name(
-        "ar1", "record", tag=("nvars2", *TIME_TAG), n_replicas=10, ext="json"
-    )
-    assert name == "ar1_record_R10_nvars2_nt2000_dt0.2_g8d4e389d.json"
-
-
-def test_axis_file_name() -> None:
-    """Check that an axis file name carries only the grid tag."""
-    assert axis_file_name("fhn", "timesteps", GRID_TAG) == "fhn_timesteps_g8d4e389d.npy"
-    assert axis_file_name("toy", "x", ("g3f9a1c2",), ext="json") == (
-        "toy_x_g3f9a1c2.json"
-    )
+    """Check that file_name builds the documented names with the short hash."""
+    assert file_name(**kwargs, sha256=SHA256) == expected
 
 
 @pytest.mark.parametrize(
     ("kwargs", "match"),
     [
-        ({"name": "Fhn", "axis": "x", "grid_tag": ()}, "invalid name"),
-        ({"name": "fhn", "axis": "X", "grid_tag": ()}, "axis name"),
-        ({"name": "fhn", "axis": "1x", "grid_tag": ()}, "start with a letter"),
-        ({"name": "fhn", "axis": "states", "grid_tag": ()}, "reserved"),
-        ({"name": "fhn", "axis": "x", "grid_tag": ("a_b",)}, "tag token"),
-        ({"name": "fhn", "axis": "x", "grid_tag": (), "ext": "n.py"}, "extension"),
+        ({"name": "Fhn", "datatype": "prior_params"}, "invalid name"),
+        ({"name": "f_hn", "datatype": "prior_params"}, "invalid name"),
+        ({"name": "fhn", "datatype": "state_s"}, "invalid datatype"),
+        ({"name": "fhn", "datatype": "1x"}, "invalid datatype"),
+        ({"name": "fhn", "datatype": "states", "tag": ("a_b",)}, "tag token"),
+        ({"name": "fhn", "datatype": "states", "tag": ("",)}, "tag token"),
+        ({"name": "fhn", "datatype": "states", "sha256": "7b20e4d1"}, "invalid sha256"),
+        ({"name": "fhn", "datatype": "states", "sha256": "X" * 64}, "invalid sha256"),
+        ({"name": "fhn", "datatype": "prior_params", "ext": "n.py"}, "extension"),
     ],
 )
-def test_axis_file_name_rejects(kwargs: dict, match: str) -> None:
-    """Check that axis_file_name rejects bad names, axes, tokens, and extensions."""
+def test_file_name_rejects(kwargs: dict[str, Any], match: str) -> None:
+    """Check that file_name rejects invalid names, datatypes, tokens, and hashes."""
+    arguments: dict[str, Any] = {"sha256": SHA256, **kwargs}
     with pytest.raises(ValueError, match=match):
-        axis_file_name(**kwargs)
+        file_name(**arguments)
 
 
 def test_reserved_axis_names_cover_every_datatype() -> None:
@@ -158,7 +71,7 @@ def test_reserved_axis_names_cover_every_datatype() -> None:
         "prior_params",
         "states",
         "stats",
-        "record",
+        "manifest",
         "mcmc",
         "observation",
         "logpost",

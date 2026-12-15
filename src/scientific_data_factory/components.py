@@ -9,18 +9,15 @@ A component is a part of a spec that the spec chooses (e.g., `Model`,
 
 - frozen: a spec must not change after it has been hashed, and worker
   processes receive it as a copy;
-- recorded: `record()` gives the JSON data that the spec hash, equality checks,
-  and the sidecars read;
+- recorded: `record()` gives the JSON data that the spec views, their hashes,
+  equality checks, and the sidecars read;
 - settable: the fields named in `setting_fields` are settings, which the
-  command line and an mcmc config change and `tag()` writes into file names.
+  command line and an mcmc config change.
 
 The capabilities are Protocols named after their method: `Recorder`,
-`Tagger`, and `Settable`.
+`Tagger`, and `Settable`. Components implement `Recorder` and `Settable`;
+`factory.SpecView` implements `Tagger`, since file names come from views.
 """
-
-# TODO: one of the central concepts here is recording to dict; this somewhat is
-# close-but-different from what record.py does; this seems like a flaw in the design or
-# not good naming conventions
 
 import dataclasses
 import inspect
@@ -81,32 +78,6 @@ class Settable(Protocol):
 
 
 SETTING_TYPES = (int, float, str)  # TODO: consider including bool
-
-
-def setting_token(name: str, value: Any) -> str:
-    """Return the file name token of one setting.
-
-    Args:
-        name: Setting name.
-        value: Setting value.
-
-    Returns:
-        `{name without underscores}{value}`, a float written with `{:g}`.
-
-    Raises:
-        ValueError: If a float has more than 6 significant digits and would
-            collide with another value under `{:g}`.
-    """
-    if isinstance(value, float):
-        text = f"{value:g}"
-        if abs(float(text) - value) > 1e-9 * abs(value):
-            raise ValueError(
-                f"setting {name}={value!r} would collide with another value in the "
-                "file name; use a value with at most 6 significant digits"
-            )
-    else:
-        text = str(value)
-    return f"{name.replace('_', '')}{text}"
 
 
 def _callable_name(value: Any, path: str) -> str:
@@ -239,8 +210,8 @@ class Component(ABC):
     subclasses.
 
     Attributes:
-        setting_fields: Fields that are settings: command-line flags, file name
-            tokens, and keys of the `[settings]` table of an mcmc config.
+        setting_fields: Fields that are settings: command-line flags and keys
+            of the `[settings]` table of an mcmc config.
     """
 
     setting_fields: ClassVar[tuple[str, ...]] = ()
@@ -314,21 +285,6 @@ class Component(ABC):
                 f"unknown settings {unknown} of {type(self).__name__}; "
                 f"known: {list(self.settings())}"
             )
-
-    # --------------------------------------
-    # Component: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return one file name token per setting.
-
-        Returns:
-            The tokens `{name without underscores}{value}`.
-
-        Raises:
-            ValueError: If a float setting would collide under `{:g}`.
-        """
-        return tuple(setting_token(n, s.default) for n, s in self.settings().items())
 
 
 def check_frozen(value: Any, path: str = "") -> None:

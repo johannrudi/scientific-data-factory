@@ -290,10 +290,10 @@ def test_registered_components_subclass_their_interface(name: str) -> None:
 
 @pytest.mark.parametrize("name", sorted(FACTORIES))
 def test_registered_models_have_the_capabilities(name: str) -> None:
-    """Check that every model records, tags, and has settings."""
+    """Check that every model records and has settings, and does not tag."""
     model = FACTORIES[name].model
     assert isinstance(model, Recorder)
-    assert isinstance(model, Tagger)
+    assert not isinstance(model, Tagger)
     assert isinstance(model, Settable)
     defaults = {k: s.default for k, s in model.settings().items()}
     assert model.with_settings(defaults) == model

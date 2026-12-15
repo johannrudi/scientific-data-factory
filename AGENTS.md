@@ -17,8 +17,8 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 
 <!-- <only-project> -->
 - after changing code, also run one small `data-factory` run of the affected factory, from the repository root with a scratch `--save-dir`:
-  - one split, no finalize: `uv run --no-sync data-factory <factory> all --split check --n-samples 10 --save-dir <tmp dir>`
-  - every split, with finalize: `uv run --no-sync data-factory <factory> all --n-samples 20 --save-dir <tmp dir>`
+  - one split, no finalize: `uv run --no-sync data-factory <factory> all --splits check=10 --save-dir <tmp dir>`
+  - every split, with finalize: `uv run --no-sync data-factory <factory> all --splits train=20,test=20 --save-dir <tmp dir>`
   - mcmc, with a config written from `TINY_MCMC_CONFIG` in `tests/helpers.py`: `uv run --no-sync data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>`
   - config and paths only: `uv run --no-sync data-factory <factory> all --dry-run`
 - delete the scratch dir, and any scratch under `./generated_data/`, when done
@@ -68,7 +68,7 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 - models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class; `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape
 - specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`)
 - run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results; only the main process writes files
-- assign a new `FactorySpec` field to a stage in `provenance.STAGE_SPEC_FIELDS` (and every later stage) or to `RUN_DEFAULT_FIELDS`; a test fails until you do
+- assign a new `FactorySpec` field to the first stage in `factory.STAGE_FIELDS` that reads it, and to every later stage; a test fails until the finalize stage holds every field
 
 ### Output files
 

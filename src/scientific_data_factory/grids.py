@@ -9,11 +9,10 @@ point, and the points are flattened in C order in the output files. The empty
 grid has no axis, shape `()`, and one point.
 
 An axis records how its points are made: a uniform axis as `(start, step, n)`,
-any other axis as its points. Equality, hashing, and the grid tag come from
-that record.
+any other axis as its points. Equality, hashing, and the view of the axis
+files come from that record.
 """
 
-import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
@@ -261,22 +260,6 @@ class Grid:
             `{"axes": [axis.record(), ...]}`.
         """
         return {"axes": [axis.record() for axis in self.axes]}
-
-    # --------------------------------------
-    # Grid: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return the file name token of the grid.
-
-        Returns:
-            `("g" + the first 8 hex digits of the sha256 of the record,)`,
-            or `()` for the empty grid.
-        """
-        if not self.axes:
-            return ()
-        text = json.dumps(self.record(), sort_keys=True, separators=(",", ":"))
-        return (f"g{hashlib.sha256(text.encode()).hexdigest()[:8]}",)
 
 
 # --------------------------------------

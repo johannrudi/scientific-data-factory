@@ -17,25 +17,33 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
+from scientific_data_factory.factories import FACTORIES
+from scientific_data_factory.finalize import manifest_path
 from scientific_data_factory.sidecar import ProvenanceError
+from scientific_data_factory.stages import (
+    ExecOptions,
+    prior_params_path,
+    states_path,
+    stats_path,
+)
 
-RECORD = "fhn_record_nt250_dt0.2_gc1dbbf4c.json"
-N = ["--n-samples", "20", "--nt", "250"]
+N = ["--splits", "test=20,train=20", "--nt", "250"]
+SPEC = FACTORIES["fhn"].with_settings({"splits": "test=20,train=20", "nt": 250})
 
 
-def load_record(directory: Path) -> dict[str, Any]:
-    """Return the fhn record of a save directory without the run-specific fields.
+def load_manifest(directory: Path) -> dict[str, Any]:
+    """Return the fhn manifest of a save directory without the run-specific fields.
 
     Args:
         directory: Save directory of the run.
 
     Returns:
-        The record without `activity.started`, `duration_s`, and `command`.
+        The manifest without `activity.started`, `duration_s`, and `command`.
     """
-    record = json.loads((directory / "fhn" / RECORD).read_text())
+    manifest = json.loads(manifest_path(SPEC, ExecOptions(directory)).read_text())
     for key in ("started", "duration_s", "command"):
-        del record["activity"][key]
-    return record
+        del manifest["activity"][key]
+    return manifest
 
 
 def npy_bytes(directory: Path) -> dict[str, bytes]:
@@ -53,7 +61,7 @@ def npy_bytes(directory: Path) -> dict[str, bytes]:
 def test_finalize_is_reproducible_and_detects_tampering(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Check that the split order does not change the record and tampering raises."""
+    """Check that the split order does not change the manifest and tampering raises."""
     dir1 = tmp_path / "all"
     dir2 = tmp_path / "stages"
     assert cli.main(["fhn", "all", *N, "--save-dir", str(dir1)]) == 0
@@ -71,16 +79,14 @@ def test_finalize_is_reproducible_and_detects_tampering(
     for name, content in arrays1.items():
         assert content == arrays2[name], name
 
-    record = load_record(dir1)
-    assert record == load_record(dir2)
+    manifest = load_manifest(dir1)
+    assert manifest == load_manifest(dir2)
 
     # the scales come from rows [0, 16) of the train files
-    files = dir1 / "fhn"
-    scales = record["scales"]
-    params = np.load(files / "fhn_train_N20_prior_params.npy")[:16].astype(np.float64)
-    states = np.load(files / "fhn_train_N20_states_nt250_dt0.2_gc1dbbf4c.npy")[
-        :16
-    ].astype(np.float64)
+    options = ExecOptions(dir1)
+    scales = manifest["scales"]
+    params = np.load(prior_params_path(SPEC, "train", options))[:16].astype(np.float64)
+    states = np.load(states_path(SPEC, "train", options))[:16].astype(np.float64)
     for datatype, array, axis in [
         ("prior_params", params, (0,)),
         ("states", states, (0, 2)),
@@ -92,9 +98,7 @@ def test_finalize_is_reproducible_and_detects_tampering(
         np.testing.assert_allclose(
             1 / np.array(scale["mult"]), np.std(array, axis=axis), rtol=1e-12
         )
-    stats = np.load(files / "fhn_train_N20_stats_nt250_dt0.2_gc1dbbf4c.npy")[
-        :16
-    ].astype(np.float64)
+    stats = np.load(stats_path(SPEC, "train", options))[:16].astype(np.float64)
     # keep the NaN-aware path covered: some spike rates must be NaN
     assert np.isnan(stats[:, 0]).any()
     scale = scales["stats"]
@@ -111,10 +115,10 @@ def test_finalize_is_reproducible_and_detects_tampering(
     # the 4 validation rows cannot hold 20 distinct nearest samples
     assert "warning: subset validation:" in err
     assert "no representative index set" in err
-    assert "representative" not in record["index_sets"].get("validation", {})
+    assert "representative" not in manifest["index_sets"].get("validation", {})
 
     # flip the last byte of the train states, in the data area after the header
-    path = files / "fhn_train_N20_states_nt250_dt0.2_gc1dbbf4c.npy"
+    path = states_path(SPEC, "train", options)
     content = bytearray(path.read_bytes())
     content[-1] ^= 0xFF
     path.write_bytes(bytes(content))

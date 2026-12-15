@@ -23,7 +23,11 @@ from helpers import with_nt
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.sidecar import read_sidecar
-from scientific_data_factory.stages import RunConfig, generate_params, generate_states
+from scientific_data_factory.stages import (
+    ExecOptions,
+    generate_params,
+    generate_states,
+)
 
 N_SAMPLES = 4
 BLOCK_ROWS = 3
@@ -110,17 +114,12 @@ def run_states(
         The states array of shape `(N_SAMPLES * n_replicas, n_state_vars, NT)`
         and the sidecar of the `states` file.
     """
-    spec = with_nt(spec, NT)
-    runconfig = RunConfig(
-        split="check",
-        n_samples=N_SAMPLES,
-        n_replicas=n_replicas,
-        seed=0,
-        save_dir=save_dir,
-        block_rows=BLOCK_ROWS,
+    spec = with_nt(spec, NT).with_settings(
+        {"splits": {"check": N_SAMPLES}, "n_replicas": n_replicas, "seed": 0}
     )
-    generate_params(spec, runconfig)
-    path = generate_states(spec, runconfig)
+    options = ExecOptions(save_dir, block_rows=BLOCK_ROWS)
+    generate_params(spec, "check", options)
+    path = generate_states(spec, "check", options)
     return np.load(path), read_sidecar(path)
 
 
@@ -168,7 +167,7 @@ def test_deterministic_summary_matches_frozen(name: str, tmp_path: Path) -> None
     _, sidecar = run_states(FACTORIES[name], 1, tmp_path)
     assert name in FROZEN_SUMMARY_MEAN, f"no frozen summary for {name}"
     np.testing.assert_allclose(
-        sidecar["summary"]["mean"], FROZEN_SUMMARY_MEAN[name], rtol=1e-5
+        sidecar["artifact"]["summary"]["mean"], FROZEN_SUMMARY_MEAN[name], rtol=1e-5
     )
 
 
@@ -217,7 +216,7 @@ def print_frozen() -> None:
         print("FROZEN_DETERMINISTIC: dict[str, Frozen] = {")
         for name in DETERMINISTIC:
             states, sidecar = run_states_to_stderr(FACTORIES[name], 1, root / name)
-            means[name] = sidecar["summary"]["mean"]
+            means[name] = sidecar["artifact"]["summary"]["mean"]
             print(f"    {name!r}: {{")
             print_entries(pick(states, DETERMINISTIC_ROWS), "        ")
             print("    },")

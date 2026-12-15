@@ -18,6 +18,7 @@ from scientific_data_factory.factories.lorenz63.selectors import (
     select_indices,
 )
 from scientific_data_factory.priors import LoadedPriorParams, TruncatedGaussianPrior
+from scientific_data_factory.stages import ExecOptions, prior_params_path
 from scientific_data_factory.subsets import (
     make_subsets,
     representative_gaussian_quantile_shell_points,
@@ -126,11 +127,7 @@ def test_selector_finds_distinct_samples_at_default_sizes(tmp_path: Path) -> Non
     subsets = make_subsets(SPEC.splits, 1, SPEC.validation_fraction)
     for subset in SUBSETS:
         split = subsets[subset].split
-        path = (
-            tmp_path
-            / "lorenz63"
-            / f"lorenz63_{split}_N{SPEC.splits[split]}_prior_params.npy"
-        )
+        path = prior_params_path(SPEC, split, ExecOptions(tmp_path))
         start, stop = subsets[subset].samples
         params = np.load(path)[start:stop]
         data = dataset_slice(PRIOR, params, subset)

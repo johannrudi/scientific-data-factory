@@ -14,21 +14,20 @@ import numpy as np
 import pytest
 
 from scientific_data_factory import cli
-from scientific_data_factory.factory import FactorySpec
+from scientific_data_factory.factory import FactorySpec, SpecView, axis_view
 from scientific_data_factory.grids import Grid, time_grid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
 from scientific_data_factory.models import Model
 from scientific_data_factory.priors import LoadedPriorParams
-from scientific_data_factory.provenance import stage_spec_hashes
 from scientific_data_factory.sidecar import (
-    Provenance,
+    Activity,
     ProvenanceError,
     read_sidecar,
     sidecar_path,
     write_sidecar,
 )
 from scientific_data_factory.stages import (
-    RunConfig,
+    ExecOptions,
     axis_paths,
     generate_params,
     generate_states,
@@ -39,18 +38,6 @@ from scientific_data_factory.stages import (
 )
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.variables import Variable
-
-
-def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
-    """Return a run config for the test split with spec defaults."""
-    base: dict[str, Any] = {
-        "split": "test",
-        "n_samples": spec.splits["test"],
-        "n_replicas": spec.n_replicas,
-        "seed": spec.seed,
-        "save_dir": save_dir,
-    }
-    return RunConfig(**{**base, **kwargs})
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -124,55 +111,56 @@ def line_spec(path: Path, n: int) -> FactorySpec:
 
 
 def test_round_trip(tmp_path: Path) -> None:
-    """Check that a written sidecar reads back with its fields in order."""
+    """Check that a written sidecar reads back with its blocks in order."""
     path = tmp_path / "x_dt0.2.npy"
     with writing(NpyStore(), path, (2, 1), np.float32) as w:
         w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
+    info = dataclasses.replace(w.info, columns=(Variable("a"),), summary={"mean": [1]})
     seed = {"base": 0, "split_key": 1, "stage": 1, "rule": "r"}
+    activity = Activity(
+        stage="params",
+        command="cmd",
+        started="2026-10-06T00:00:00Z",
+        t0=0.0,
+        software={"git_commit": None},
+    ).finish(duration_s=0.5, seed=seed, inputs=[{"file": "f", "sha256": "s"}])
+    view = SpecView(stage="params", split="test", fields={"seed": 0, "n_samples": 2})
     expected = {
         "kind": "scientific-data-factory/artifact",
-        "schema_version": 1,
-        "file": "x_dt0.2.npy",
-        "sha256": sha256_file(path),
-        "format": "npy",
-        "shape": [2, 1],
-        "dtype": "float32",
-        "columns": [{"name": "a", "grid": {"axes": []}}],
-        "summary": {"mean": [1.0]},
+        "schema_version": 2,
+        "artifact": {
+            "file": "x_dt0.2.npy",
+            "sha256": sha256_file(path),
+            "format": "npy",
+            "shape": [2, 1],
+            "dtype": "float32",
+            "columns": [{"name": "a", "grid": {"axes": []}}],
+            "summary": {"mean": [1]},
+        },
         "activity": {
             "stage": "params",
+            "command": "cmd",
             "started": "2026-10-06T00:00:00Z",
             "duration_s": 0.5,
+            "software": {"git_commit": None},
             "seed": seed,
             "inputs": [{"file": "f", "sha256": "s"}],
         },
-        "config": {"split": "test", "seed": 0},
-        "spec_sha256": "abc",
-        "software": {"git_commit": None},
+        "spec_view": {
+            "stage": "params",
+            "split": "test",
+            "fields": {"seed": 0, "n_samples": 2},
+        },
+        "spec_view_sha256": view.sha256(),
     }
-    written = write_sidecar(
-        w.info,
-        stage="params",
-        columns=(Variable("a"),),
-        summary={"mean": [1.0]},
-        inputs=[{"file": "f", "sha256": "s"}],
-        store_format="npy",
-        config={"split": "test", "seed": 0},
-        seed=seed,
-        spec_sha256="abc",
-        software={"git_commit": None},
-        started="2026-10-06T00:00:00Z",
-        duration_s=0.5,
-    )
+    written = write_sidecar(info, activity, view)
     assert written == sidecar_path(path) == tmp_path / "x_dt0.2.json"
     data = read_sidecar(path)
-    assert list(data["activity"])[1] == "command"
-    assert isinstance(data["activity"].pop("command"), str)
     assert data == expected
     assert list(data) == list(expected)
     assert list(data["activity"]) == list(expected["activity"])
     assert not list(tmp_path.glob("*.tmp"))
-    save_json(sidecar_path(path), {**data, "schema_version": 2})
+    save_json(sidecar_path(path), {**data, "schema_version": 1})
     with pytest.raises(ProvenanceError, match="schema_version"):
         read_sidecar(path)
 
@@ -189,14 +177,14 @@ def test_corrupt_sidecar_raises(tmp_path: Path, text: str) -> None:
 def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     """Check count_nan of stats for known NaN rows and 0 for the states."""
     spec = line_spec(tmp_path / "rows.npy", 5)
-    runconfig = build_runconfig(spec, tmp_path / "out")
-    generate_params(spec, runconfig)
-    states = generate_states(spec, runconfig)
-    stats = generate_stats(spec, runconfig)
+    options = ExecOptions(save_dir=tmp_path / "out")
+    generate_params(spec, "test", options)
+    states = generate_states(spec, "test", options)
+    stats = generate_stats(spec, "test", options)
     assert stats is not None
-    data = read_sidecar(stats)
-    assert data["columns"] == [Variable("a").record(), Variable("twice").record()]
-    summary = data["summary"]
+    artifact = read_sidecar(stats)["artifact"]
+    assert artifact["columns"] == [Variable("a").record(), Variable("twice").record()]
+    summary = artifact["summary"]
     assert "columns" not in summary
     assert summary["count_nan"] == [2, 2]
     # the finite rows have a in {0, 2, 4}
@@ -204,60 +192,69 @@ def test_nan_statistics_are_counted(tmp_path: Path) -> None:
     assert summary["std"] == pytest.approx([np.std([0, 2, 4]), np.std([0, 4, 8])])
     assert summary["min"] == [0.0, 0.0]
     assert summary["max"] == [4.0, 8.0]
-    assert read_sidecar(states)["summary"]["count_nan"] == [0]
+    assert read_sidecar(states)["artifact"]["summary"]["count_nan"] == [0]
     assert read_sidecar(stats)["activity"]["seed"] is None
 
 
-def test_states_rejects_other_seed_and_edited_params(
+def test_states_rejects_other_view_and_edited_params(
     toy_spec: FactorySpec, tmp_path: Path
 ) -> None:
-    """Check that states refuses params of another seed or an edited file."""
-    runconfig = build_runconfig(toy_spec, tmp_path)
-    path = generate_params(toy_spec, runconfig)
-    with pytest.raises(ProvenanceError, match="config.seed"):
-        generate_states(toy_spec, build_runconfig(toy_spec, tmp_path, seed=1))
+    """Check that states refuses params of another recorded view or an edited file."""
+    options = ExecOptions(save_dir=tmp_path)
+    path = generate_params(toy_spec, "test", options)
+    original = load_json(sidecar_path(path))
+    for key, value in (("seed", 1), ("n_replicas", 2)):
+        data = json.loads(json.dumps(original))
+        data["spec_view"]["fields"][key] = value
+        save_json(sidecar_path(path), data)
+        with pytest.raises(ProvenanceError, match=rf"in: fields\.{key}$"):
+            generate_states(toy_spec, "test", options)
+    data = json.loads(json.dumps(original))
+    data["spec_view_sha256"] = "0" * 64
+    save_json(sidecar_path(path), data)
+    with pytest.raises(ProvenanceError, match=r"in: spec_view_sha256$"):
+        generate_states(toy_spec, "test", options)
+    save_json(sidecar_path(path), original)
     np.save(path, np.zeros((4, 2), dtype=np.float32), allow_pickle=False)
     with pytest.raises(ProvenanceError, match="changed after it was written"):
-        generate_states(toy_spec, runconfig)
+        generate_states(toy_spec, "test", options)
 
 
-def test_states_rejects_other_n_replicas(toy_spec: FactorySpec, tmp_path: Path) -> None:
-    """Check that states refuses a params file recorded with other replicas."""
-    runconfig = build_runconfig(toy_spec, tmp_path)
-    path = generate_params(toy_spec, runconfig)
-    # edit the sidecar, as the file name and row count keep out a real file of another R
-    data = load_json(sidecar_path(path))
-    data["config"]["n_replicas"] = 2
-    save_json(sidecar_path(path), data)
-    with pytest.raises(ProvenanceError, match="config.n_replicas"):
-        generate_states(toy_spec, runconfig)
+def test_other_seed_names_other_files(toy_spec: FactorySpec, tmp_path: Path) -> None:
+    """Check that another seed reads other files, so old params are not found."""
+    options = ExecOptions(save_dir=tmp_path)
+    path = generate_params(toy_spec, "test", options)
+    other = toy_spec.with_settings({"seed": 1})
+    assert prior_params_path(other, "test", options) != path
+    with pytest.raises(FileNotFoundError, match="create it with: .*--seed 1"):
+        generate_states(other, "test", options)
 
 
 def test_missing_sidecar_names_command(toy_spec: FactorySpec, tmp_path: Path) -> None:
-    """Check that a missing sidecar names the command with the model option."""
-    model = dataclasses.replace(toy_spec.model, n_vars=3)
-    spec = dataclasses.replace(toy_spec, model=model)
-    runconfig = build_runconfig(spec, tmp_path)
-    path = generate_params(spec, runconfig)
+    """Check that a missing sidecar names the command with the settings."""
+    spec = toy_spec.with_settings({"n_vars": 3})
+    options = ExecOptions(save_dir=tmp_path)
+    path = generate_params(spec, "test", options)
     sidecar_path(path).unlink()
     with pytest.raises(
         ProvenanceError,
-        match="no sidecar .*data-factory toy params --split test .*--n-vars 3",
+        match="no sidecar .*data-factory toy params --split test .*--splits "
+        "test=4,train=6 .*--n-vars 3",
     ):
-        generate_states(spec, runconfig)
+        generate_states(spec, "test", options)
 
 
 def test_other_git_commit_warns(
     toy_spec: FactorySpec, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Check that a params sidecar of another commit warns, not fails (#41)."""
-    runconfig = build_runconfig(toy_spec, tmp_path)
-    path = generate_params(toy_spec, runconfig)
+    options = ExecOptions(save_dir=tmp_path)
+    path = generate_params(toy_spec, "test", options)
     data = load_json(sidecar_path(path))
-    data["software"]["git_commit"] = "0123456789abcdef" * 2
+    data["activity"]["software"]["git_commit"] = "0123456789abcdef" * 2
     save_json(sidecar_path(path), data)
     capsys.readouterr()
-    generate_states(toy_spec, runconfig)
+    generate_states(toy_spec, "test", options)
     err = capsys.readouterr().err
     assert f"warning: {path.name} was written at git state 0123456789ab" in err
 
@@ -270,14 +267,12 @@ def test_loaded_params_recorded_and_not_rechecked(tmp_path: Path) -> None:
     save = ["--split", "test", "--save-dir", str(tmp_path / "out")]
     assert cli.main(["toyloaded", "params", *save, "--load-params", str(rows)]) == 0
     directory = tmp_path / "out" / "toyloaded"
-    params = directory / "toyloaded_test_N3_prior_params.npy"
+    (params,) = directory.glob("toyloaded_test_N3_prior_params_*.npy")
     data = read_sidecar(params)
-    entry = {
-        "file": str(rows.resolve()),
-        "sha256": sha256_file(rows),
-    }
-    assert data["config"]["loaded_param_file"] == entry
-    assert data["activity"]["inputs"] == [entry]
+    assert data["activity"]["inputs"] == [
+        {"file": str(rows.resolve()), "sha256": sha256_file(rows)}
+    ]
+    assert "param_files" not in data["spec_view"]["fields"]["prior"]
     # the spec's default file missing.npy does not exist
     assert not Path("missing.npy").exists()
     np.save(rows, np.zeros((3, 2)))
@@ -289,73 +284,63 @@ def test_loaded_params_recorded_and_not_rechecked(tmp_path: Path) -> None:
 
 
 def test_axis_sidecar_has_only_grid(toy_spec: FactorySpec, tmp_path: Path) -> None:
-    """Check that the axis file sidecar holds only the grid (#52)."""
-    runconfig = build_runconfig(toy_spec, tmp_path)
-    generate_params(toy_spec, runconfig)
-    generate_states(toy_spec, runconfig)
-    paths = axis_paths(toy_spec, runconfig, toy_spec.model.grid)
+    """Check that the axis file sidecar holds only the grid's view (#52)."""
+    options = ExecOptions(save_dir=tmp_path)
+    generate_params(toy_spec, "test", options)
+    generate_states(toy_spec, "test", options)
+    grid = toy_spec.model.grid
+    paths = axis_paths(toy_spec, grid, options)
     assert list(paths) == ["timesteps"]
+    assert (
+        paths["timesteps"].name == f"toy_timesteps_{axis_view(grid).sha256()[:8]}.npy"
+    )
     data = read_sidecar(paths["timesteps"])
-    assert data["config"] == {
-        "grid": {"axes": [{"name": "timesteps", "start": 0.0, "step": 0.5, "n": 20}]}
+    assert data["spec_view"] == {
+        "stage": None,
+        "split": None,
+        "fields": {
+            "grid": {
+                "axes": [{"name": "timesteps", "start": 0.0, "step": 0.5, "n": 20}]
+            }
+        },
     }
     assert "seed" not in data["activity"]
     assert "inputs" not in data["activity"]
-    assert data["summary"] is None
-    assert data["columns"] == []
-    states = read_sidecar(states_path(toy_spec, runconfig))
-    assert states["columns"] == [Variable("v0", toy_spec.model.grid).record()]
+    assert data["artifact"]["summary"] is None
+    assert data["artifact"]["columns"] == []
+    states = read_sidecar(states_path(toy_spec, "test", options))
+    assert states["artifact"]["columns"] == [Variable("v0", grid).record()]
+    params = prior_params_path(toy_spec, "test", options)
     assert states["activity"]["inputs"] == [
-        {
-            "file": prior_params_path(toy_spec, runconfig).name,
-            "sha256": read_sidecar(prior_params_path(toy_spec, runconfig))["sha256"],
-        }
+        {"file": params.name, "sha256": read_sidecar(params)["artifact"]["sha256"]}
     ]
-    assert states["config"]["components"]["model"]["n_vars"] == 1
+    assert states["spec_view"]["fields"]["model"]["n_vars"] == 1
 
 
 def test_split_order_does_not_matter(toy_spec: FactorySpec, tmp_path: Path) -> None:
     """Check that rewriting the axis file from another split keeps stats valid (#52)."""
-    test = build_runconfig(toy_spec, tmp_path)
-    train = build_runconfig(toy_spec, tmp_path, split="train", n_samples=6)
-    for runconfig in (test, train):
-        generate_params(toy_spec, runconfig)
-    generate_states(toy_spec, test)
-    generate_states(toy_spec, train)
-    generate_stats(toy_spec, train)
-    ts = axis_paths(toy_spec, train, toy_spec.model.grid)["timesteps"]
+    options = ExecOptions(save_dir=tmp_path)
+    for split in ("test", "train"):
+        generate_params(toy_spec, split, options)
+    generate_states(toy_spec, "test", options)
+    generate_states(toy_spec, "train", options)
+    generate_stats(toy_spec, "train", options)
+    ts = axis_paths(toy_spec, toy_spec.model.grid, options)["timesteps"]
     before = sha256_file(ts)
-    generate_states(toy_spec, test)
-    assert generate_stats(toy_spec, train) == stats_path(toy_spec, train)
+    generate_states(toy_spec, "test", options)
+    assert generate_stats(toy_spec, "train", options) == stats_path(
+        toy_spec, "train", options
+    )
     assert sha256_file(ts) == before
 
 
-def test_provenance_start_hashes_the_spec(toy_spec: FactorySpec) -> None:
-    """Check that the provenance holds the hashes of the spec of the run."""
-    assert Provenance.start(toy_spec).spec_hashes == stage_spec_hashes(toy_spec)
-
-
-def test_provenance_sidecar_uses_hash_stage(
-    toy_spec: FactorySpec, tmp_path: Path
-) -> None:
-    """Check that hash_stage picks the recorded spec hash and stage the name."""
-    path = tmp_path / "x.npy"
-    with writing(NpyStore(), path, (2, 1), np.float32) as w:
-        w.write(slice(0, 2), np.ones((2, 1), dtype=np.float32))
-    prov = dataclasses.replace(
-        Provenance.start(toy_spec), spec_hashes={"params": "hp", "states": "hs"}
-    )
-    common: dict[str, Any] = {
-        "store_format": "npy",
-        "columns": (Variable("a"),),
-        "summary": None,
-        "inputs": [],
-        "config": {},
-        "seed": None,
-    }
-    prov.sidecar(w.info, stage="mcmc", hash_stage="states", **common)
-    data = read_sidecar(path)
-    assert data["spec_sha256"] == "hs"
-    assert data["activity"]["stage"] == "mcmc"
-    prov.sidecar(w.info, stage="params", **common)
-    assert read_sidecar(path)["spec_sha256"] == "hp"
+def test_activity_records_seed_and_inputs_of_per_split_files() -> None:
+    """Check that only an activity with inputs records the seed and the inputs."""
+    activity = Activity.start("states")
+    assert activity.command and len(activity.started) == 20
+    shared = activity.finish(duration_s=1.0).record()
+    assert list(shared) == ["stage", "command", "started", "duration_s", "software"]
+    assert shared["duration_s"] == 1.0
+    per_split = activity.finish(inputs=[]).record()
+    assert (per_split["seed"], per_split["inputs"]) == (None, [])
+    assert per_split["duration_s"] >= 0

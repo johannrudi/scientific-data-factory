@@ -119,21 +119,6 @@ class Model(Component):
             States of shape `(n_state_vars, *grid.shape)`, one row per state.
         """
 
-    # --------------------------------------
-    # Model: Tagger interface
-    # --------------------------------------
-
-    def tag(self) -> tuple[str, ...]:
-        """Return one token per setting, then the grid's tag.
-
-        Returns:
-            The tokens `{name without underscores}{value}` and `grid.tag()`.
-
-        Raises:
-            ValueError: If a float setting would collide under `{:g}`.
-        """
-        return (*super().tag(), *self.grid.tag())
-
 
 @dataclass(frozen=True)
 class TimeModel(Model):

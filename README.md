@@ -11,7 +11,7 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 ## Repository layout
 
 - `src/scientific_data_factory/`: the package and the `data-factory` command
-- `src/scientific_data_factory/factories/`: the factories, one directory per model (`fhnsg` shares `fhn/`)
+- `src/scientific_data_factory/factories/`: the factories, one directory per model
 - `docs/`: notes and plans
 - `examples/`: examples and notebooks
 - `tests/`: unit tests
@@ -25,10 +25,9 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 | ---------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------ |
 | `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `sigma` (Gaussian prior)                           | none                           |
 | `fhn`      | FitzHugh-Nagumo neuron spiking model                                                                   | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
-| `fhnsg`    | FitzHugh-Nagumo model with parameters loaded from a file via `--load-params` | `alpha`, `beta` (loaded)                                  | `spike_rate`, `spike_duration` |
 | `lorenz63` | Lorenz-63 system                                                                                       | `sigma`, `rho`, `beta` (truncated Gaussian prior)         | none                           |
 
-Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) and `train` (20000 samples), and `fhnsg` defines `test` (210) and `train` (20100); any other split name, such as `check`, needs `--n-samples`. The default parameter files of `fhnsg`, `params/sg_2d_l20_n210.npy` and `params/sg_2d_l200_n20100.npy`, are not shipped, so pass `--load-params`.
+Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) and `train` (20000 samples); `--splits` replaces them, for example with `--splits check=10`.
 
 ## Quick start
 
@@ -37,12 +36,12 @@ uv sync                                   # install the package and dev tools
 uv run data-factory                       # list the factories
 uv run data-factory fhn                   # list the stages of a factory
 uv run data-factory fhn all               # full pipeline (2000 test + 20000 train samples)
-# small run of every split, then finalize
-uv run data-factory fhn all --n-samples 20 --save-dir <tmp dir>
-# small run of one split (no finalize)
-uv run data-factory fhn all --split check --n-samples 10 --save-dir <tmp dir>
+# small run of two splits, then finalize
+uv run data-factory fhn all --splits train=20,test=20 --save-dir <tmp dir>
+# small run of one split (finalize is skipped without a train split)
+uv run data-factory fhn all --splits check=10 --save-dir <tmp dir>
 # the states stage in 2 processes; the files are the same as with 1 process
-uv run data-factory fhn all --split check --n-samples 10 --n-processes 2 --save-dir <tmp dir>
+uv run data-factory fhn all --splits check=10 --n-processes 2 --save-dir <tmp dir>
 uv run data-factory fhn --help            # show all options and defaults
 # sample the posterior of a factory with emcee, reddemcee, or PINTS
 uv run data-factory fhn mcmc --config <config file> --run-name <name> --save-dir <tmp dir>
@@ -61,39 +60,40 @@ data-factory <factory> mcmc --config <file> [options]   # posterior sampling (fh
 
 | Option                       | Default                           | Notes                                                                                                                                                |
 | ---------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--split`                    | none                              | required for `params`, `states`, `stats`; for `all`, omitted means every split of the factory; `finalize` takes none                                 |
-| `--n-samples`                | size of the split                 | distinct parameter samples; required if the split is not defined by the factory                                                                      |
+| `--split`                    | none                              | selects one of the splits, changes no data; required for `params`, `states`, `stats`; for `all`, omitted means every split; `finalize` takes none   |
+| `--splits`                   | factory splits                    | replaces the splits and their sizes (distinct parameter samples), as `name=n` joined by commas, e.g. `train=200,test=50`                            |
 | `--n-replicas`               | factory value (1)                 | replicas per sample; above 1 only for stochastic models (`ar1`)                                                                                      |
 | `--seed`                     | factory seed (0)                  | base seed                                                                                                                                            |
+| `--dtype`                    | factory value (`float32`)         | dtype of the arrays except the axis files: `float32` or `float64`                                                                                   |
 | `--save-dir`                 | `generated_data`                  | base directory; files go to `<save-dir>/<factory>/`                                                                                                  |
 | `--n-processes`              | 1                                 | processes of the `states` stage; above 1 only for `states` and `all`; the files are identical for every value                                        |
-| `--load-params`              | file of the factory for the split | only for `fhnsg`, and only with `params` and `all`; parameter file for the given split                                                               |
 | `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check; for `mcmc`, validates the config with one solve (the observation), samples nothing, and writes nothing |
 | `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all` and `mcmc`; the warning still prints                                                                        |
 | `DATA_FACTORY_ALLOW_DIRTY=1` | unset                             | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
-| settings                     | factory value                     | one flag per setting of the spec's components (prior, maps, model, statistics): `--nt` and `--dt` (number of time points and time step) for a model on a time grid (all four factories), `--n-vars` for `ar1` |
+| settings                     | factory value                     | one flag per setting of the spec (`--splits`, `--seed`, `--n-replicas`, `--dtype` above) and of its components (prior, maps, model, statistics): `--nt` and `--dt` (number of time points and time step) for a model on a time grid (all four factories), `--n-vars` for `ar1` |
 
-Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split of the factory, so `all --split check` does not run `finalize`. `finalize` reads every split and takes no `--split`.
+Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split, so `all --split test` does not run `finalize`. `finalize` reads every split, takes no `--split`, and needs a `train` split for the scales and the validation subset: `all` skips it without one and says so, and `finalize` alone fails naming the splits.
 
-On a dirty git tree, single stages print a warning, and `all` and `mcmc` print the warning and ask whether to continue; without a terminal, they abort. The dirty state is also recorded in the sidecars and the record.
+On a dirty git tree, single stages print a warning, and `all` and `mcmc` print the warning and ask whether to continue; without a terminal, they abort. The dirty state is also recorded in the sidecars and the manifest.
 
 ## Outputs
 
 Files are written to `<save-dir>/<factory>/`, by default `./generated_data/<factory>/`. Names follow:
 
 ```
-{name}[_{split}_N{N}[_R{R}]]_{datatype}[_{tag}].npy
-{name}_{axis}_{grid tag}.npy
+{name}_{split}_N{N}[_R{R}]_{datatype}_{hash}.npy
+{name}_{axis}_{hash}.npy
+{name}_manifest_{hash}.json
 ```
 
-`datatype` is one of `prior_params` (written by the `params` stage), `states`, `stats`. `N` is the number of distinct parameter samples; `_R{R}` appears only when `R > 1` replicas are used. The tag joins the tags of the components the file depends on: the prior's and the maps' (empty for the four factories) for `prior_params`, and also the model's for `states` and `stats`. A component's tag has one `{setting}{value}` per setting, such as `nvars2` or `nt2000_dt0.2`; the model's tag then adds its grid tag. The grid tag is `g` plus 8 hex digits of the sha256 of the grid's record, e.g. `g8d4e389d` for 2000 points with step 0.2. The second form holds the points of one grid axis, `timesteps` for a time grid, shared by all splits; it is written for the model's grid and for each grid of an array parameter of the prior. Examples:
+`datatype` is one of `prior_params` (written by the `params` stage), `states`, `stats`. `N` is the number of distinct parameter samples; `_R{R}` appears only when `R > 1` replicas are used. The hash is the first 8 hex digits of the sha256 of the file's spec view, the part of the factory spec the file depends on, which its sidecar holds under `spec_view`: for a per-split file, the spec fields its stage reads (the prior, the maps, the seed, the replicas, and the dtype for `prior_params`, plus the model for `states`, plus the statistics for `stats`) and the split's number of samples; any change of these, such as `--nt` or `--seed`, gives another name. The second form holds the points of one grid axis, `timesteps` for a time grid, shared by all splits; its view holds only the grid, and it is written for the model's grid and for each grid of an array parameter of the prior. The manifest's view is the whole spec. Examples:
 
-- `fhn_train_N20000_prior_params.npy`
-- `fhn_train_N20000_states_nt2000_dt0.2_g8d4e389d.npy`
-- `fhn_timesteps_g8d4e389d.npy`
-- `fhn_train_N20000_stats_nt2000_dt0.2_g8d4e389d.npy`
-- `ar1_train_N20000_states_nvars2_nt2000_dt0.2_g8d4e389d.npy`
-- `ar1_train_N2000_R10_prior_params.npy`
+- `fhn_train_N20000_prior_params_c3cc308e.npy`
+- `fhn_train_N20000_states_514a38f2.npy`
+- `fhn_timesteps_f6a1fd47.npy`
+- `fhn_train_N20000_stats_7fe5c886.npy`
+- `fhn_manifest_5aa61098.json`
+- `ar1_train_N2000_R10_states_a786df5c.npy`
 
 Shapes, with `rows = n_samples * n_replicas`:
 
@@ -102,24 +102,30 @@ Shapes, with `rows = n_samples * n_replicas`:
 - `stats`: `(rows, n_stats)`
 - axis files such as `timesteps`: `(n_axis_points,)`, float64
 
-Arrays are float32 except the axis files. The sidecar's `columns` lists the record `{"name", "grid"}` of each parameter, state variable, or statistic; a column's shape is its grid's number of points per axis (`n` of a uniform axis, else the length of `points`), and a scalar has a grid without axes; see `docs/dev/features/2026.005__grid_variables__2-usage.md`. The same factory, split, seed, and config give the same files, for any `--n-processes`.
+Arrays are float32, or float64 with `--dtype float64`, except the axis files. The sidecar's `artifact.columns` lists the record `{"name", "grid"}` of each parameter, state variable, or statistic; a column's shape is its grid's number of points per axis (`n` of a uniform axis, else the length of `points`), and a scalar has a grid without axes; see `docs/dev/features/2026.005__grid_variables__2-usage.md`. The same factory, split, and spec view give the same files, for any `--n-processes`.
 
-Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one record per factory and run configuration (replicas, settings) with the subsets, scales, and index sets; to use the data you only need the record (snippet below).
+Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one manifest per spec with the subsets, scales, and index sets; to use the data you only need the manifest (snippet below).
 
-- Sidecars: every `.npy` has a `.json` with the same name. Contents: the sha256, shape, dtype, columns, and a dataset summary (`mean`, `std`, `min`, `max`, `count_nan` per column or state variable; `count_nan` counts non-finite values). Provenance: the command, seed, config (with the records of the stage's components under `components`, e.g. the prior, the list of `prior_to_model_maps`, and the model with its grid), and inputs with their sha256 of the stage, the spec hash of that stage, and the software and git state. `states`, `stats`, and `finalize` refuse inputs whose file or recorded config does not match.
-- Record: `{name}_record[_R{R}][_{tag}].json`, written by `finalize`, for example `fhn_record_nt2000_dt0.2_g8d4e389d.json` and `ar1_record_R10_nvars2_nt2000_dt0.2_g8d4e389d.json`. Its top-level keys include:
-  - `spec`: the factory spec, serialized
-  - `config`: seed, replicas, the records of the components under `components`, and the number of samples per split
-  - `software`: software and git state
-  - `artifacts`: file name and sha256 per split and stage (`params`, `states`, `stats`), and per axis file under `axes`, keyed by file name
+- Sidecars: every `.npy` has a `.json` with the same name, with `kind` (`scientific-data-factory/artifact`), `schema_version` (2), and the blocks:
+  - `artifact`: the file name, sha256, format, shape, dtype, columns, and a dataset summary (`mean`, `std`, `min`, `max`, `count_nan` per column or state variable; `count_nan` counts non-finite values; `null` for an axis file)
+  - `activity`: the stage, command, start time, duration, software and git state, and, for a per-split file, the seed and the inputs with their sha256 (a loaded parameter file with its absolute path)
+  - `spec_view`: `{stage, split, fields}`, the spec fields the file depends on, each as its record (e.g. the prior, the list of `prior_to_model_maps`, and the model with its grid)
+  - `spec_view_sha256`: the sha256 of `spec_view` as compact JSON with sorted keys; its first 8 hex digits end the file name
+
+  `states`, `stats`, and `finalize` refuse inputs whose file sha256 or recorded view does not match, naming the differing view keys.
+- Manifest: `{name}_manifest_{hash}.json`, written by `finalize`, for example `fhn_manifest_5aa61098.json`. Its top-level keys:
+  - `kind` (`scientific-data-factory/manifest`) and `schema_version` (2)
+  - `activity`: the stage, command, start time, duration, and software and git state
+  - `spec_view` and `spec_view_sha256`: the whole spec, with the splits, seed, replicas, dtype, and settings
+  - `artifacts`: file name and sha256 per split and datatype (`prior_params`, `states`, `stats`), and under `axes` a list of `{axis, file, sha256}`
   - `subsets`: sample and row ranges per subset
   - `scales`: scaling per datatype (`prior_params`, `states`, `stats`)
   - `index_sets`: index sets per subset
 - Subsets: `train` and `validation` split the samples of the `train` split: `validation` takes the last 20% by default (`validation_fraction` of the factory spec) and `train` the rest, with all replicas of a sample in the same subset; every other split is one subset of its own.
 - Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`, one `add` and `mult` per parameter, state variable, or statistic, pooled over its elements. Columns without spread have `constant = true` and `mult = 1`.
-- Index sets: per subset, chosen by the factory. `ar1`, `fhn`, `fhnsg`, and `lorenz63` give `representative`, the samples nearest to target parameters: points on shells of the Gaussian prior for `ar1` and `lorenz63`, a scaled grid in `(alpha, beta)` for `fhn` and `fhnsg` (see the README in each factory's directory).
+- Index sets: per subset, chosen by the factory. `ar1`, `fhn`, and `lorenz63` give `representative`, the samples nearest to target parameters: points on shells of the Gaussian prior for `ar1` and `lorenz63`, a scaled grid in `(alpha, beta)` for `fhn` (see the README in each factory's directory).
 
-Read the subsets, scales, and index sets from the record:
+Read the files, subsets, scales, and index sets from the manifest:
 
 ```python
 import json
@@ -128,24 +134,24 @@ from pathlib import Path
 import numpy as np
 
 files = Path("generated_data/fhn")
-prior_params = np.load(files / "fhn_train_N20000_prior_params.npy")
-record = json.loads((files / "fhn_record_nt2000_dt0.2_g8d4e389d.json").read_text())
-lo, hi = record["subsets"]["validation"]["rows"]
+manifest = json.loads((files / "fhn_manifest_5aa61098.json").read_text())
+prior_params = np.load(files / manifest["artifacts"]["train"]["prior_params"]["file"])
+lo, hi = manifest["subsets"]["validation"]["rows"]
 prior_params_val = prior_params[lo:hi]
-s = record["scales"]["prior_params"]
+s = manifest["scales"]["prior_params"]
 prior_params_val_scaled = (prior_params_val + np.array(s["add"])) * np.array(s["mult"])
-rep = record["index_sets"]["validation"]["representative"]["rows"]  # absolute rows
+rep = manifest["index_sets"]["validation"]["representative"]["rows"]  # absolute rows
 
 # with replicas, the same fields are row ranges and absolute rows; to group replicas, reshape
+# (the manifest of ar1 all --n-vars 2 --n-replicas 10 --splits train=2000,test=200)
 files = Path("generated_data/ar1")
-tag = "nvars2_nt2000_dt0.2_g8d4e389d"
-record = json.loads((files / f"ar1_record_R10_{tag}.json").read_text())
-R = record["config"]["n_replicas"]
-state = np.load(files / f"ar1_train_N2000_R10_states_{tag}.npy")
+manifest = json.loads((files / "ar1_manifest_bd0bcd4b.json").read_text())
+R = manifest["spec_view"]["fields"]["n_replicas"]
+state = np.load(files / manifest["artifacts"]["train"]["states"]["file"])
 state_by_sample = state.reshape(-1, R, *state.shape[1:])  # (n_samples, R, n_vars, nt)
 ```
 
-`finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--n-samples`, `--n-replicas`, settings such as `--nt`/`--dt`, `--seed`, `--save-dir`). Each stage hashes only the spec fields its output depends on (see `provenance.STAGE_SPEC_FIELDS`), with the settings applied, so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. The record name has no split sizes, so a check run into the default directory would overwrite the real record: run checks with `--save-dir`.
+`finalize` can be rerun alone without regenerating the arrays, with the same options as the run that wrote them (`--splits`, `--n-replicas`, `--seed`, `--dtype`, settings such as `--nt`/`--dt`, `--save-dir`). Each stage's view holds only the spec fields its output depends on (see `factory.STAGE_FIELDS`), with the settings applied, so changing the selector, validation fraction, or scaling needs only a `finalize` rerun, and changing the statistics only `stats` and `finalize`. Since every name carries the hash of its view, a check run with other splits or settings writes other files and leaves the real ones in place.
 
 ---
 

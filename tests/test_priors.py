@@ -259,7 +259,6 @@ def test_field_variable_and_coordinates_in_c_order() -> None:
     prior = GaussianFieldPrior("f", FIELD_GRID)
     assert prior.parameters == (Variable("f", FIELD_GRID),)
     assert prior.variable_layout.flat_size == 20
-    assert prior.tag() == FIELD_GRID.tag()
     xy = prior.coordinates()
     assert xy.shape == (20, 2)
     np.testing.assert_array_equal(

@@ -2,11 +2,13 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""File naming for the generated arrays.
+"""File naming for the generated arrays and the manifest.
 
-The names follow `{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...].{ext}`,
-with the tags of a stage's components (`provenance.stage_tag`).
-The coordinate file of a grid axis is `{name}_{axis}_{grid tag token}.{ext}`.
+The names follow `{name}[_{tag token}...]_{datatype}_{hash}.{ext}`, with the
+tags and the sha256 of the file's spec view (`factory.SpecView`); the hash is
+the first `HASH_LENGTH` hex digits of the sha256, so a name points to its
+sidecar. The datatype is one of `DATATYPES` or, for the coordinate file of a
+grid axis, the axis name.
 The names of MCMC runs follow `{name}_mcmc_{run_name}_{datatype}.{ext}`, where
 `datatype` is one of `MCMC_DATATYPES` or an axis name.
 Every token is validated, so `_` stays a safe separator.
@@ -14,12 +16,14 @@ Every token is validated, so `_` stays a safe separator.
 
 import re
 
-DATATYPES = ("prior_params", "states", "stats", "record")
+DATATYPES = ("prior_params", "states", "stats", "manifest")
 MCMC_DATATYPES = ("observation", "logpost", "chain")
 RESERVED_AXIS_NAMES = (*DATATYPES, "mcmc", *MCMC_DATATYPES)
+HASH_LENGTH = 8
 
 _IDENTIFIER = re.compile(r"^[a-z0-9]+$")
-_TAG_TOKEN = re.compile(r"^[a-z][a-z0-9.]*$")
+_TAG_TOKEN = re.compile(r"^[A-Za-z0-9]+$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def check_identifier(value: str, what: str) -> None:
@@ -65,13 +69,11 @@ def _check_tag(tag: tuple[str, ...]) -> None:
         tag: Tag tokens.
 
     Raises:
-        ValueError: If a token does not match `^[a-z][a-z0-9.]*$`.
+        ValueError: If a token does not match `^[A-Za-z0-9]+$`.
     """
     for token in tag:
         if not _TAG_TOKEN.match(token):
-            raise ValueError(
-                f"invalid tag token {token!r}: must match ^[a-z][a-z0-9.]*$"
-            )
+            raise ValueError(f"invalid tag token {token!r}: must match ^[A-Za-z0-9]+$")
 
 
 def file_name(
@@ -79,75 +81,42 @@ def file_name(
     datatype: str,
     *,
     tag: tuple[str, ...] = (),
-    split: str | None = None,
-    n_samples: int | None = None,
-    n_replicas: int = 1,
+    sha256: str,
     ext: str = "npy",
 ) -> str:
-    """Return `{name}[_{split}_N{n}[_R{r}]]_{datatype}[_{tag token}...].{ext}`.
+    """Return `{name}[_{tag token}...]_{datatype}_{hash}.{ext}`.
 
     Args:
         name: Factory name.
-        datatype: One of `DATATYPES`.
-        tag: Tag tokens of the stage's components, placed after the datatype.
-        split: Split name; given together with `n_samples` or not at all.
-        n_samples: Number of distinct parameter samples of the split.
-        n_replicas: Replicas per sample; written as `_R{r}` only if above 1.
+        datatype: One of `DATATYPES`, or an axis name for the coordinate file
+            of an axis.
+        tag: Tag tokens of the file's spec view, `SpecView.tag()`.
+        sha256: Sha256 of the file's spec view, `SpecView.sha256()`; the
+            name holds its first `HASH_LENGTH` hex digits.
         ext: File extension without the dot.
 
     Returns:
-        The file name.
+        The file name, e.g. `fhn_train_N200_states_7b20e4d1.npy`.
 
     Raises:
-        ValueError: If a token is invalid, split and `n_samples` are not given
-            together, or a count is below 1.
+        ValueError: If `name` or `ext` is no valid name token, `datatype` is
+            neither one of `DATATYPES` nor a valid axis name, a tag token is
+            invalid, or `sha256` is no hex digest.
     """
     check_identifier(name, "name")
     if datatype not in DATATYPES:
-        raise ValueError(f"invalid datatype {datatype!r}: must be one of {DATATYPES}")
-    if (split is None) != (n_samples is None):
-        raise ValueError("split and n_samples must be given together or not at all")
-    if split is not None:
-        check_identifier(split, "split")
-    if n_samples is not None and n_samples < 1:
-        raise ValueError(f"n_samples must be at least 1, got {n_samples}")
-    if n_replicas < 1:
-        raise ValueError(f"n_replicas must be at least 1, got {n_replicas}")
+        try:
+            check_axis_name(datatype)
+        except ValueError as exc:
+            raise ValueError(
+                f"invalid datatype {datatype!r}: must be one of {DATATYPES} or an "
+                "axis name"
+            ) from exc
     _check_tag(tag)
+    if not _SHA256.match(sha256):
+        raise ValueError(f"invalid sha256 {sha256!r}: expected 64 hex digits")
     check_identifier(ext, "extension")
-
-    replica_token = [f"R{n_replicas}"] if n_replicas > 1 else []
-    if split is None:
-        tokens = [name, datatype, *replica_token]
-    else:
-        tokens = [name, split, f"N{n_samples}", *replica_token, datatype]
-    tokens += tag
-    return "_".join(tokens) + f".{ext}"
-
-
-def axis_file_name(
-    name: str, axis: str, grid_tag: tuple[str, ...], ext: str = "npy"
-) -> str:
-    """Return `{name}_{axis}_{grid tag token}.{ext}`, the coordinate file of an axis.
-
-    Args:
-        name: Factory name.
-        axis: Axis name.
-        grid_tag: Grid tokens, `grid.tag()`.
-        ext: File extension without the dot.
-
-    Returns:
-        The file name, e.g. `fhn_timesteps_g1a2b3c4d.npy`.
-
-    Raises:
-        ValueError: If `name` or `ext` is not a valid name token, `axis`
-            is not a valid axis name, or a grid token is invalid.
-    """
-    check_identifier(name, "name")
-    check_axis_name(axis)
-    _check_tag(grid_tag)
-    check_identifier(ext, "extension")
-    return "_".join([name, axis, *grid_tag]) + f".{ext}"
+    return "_".join([name, *tag, datatype, sha256[:HASH_LENGTH]]) + f".{ext}"
 
 
 def mcmc_file_name(name: str, run_name: str, datatype: str, ext: str = "npy") -> str:

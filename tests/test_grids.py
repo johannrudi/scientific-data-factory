@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests of the grids: axes, records and tags, constructors, and subgrids."""
+"""Tests of the grids: axes, records, constructors, and subgrids."""
 
 import copy
 import json
@@ -130,10 +130,9 @@ def test_grid_shape_and_points() -> None:
 
 
 def test_empty_grid() -> None:
-    """Check that the empty grid has shape (), one point, and no tag."""
+    """Check that the empty grid has shape (), one point, and no axes."""
     grid = Grid()
     assert (grid.shape, grid.n_points, grid.axis_names) == ((), 1, ())
-    assert grid.tag() == ()
     assert grid.record() == {"axes": []}
     assert grid.describe() == "no axes"
 
@@ -142,14 +141,6 @@ def test_grid_rejects_duplicate_axis_names() -> None:
     """Check that axis names must be unique."""
     with pytest.raises(ValueError, match="unique"):
         Grid((Axis("x", (0.0,)), Axis("x", (1.0,))))
-
-
-def test_tag_pinned_hash() -> None:
-    """Check the pinned tags, and that one changed point changes the hash."""
-    assert GRID.tag() == ("g008de997",)
-    assert time_grid(2000, 0.2).tag() == ("g8d4e389d",)
-    moved = Grid((Axis("q", Q), Axis("x", (*X[:-1], 4.5))))
-    assert moved.tag() != GRID.tag()
 
 
 def test_record_survives_json() -> None:
@@ -161,7 +152,7 @@ def test_record_survives_json() -> None:
     restored = json.loads(json.dumps(data))
     rebuilt = Grid(tuple(Axis(a["name"], a["points"]) for a in restored["axes"]))
     assert rebuilt == GRID
-    assert rebuilt.tag() == GRID.tag()
+    assert rebuilt.record() == GRID.record()
 
 
 def test_subgrid_copies_points_bit_for_bit() -> None:

@@ -4,9 +4,10 @@
 
 """Prepare and collect MCMC runs at the representative points of a data set subset.
 
-The script works for any factory whose data set has a record with a
+The script works for any factory whose data set has a manifest with a
 `representative` index set for the subset. The factory is read from the
-record of the data set (its `factory` entry), so it always matches the data.
+manifest of the data set (the `name` of its spec view), so it always matches
+the data.
 The base config must have exactly one single-line `true_prior_params = { ... }`,
 whose names are the parameter names of the data set; its values are replaced
 per point.
@@ -17,7 +18,7 @@ before and after the runs.
 
 Prepare (default):
 
-- read the representative points from the record of the data set
+- read the representative points from the manifest of the data set
   (`index_sets[subset]["representative"]["rows"]`) and the params file of the
   split that holds the subset
 - check that the base config has one `true_prior_params` line, that it is a valid
@@ -101,8 +102,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--data-dir",
         type=Path,
-        help="directory of the generated data set, holding its record; the "
-        "factory is read from the record (required except for "
+        help="directory of the generated data set, holding its manifest; the "
+        "factory is read from the manifest (required except for "
         "--print n_processes)",
     )
     parser.add_argument(
@@ -113,7 +114,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--subset",
         default="test",
-        help="subset of the record (default: test)",
+        help="subset of the manifest (default: test)",
     )
     parser.add_argument(
         "--run-prefix",
@@ -144,24 +145,25 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
-def read_record(data_dir: Path) -> dict[str, Any]:
-    """Read the single record file in a data directory.
+def read_manifest(data_dir: Path) -> dict[str, Any]:
+    """Read the single manifest file in a data directory.
 
     Args:
         data_dir: Directory of the generated data set.
 
     Returns:
-        The content of the record, whose `factory` entry names the factory.
+        The content of the manifest, whose `spec_view.fields.name` names the
+        factory.
 
     Raises:
-        FileNotFoundError: If there is not exactly one record file.
+        FileNotFoundError: If there is not exactly one manifest file.
     """
-    records = sorted(data_dir.glob("*_record_*.json"))
-    if len(records) != 1:
+    manifests = sorted(data_dir.glob("*_manifest_*.json"))
+    if len(manifests) != 1:
         raise FileNotFoundError(
-            f"expected one *_record_*.json in {data_dir}, found {len(records)}"
+            f"expected one *_manifest_*.json in {data_dir}, found {len(manifests)}"
         )
-    return json.loads(records[0].read_text())
+    return json.loads(manifests[0].read_text())
 
 
 def read_n_processes(base_config: Path) -> int:
@@ -178,34 +180,36 @@ def read_n_processes(base_config: Path) -> int:
 
 
 def read_representative_points(
-    data_dir: Path, record: dict[str, Any], subset: str
+    data_dir: Path, manifest: dict[str, Any], subset: str
 ) -> tuple[list[str], list[int], np.ndarray]:
     """Read the representative points of a subset.
 
     Args:
         data_dir: Directory of the generated data set.
-        record: Content of the record of the data set.
-        subset: Subset name of the record, such as `test`.
+        manifest: Content of the manifest of the data set.
+        subset: Subset name of the manifest, such as `test`.
 
     Returns:
         The parameter names, the absolute rows in the split's params file, and
         the prior params at those rows, shape `(n_points, n_prior_params)`.
 
     Raises:
-        KeyError: If the record has no such subset or no representative set.
+        KeyError: If the manifest has no such subset or no representative set.
         ValueError: If a parameter is not a scalar.
     """
-    if subset not in record["subsets"]:
-        raise KeyError(f"subset {subset!r} not in record: {sorted(record['subsets'])}")
-    split = record["subsets"][subset]["split"]
-    rows = [int(r) for r in record["index_sets"][subset]["representative"]["rows"]]
+    if subset not in manifest["subsets"]:
+        raise KeyError(
+            f"subset {subset!r} not in manifest: {sorted(manifest['subsets'])}"
+        )
+    split = manifest["subsets"][subset]["split"]
+    rows = [int(r) for r in manifest["index_sets"][subset]["representative"]["rows"]]
 
     # load the params of the split and the names of their columns
-    params_file = data_dir / record["artifacts"][split]["params"]["file"]
+    params_file = data_dir / manifest["artifacts"][split]["prior_params"]["file"]
     prior_params = np.load(params_file)
     sidecar = json.loads(params_file.with_suffix(".json").read_text())
     names = []
-    for column in sidecar["columns"]:
+    for column in sidecar["artifact"]["columns"]:
         if isinstance(column, str):
             names.append(column)
         else:
@@ -303,7 +307,7 @@ def write_index(path: Path, index: dict[str, Any]) -> None:
 
 def prepare(
     args: argparse.Namespace,
-    record: dict[str, Any],
+    manifest: dict[str, Any],
     run_dir: Path,
     index_path: Path,
 ) -> None:
@@ -311,15 +315,15 @@ def prepare(
 
     Args:
         args: The parsed arguments.
-        record: Content of the record of the data set.
+        manifest: Content of the manifest of the data set.
         run_dir: Directory of the runs, `<save-dir>/<factory>`.
         index_path: Path of the index file.
     """
     names, rows, prior_params = read_representative_points(
-        args.data_dir, record, args.subset
+        args.data_dir, manifest, args.subset
     )
     base_text = args.base_config.read_text()
-    spec = FACTORIES[record["factory"]]
+    spec = FACTORIES[manifest["spec_view"]["fields"]["name"]]
     check_base_config(args.base_config, base_text, spec, names)
     config_dir = run_dir / "configs"
     config_dir.mkdir(parents=True, exist_ok=True)
@@ -385,7 +389,7 @@ def read_diagnostics(path: Path) -> dict[str, Any]:
     Returns:
         The diagnostics, the posterior mean and std, and the acceptance.
     """
-    summary = json.loads(path.read_text())["summary"]
+    summary = json.loads(path.read_text())["artifact"]["summary"]
     return {
         "mean": summary["mean"],
         "std": summary["std"],
@@ -541,8 +545,8 @@ def main() -> int:
         return 0
 
     # print factory name and exit
-    record = read_record(args.data_dir)
-    factory = record["factory"]
+    manifest = read_manifest(args.data_dir)
+    factory = manifest["spec_view"]["fields"]["name"]
     if args.mode == "factory":
         print(factory)
         return 0
@@ -553,7 +557,7 @@ def main() -> int:
     if args.mode == "collect":
         collect(args, factory, run_dir, index_path)
     else:
-        prepare(args, record, run_dir, index_path)
+        prepare(args, manifest, run_dir, index_path)
     return 0
 
 
