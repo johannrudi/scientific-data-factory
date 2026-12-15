@@ -213,9 +213,8 @@ class FitzhughNagumoVariableStimulus(TimeModel):
 
         # solve the ODE on the time grid
         return solve_ode(
-            rhs=lambda t, y: self.rhs(
-                t, y, alpha, beta, gamma, stimulus, stimulus_times
-            ),
+            rhs=self.rhs,
+            args=(alpha, beta, gamma, stimulus, stimulus_times),
             y0=np.array(self.initial_condition, dtype=np.float64),
             timesteps_eval=self.grid.points("timesteps"),
             method="BDF",

@@ -112,10 +112,11 @@ class NanRhsOdeModel(Model):
         """Solve the ODE from `y(0) = 1` with BDF."""
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, model_params),
+            self.rhs,
             [1.0],
             self.grid.points("timesteps"),
             method="BDF",
+            args=(model_params,),
         )
 
 

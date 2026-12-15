@@ -207,6 +207,7 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 |---|---|
 | `test_nan_rhs_raises_simulation_error` | A NaN right-hand side under BDF raises `SimulationError`. |
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
+| `test_args_are_passed_to_rhs` | `args` follow `t` and `y` in the right-hand side. |
 | `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
 
 ### `test_pool.py`

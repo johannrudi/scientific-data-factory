@@ -128,7 +128,7 @@ def test_time_model_rejects_other_grids() -> None:
 def test_declarations_of_the_factory_models() -> None:
     """Check the parameters, defaults, and states of the factory models."""
     fhn = FitzhughNagumo(grid=TIME_GRID)
-    assert [v.name for v in fhn.parameters] == ["alpha", "beta", "gamma"]
+    assert [v.name for v in fhn.parameters] == ["alpha", "beta", "gamma", "stimulus"]
     assert [v.name for v in fhn.states] == ["x", "y"]
     ar1 = AR1(n_vars=4, grid=TIME_GRID)
     assert [v.name for v in ar1.states] == ["v0", "v1", "v2", "v3"]
@@ -138,7 +138,7 @@ def test_declarations_of_the_factory_models() -> None:
 def test_default_model_params() -> None:
     """Check that each default broadcasts to its grid, in the parameters' layout."""
     np.testing.assert_array_equal(
-        FitzhughNagumo(grid=TIME_GRID).default_model_params, [0.7, 0.8, 3.0]
+        FitzhughNagumo(grid=TIME_GRID).default_model_params, [0.7, 0.8, 3.0, -0.4]
     )
     np.testing.assert_array_equal(ToyModel().default_model_params, [1.0, *[0.0] * 6])
     model = DeclaredModel(declared_defaults=(("w", (1.0, 2.0, 3.0)), ("a", 2.0)))

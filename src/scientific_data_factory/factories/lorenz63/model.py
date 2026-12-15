@@ -11,7 +11,7 @@ import numpy as np
 
 from scientific_data_factory.models import TimeModel
 from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.variables import Variable
+from scientific_data_factory.variables import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,26 @@ class Lorenz63(TimeModel):
         """
         return np.all(model_params > 0, axis=-1)
 
-    def rhs(self, t: float, y: np.ndarray, model_params: np.ndarray) -> np.ndarray:
-        """Computes the right-hand side of the ODE.
+    def unpack(self, model_params: np.ndarray) -> tuple[float, float, float]:
+        """Split a full parameter vector into the parameters.
+
+        Args:
+            model_params: Full parameter vector in the layout of `parameters`.
+
+        Returns:
+            The scalars `sigma`, `rho`, `beta`.
+        """
+        values = VariableLayout(self.parameters).unflatten(model_params)
+        return (
+            float(values["sigma"]),
+            float(values["rho"]),
+            float(values["beta"]),
+        )
+
+    def rhs(
+        self, t: float, y: np.ndarray, sigma: float, rho: float, beta: float
+    ) -> np.ndarray:
+        """Compute the right-hand side of the ODE.
 
         d/dt x = sigma * (y - x)
         d/dt y = x * (rho - z) - y
@@ -82,15 +100,17 @@ class Lorenz63(TimeModel):
         Args:
             t: Current time (unused).
             y: Current state vector `[x, y, z]`.
-            model_params: Full parameter vector `[sigma, rho, beta]`.
+            sigma: Prandtl number.
+            rho: Rayleigh number.
+            beta: Geometric factor.
 
         Returns:
             The time derivative `[dx/dt, dy/dt, dz/dt]`.
         """
         del t  # unused
-        x_dt = model_params[0] * (y[1] - y[0])
-        y_dt = y[0] * (model_params[1] - y[2]) - y[1]
-        z_dt = y[0] * y[1] - model_params[2] * y[2]
+        x_dt = sigma * (y[1] - y[0])
+        y_dt = y[0] * (rho - y[2]) - y[1]
+        z_dt = y[0] * y[1] - beta * y[2]
         return np.array([x_dt, y_dt, z_dt])
 
     def simulate(
@@ -109,8 +129,14 @@ class Lorenz63(TimeModel):
             SimulationError: If the solver fails.
         """
         del rng  # unused
+
+        # extract the parameters from the flat vector
+        sigma, rho, beta = self.unpack(model_params)
+
+        # solve the ODE on the time grid
         return solve_ode(
-            rhs=lambda t, y: self.rhs(t, y, model_params),
+            rhs=self.rhs,
+            args=(sigma, rho, beta),
             y0=np.array(self.initial_condition, dtype=np.float64),
             timesteps_eval=self.grid.points("timesteps"),
             method="BDF",

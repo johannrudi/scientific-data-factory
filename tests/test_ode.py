@@ -25,6 +25,18 @@ def test_finite_rhs_solves() -> None:
     np.testing.assert_allclose(y[0], np.exp(-TIMESTEPS), rtol=1e-2)
 
 
+def decay(t: float, y: np.ndarray, rate: float, offset: float) -> np.ndarray:
+    """Return the decay `-rate * (y - offset)`, a right-hand side with `args`."""
+    return -rate * (y - offset)
+
+
+def test_args_are_passed_to_rhs() -> None:
+    """Check that `args` follow `t` and `y` in the right-hand side."""
+    y = solve_ode(decay, [1.0], TIMESTEPS, args=(2.0, 0.5))
+    exact = 0.5 + 0.5 * np.exp(-2.0 * TIMESTEPS)
+    np.testing.assert_allclose(y[0], exact, rtol=1e-2)
+
+
 def test_tolerances_are_passed() -> None:
     """Check that a tighter rtol brings the solution closer to the exact one."""
     exact = np.exp(-TIMESTEPS)

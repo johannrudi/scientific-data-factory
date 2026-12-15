@@ -16,19 +16,20 @@ class SimulationError(RuntimeError):
 
 
 def solve_ode(
-    rhs: Callable[[float, np.ndarray], np.ndarray],
+    rhs: Callable[..., np.ndarray],
     y0: ArrayLike,
     timesteps_eval: np.ndarray,
     method: str = "BDF",
     rtol: float = 1e-3,
     atol: float = 1e-6,
+    args: tuple[object, ...] = (),
 ) -> np.ndarray:
     """Integrate an ODE and evaluate it at the given time points.
 
     Wrapper for `scipy.integrate.solve_ivp` with error checking.
 
     Args:
-        rhs: Right-hand side `f(t, y)`, wrapped into a function checking
+        rhs: Right-hand side `f(t, y, *args)`, wrapped into a function checking
             for NaN's and Inf's, `fun` of `scipy.integrate.solve_ivp`.
         y0: Initial state, `y0` of `scipy.integrate.solve_ivp`.
         timesteps_eval: Increasing time points; the first and last bound the
@@ -36,6 +37,8 @@ def solve_ode(
         method: Method name of `scipy.integrate.solve_ivp`.
         rtol: Relative tolerance, `rtol` of `scipy.integrate.solve_ivp`.
         atol: Absolute tolerance, `atol` of `scipy.integrate.solve_ivp`.
+        args: Extra arguments of `rhs`, passed after `t` and `y`, like `args` of
+            `scipy.integrate.solve_ivp`.
 
     Returns:
         The solution of shape `(n_state_vars, len(timesteps_eval))`.
@@ -46,8 +49,8 @@ def solve_ode(
     """
 
     def checked_rhs(t: float, y: np.ndarray) -> np.ndarray:
-        """Return `rhs(t, y)` unchanged, raising if it is not finite."""
-        dy = rhs(t, y)
+        """Return `rhs(t, y, *args)` unchanged, raising if it is not finite."""
+        dy = rhs(t, y, *args)
         if not np.all(np.isfinite(dy)):
             raise SimulationError(
                 f"right-hand side returned non-finite values at t={t}"
