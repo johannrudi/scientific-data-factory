@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: 2024-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+name: CI
+
+on:
+  push:
+    branches: ["main", "next"]
+  pull_request:
+
+# cancel superseded runs on the same ref
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  UV_LOCKED: 1
+  # keep `uv run` in the Makefile from resyncing
+  UV_NO_SYNC: 1
+
+jobs:
+  check:
+    name: ${{ matrix.target }} @py${{ matrix.python-version }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11"]
+        target: [check, license-check, testq]
+    steps:
+      # use pinned commits (https://docs.astral.sh/uv/guides/integration/github/)
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          # keep matrix jobs from racing on the same cache key
+          cache-suffix: ${{ matrix.target }}
+      - name: Create .venv
+        run: uv sync
+      - name: Run make ${{ matrix.target }}
+        run: make ${{ matrix.target }}
