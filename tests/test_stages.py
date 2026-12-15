@@ -14,10 +14,10 @@ import pytest
 
 from helpers import TOY_SPEC, ToyModel
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, time_grid
-from scientific_data_factory.model import Model
+from scientific_data_factory.grids import Grid, time_grid
+from scientific_data_factory.models import Model
 from scientific_data_factory.ode import SimulationError, solve_ode
-from scientific_data_factory.prior import GaussianPrior, LoadedParams
+from scientific_data_factory.priors import GaussianPrior, LoadedPriorParams
 from scientific_data_factory.seeding import PARAMS_STAGE, rng_for
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import (
@@ -26,11 +26,11 @@ from scientific_data_factory.stages import (
     generate_params,
     generate_states,
     generate_stats,
-    params_path,
+    prior_params_path,
     stage_grids,
     states_path,
 )
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
@@ -69,10 +69,12 @@ class MarkedNanModel(Model):
         """Return the state `x` on the model's grid."""
         return (Variable("x", self.grid),)
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return NaN for the marked rows and zeros otherwise."""
         del rng  # unused
-        fill = np.nan if params[0] in (1.0, 3.0) else 0.0
+        fill = np.nan if model_params[0] in (1.0, 3.0) else 0.0
         return np.full((1, *self.grid.shape), fill)
 
 
@@ -104,11 +106,13 @@ class NanRhsOdeModel(Model):
             return np.full_like(y, np.nan)
         return -params[1] * y
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Solve the ODE from `y(0) = 1` with BDF."""
         del rng  # unused
         return solve_ode(
-            lambda t, y: self.rhs(t, y, params),
+            lambda t, y: self.rhs(t, y, model_params),
             [1.0],
             self.grid.points("timesteps"),
             method="BDF",
@@ -119,9 +123,11 @@ class NanRhsOdeModel(Model):
 class FlatToyModel(ToyModel):
     """Toy model that wrongly returns the flat points `(1, n_points)`."""
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return the field flattened to `(1, n_points)`."""
-        return super().simulate(params, rng).reshape(1, -1)
+        return super().simulate(model_params, rng).reshape(1, -1)
 
 
 def data_files(directory: Path) -> list[str]:
@@ -135,7 +141,7 @@ def loaded_spec_with(model: Any, path: Path, n: int) -> FactorySpec:
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(
         name="marked",
-        prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
+        prior=LoadedPriorParams((Variable("a"), Variable("b")), {"test": path}),
         model=model,
         splits={"test": n, "train": n},
     )
@@ -159,9 +165,9 @@ def test_accept_sees_the_defaults_of_unsampled_parameters(tmp_path: Path) -> Non
         accept=accept_b_default_and_positive_a,
         splits={"test": 8, "train": 8},
     )
-    sampled_params = np.load(generate_params(spec, build_runconfig(spec, tmp_path)))
-    assert sampled_params.shape == (8, 1)
-    assert np.all(sampled_params > 0.0)
+    prior_params = np.load(generate_params(spec, build_runconfig(spec, tmp_path)))
+    assert prior_params.shape == (8, 1)
+    assert np.all(prior_params > 0.0)
 
 
 def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
@@ -174,7 +180,7 @@ def test_failed_rows_raise_and_leave_no_file(tmp_path: Path) -> None:
     files = sorted(
         p.name for p in (tmp_path / "out" / "marked").iterdir() if p.suffix == ".npy"
     )
-    assert files == [params_path(spec, runconfig).name]
+    assert files == [prior_params_path(spec, runconfig).name]
 
 
 def test_ode_nan_rhs_is_a_failed_row(tmp_path: Path) -> None:
@@ -187,7 +193,7 @@ def test_ode_nan_rhs_is_a_failed_row(tmp_path: Path) -> None:
     files = sorted(
         p.name for p in (tmp_path / "out" / "marked").iterdir() if p.suffix == ".npy"
     )
-    assert files == [params_path(spec, runconfig).name]
+    assert files == [prior_params_path(spec, runconfig).name]
 
 
 def test_parallel_failed_rows_match_serial(tmp_path: Path) -> None:
@@ -205,7 +211,7 @@ def test_parallel_failed_rows_match_serial(tmp_path: Path) -> None:
             generate_states(spec, runconfig)
         messages.append(str(info.value))
         assert data_files(tmp_path / str(n_processes) / "marked") == [
-            params_path(spec, runconfig).name
+            prior_params_path(spec, runconfig).name
         ]
     assert messages[0] == messages[1]
 
@@ -215,12 +221,12 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     spec = TOY_SPEC
     grid = spec.model.grid
     runconfig = build_runconfig(spec, tmp_path)
-    sampled_params = np.load(generate_params(spec, runconfig))
+    prior_params = np.load(generate_params(spec, runconfig))
     states = np.load(generate_states(spec, runconfig))
     # the states hold the model output flattened over the 4 x 5 points
     n = spec.splits["test"]
     assert states.shape == (n, 1, 20)
-    params = spec.complete_params(sampled_params)
+    params = spec.map_to_model_params(prior_params)
     for i in range(n):
         expected = spec.model.simulate(params[i], np.random.default_rng())
         np.testing.assert_array_equal(
@@ -247,7 +253,7 @@ def test_states_and_stats_on_rectilinear_grid(tmp_path: Path) -> None:
     stats = np.load(stats_path)
     np.testing.assert_allclose(stats[:, 0], states.mean(axis=(1, 2)), rtol=1e-5)
     # the slope along q recovers the scalar a, the first flat column
-    np.testing.assert_allclose(stats[:, 1], sampled_params[:, 0], rtol=1e-4)
+    np.testing.assert_allclose(stats[:, 1], prior_params[:, 0], rtol=1e-4)
     inputs = read_sidecar(stats_path)["activity"]["inputs"]
     assert [entry["file"] for entry in inputs] == [
         states_path(spec, runconfig).name,
@@ -282,11 +288,15 @@ def test_sidecar_config_has_the_stage_components(tmp_path: Path) -> None:
     runconfig = build_runconfig(spec, tmp_path)
     generate_params(spec, runconfig)
     generate_states(spec, runconfig)
-    params = read_sidecar(params_path(spec, runconfig))["config"]
+    params = read_sidecar(prior_params_path(spec, runconfig))["config"]
     states = read_sidecar(states_path(spec, runconfig))["config"]
-    assert params["components"] == {"prior": spec.prior.record()}
+    assert params["components"] == {
+        "prior": spec.prior.record(),
+        "prior_to_model_maps": [],
+    }
     assert states["components"] == {
         "prior": spec.prior.record(),
+        "prior_to_model_maps": [],
         "model": spec.model.record(),
     }
 
@@ -316,7 +326,7 @@ def test_params_replicas_contiguous_without_shuffle(
     spec = dataclasses.replace(toy_spec, n_replicas=3)
     path3 = generate_params(spec, build_runconfig(spec, tmp_path))
     path1 = generate_params(spec, build_runconfig(spec, tmp_path, n_replicas=1))
-    assert path3.name == "toy_test_N4_R3_params.npy"
+    assert path3.name == "toy_test_N4_R3_prior_params.npy"
     params3 = np.load(path3)
     params1 = np.load(path1)
     assert params3.shape == (12, 2)

@@ -15,10 +15,10 @@ import pytest
 
 from scientific_data_factory import cli
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, time_grid
+from scientific_data_factory.grids import Grid, time_grid
 from scientific_data_factory.io import NpyStore, sha256_file, writing
-from scientific_data_factory.model import Model
-from scientific_data_factory.prior import LoadedParams
+from scientific_data_factory.models import Model
+from scientific_data_factory.priors import LoadedPriorParams
 from scientific_data_factory.provenance import stage_spec_hashes
 from scientific_data_factory.sidecar import (
     Provenance,
@@ -33,12 +33,12 @@ from scientific_data_factory.stages import (
     generate_params,
     generate_states,
     generate_stats,
-    params_path,
+    prior_params_path,
     states_path,
     stats_path,
 )
 from scientific_data_factory.statistics import Statistics
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 
 def build_runconfig(spec: FactorySpec, save_dir: Path, **kwargs: Any) -> RunConfig:
@@ -84,9 +84,13 @@ class LineModel(Model):
         """Return the state `x` on the model's grid."""
         return (Variable("x", self.grid),)
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return the line."""
-        return (params[0] + params[1] * self.grid.points("timesteps"))[np.newaxis, :]
+        return (model_params[0] + model_params[1] * self.grid.points("timesteps"))[
+            np.newaxis, :
+        ]
 
 
 @dataclass(frozen=True)
@@ -112,7 +116,7 @@ def line_spec(path: Path, n: int) -> FactorySpec:
     np.save(path, rows, allow_pickle=False)
     return FactorySpec(
         name="line",
-        prior=LoadedParams((Variable("a"), Variable("b")), {"test": path}),
+        prior=LoadedPriorParams((Variable("a"), Variable("b")), {"test": path}),
         model=LineModel(),
         statistics=MarkedNanStats(),
         splits={"test": n, "train": n},
@@ -266,7 +270,7 @@ def test_loaded_params_recorded_and_not_rechecked(tmp_path: Path) -> None:
     save = ["--split", "test", "--save-dir", str(tmp_path / "out")]
     assert cli.main(["toyloaded", "params", *save, "--load-params", str(rows)]) == 0
     directory = tmp_path / "out" / "toyloaded"
-    params = directory / "toyloaded_test_N3_params.npy"
+    params = directory / "toyloaded_test_N3_prior_params.npy"
     data = read_sidecar(params)
     entry = {
         "file": str(rows.resolve()),
@@ -303,8 +307,8 @@ def test_axis_sidecar_has_only_grid(toy_spec: FactorySpec, tmp_path: Path) -> No
     assert states["columns"] == [Variable("v0", toy_spec.model.grid).record()]
     assert states["activity"]["inputs"] == [
         {
-            "file": params_path(toy_spec, runconfig).name,
-            "sha256": read_sidecar(params_path(toy_spec, runconfig))["sha256"],
+            "file": prior_params_path(toy_spec, runconfig).name,
+            "sha256": read_sidecar(prior_params_path(toy_spec, runconfig))["sha256"],
         }
     ]
     assert states["config"]["components"]["model"]["n_vars"] == 1

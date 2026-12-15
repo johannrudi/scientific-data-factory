@@ -43,7 +43,7 @@ def run_ar1(
     stem = f"ar1_{split}_N{N_SAMPLES}" + (f"_R{n_replicas}" if n_replicas > 1 else "")
     directory = save_dir / "ar1"
     (states,) = directory.glob(f"{stem}_states_nvars1_nt{NT}_dt0.2_g*.npy")
-    return directory / f"{stem}_params.npy", states
+    return directory / f"{stem}_prior_params.npy", states
 
 
 def load_ar1(paths: tuple[Path, Path]) -> tuple[np.ndarray, np.ndarray]:
@@ -100,7 +100,7 @@ def test_lorenz_params_positive(tmp_path: Path) -> None:
     argv = ["lorenz63", "all", "--split", "check", "--n-samples", "3", "--nt", "40"]
     assert cli.main([*argv, "--save-dir", str(tmp_path)]) == 0
     params = np.load(
-        tmp_path / "lorenz63" / "lorenz63_check_N3_params.npy", allow_pickle=False
+        tmp_path / "lorenz63" / "lorenz63_check_N3_prior_params.npy", allow_pickle=False
     )
     assert params.shape == (3, 3)
     assert np.all(params > 0)

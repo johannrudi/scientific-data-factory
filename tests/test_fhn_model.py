@@ -12,7 +12,7 @@ import pytest
 
 from scientific_data_factory.factories.fhn.factory import SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
-from scientific_data_factory.grid import time_grid
+from scientific_data_factory.grids import time_grid
 
 GRID = time_grid(50, 0.2)
 MODEL = replace(cast(FitzhughNagumo, SPEC.model), grid=GRID)
@@ -45,7 +45,7 @@ def default_trajectory(model: FitzhughNagumo) -> np.ndarray:
     Returns:
         Trajectory of shape `(2, *GRID.shape)`.
     """
-    return model.simulate(model.default_params, np.random.default_rng(0))
+    return model.simulate(model.default_model_params, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:

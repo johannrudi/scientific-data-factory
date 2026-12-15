@@ -49,7 +49,7 @@ The innovation variance `(1 - rho^2)` keeps the process stationary: every `y_i` 
 | Time grid             | `nt = 2000`, `dt = 0.2`, so `t` runs from 0 to 399.8                                                                      |
 | States shape          | `(rows, n_vars, 2000)` with `rows = n_samples * n_replicas`                                                               |
 
-Replicas of one sample share the parameter row (rows are repeated contiguously in the `params` file) and differ only in their noise. The default of `n_replicas` is 1.
+Replicas of one sample share the parameter row (rows are repeated contiguously in the `prior_params` file) and differ only in their noise. The default of `n_replicas` is 1.
 
 ## Index selector
 

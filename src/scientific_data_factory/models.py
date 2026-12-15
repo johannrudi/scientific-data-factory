@@ -2,14 +2,13 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Interface of a forward model with simulate(), a mapping from parameters to states.
+"""Forward models with simulate(), a mapping from model params to states.
 
 A model declares its `parameters` and `states` as variables and the `defaults`
-of its parameters. `params` is a full flat parameter vector in the layout of
-`parameters`; `default_params` is the one filled with the defaults.
+of its parameters. `model_params` is a full flat parameter vector in the
+layout of `parameters`; `default_model_params` is the one filled with the
+defaults.
 """
-
-# TODO: this file has interfaces and implementations of it -> see todo in prior.py
 
 import dataclasses
 from abc import abstractmethod
@@ -22,55 +21,23 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from scientific_data_factory.components import Component, Setting
-from scientific_data_factory.grid import Grid, time_grid, time_settings
-from scientific_data_factory.variable import Variable, VariableLayout
-
-_SETTING_TYPES = (int, float, str)
-
-
-def _setting_token(name: str, value: Any) -> str:
-    """Return the file name token of one setting.
-
-    Args:
-        name: Setting name.
-        value: Setting value.
-
-    Returns:
-        `{name without underscores}{value}`, a float written with `{:g}`.
-
-    Raises:
-        ValueError: If a float has more than 6 significant digits and would
-            collide with another value under `{:g}`.
-    """
-    if isinstance(value, float):
-        text = f"{value:g}"
-        if abs(float(text) - value) > 1e-9 * abs(value):
-            raise ValueError(
-                f"setting {name}={value!r} would collide with another value in the "
-                "file name; use a value with at most 6 significant digits"
-            )
-    else:
-        text = str(value)
-    return f"{name.replace('_', '')}{text}"
+from scientific_data_factory.grids import Grid, time_grid, time_settings
+from scientific_data_factory.variables import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
 class Model(Component):
-    """Forward model mapping a full parameter vector `params` to states.
+    """Forward model mapping a full parameter vector `model_params` to states.
 
     Models own a `grid`, and grid axes are addressed by name (e.g.,
-    `grid.points("timesteps")`). `setting_fields` and `stochastic` are adjusted by
-    subclasses.
+    `grid.points("timesteps")`). `stochastic` is adjusted by subclasses.
 
     Attributes:
-        setting_fields: Fields that are settings: command-line flags, file name
-            tokens, and keys of the `[simulation]` table of an mcmc config.
         stochastic: Whether `simulate` uses its `rng`; only stochastic
             models allow `n_replicas > 1`.
         grid: Grid of the states.
     """
 
-    setting_fields: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
     grid: Grid = field(kw_only=True)
 
@@ -112,7 +79,7 @@ class Model(Component):
     @property
     @abstractmethod
     def parameters(self) -> tuple[Variable, ...]:
-        """Parameters, in the layout of the full flat parameter vector `params`."""
+        """Parameters, in the layout of the full flat parameter vector `model_params`."""
 
     @property
     @abstractmethod
@@ -125,7 +92,7 @@ class Model(Component):
         """State variables, each on `grid`, in the order of the rows of `simulate`."""
 
     @cached_property
-    def default_params(self) -> np.ndarray:
+    def default_model_params(self) -> np.ndarray:
         """Full parameter vector of the defaults, float64 and read-only, cached."""
         values = {
             v.name: np.broadcast_to(
@@ -133,65 +100,24 @@ class Model(Component):
             )
             for v in self.parameters
         }
-        params = VariableLayout(self.parameters).flatten(values)
-        params.flags.writeable = False
-        return params
+        model_params = VariableLayout(self.parameters).flatten(values)
+        model_params.flags.writeable = False
+        return model_params
 
     @abstractmethod
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Map one full parameter vector to the states on the model's grid.
 
         Args:
-            params: Full flat parameter vector in the layout of `parameters`.
+            model_params: Full flat parameter vector in the layout of
+                `parameters`.
             rng: Random number generator for stochastic models.
 
         Returns:
             States of shape `(n_state_vars, *grid.shape)`, one row per state.
         """
-
-    # --------------------------------------
-    # Model: Settable interface
-    # --------------------------------------
-
-    def settings(self) -> Mapping[str, Setting]:
-        """Return one setting per name in `setting_fields`.
-
-        Returns:
-            The setting per field name, with the field's value as default.
-
-        Raises:
-            TypeError: If a value is no int, float, or str.
-        """
-        result: dict[str, Setting] = {}
-        for name in type(self).setting_fields:
-            value = getattr(self, name)
-            kind = type(value)
-            if kind not in _SETTING_TYPES:
-                raise TypeError(
-                    f"model setting {name!r} has type {kind.__name__}, expected "
-                    "int, float, or str"
-                )
-            result[name] = Setting(kind, value, f"model setting {name}")
-        return result
-
-    def with_settings(self, values: Mapping[str, Any]) -> Self:
-        """Return a copy with some settings changed.
-
-        Args:
-            values: New value per setting name.
-
-        Returns:
-            The model with the fields replaced.
-
-        Raises:
-            ValueError: If a name is no setting of the model.
-        """
-        unknown = sorted(set(values) - set(self.settings()))
-        if unknown:
-            raise ValueError(
-                f"unknown model settings {unknown}; known: {list(self.settings())}"
-            )
-        return dataclasses.replace(self, **values)
 
     # --------------------------------------
     # Model: Tagger interface
@@ -206,16 +132,14 @@ class Model(Component):
         Raises:
             ValueError: If a float setting would collide under `{:g}`.
         """
-        tokens = [_setting_token(n, s.default) for n, s in self.settings().items()]
-        return (*tokens, *self.grid.tag())
+        return (*super().tag(), *self.grid.tag())
 
 
 @dataclass(frozen=True)
 class TimeModel(Model):
     """Model on the grid of `grid.time_grid`, with the settings `nt` and `dt`.
 
-    The settings rebuild the grid with `time_grid`, keeping its `t0`; they
-    follow the settings of `setting_fields`.
+    The settings rebuild the grid with `time_grid`, keeping its `t0`.
     """
 
     def __post_init__(self) -> None:
@@ -237,7 +161,7 @@ class TimeModel(Model):
     # --------------------------------------
 
     def settings(self) -> Mapping[str, Setting]:
-        """Return the settings of `setting_fields`, then `nt` and `dt`.
+        """Append `nt` and `dt` to the settings of `Component.setting_fields`.
 
         Returns:
             The setting per name.
@@ -263,11 +187,7 @@ class TimeModel(Model):
         Raises:
             ValueError: If a name is no setting of the model.
         """
-        unknown = sorted(set(values) - set(self.settings()))
-        if unknown:
-            raise ValueError(
-                f"unknown model settings {unknown}; known: {list(self.settings())}"
-            )
+        self._check_setting_names(values)
         settings = time_settings(self.grid)
         assert settings is not None, f"expected a time grid, got {self.grid}"
         nt, dt, t0 = settings

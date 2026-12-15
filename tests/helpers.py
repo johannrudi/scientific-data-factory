@@ -12,13 +12,13 @@ from typing import Any, NoReturn
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Axis, Grid, time_grid, uniform_axis
-from scientific_data_factory.model import Model
-from scientific_data_factory.prior import GaussianPrior, Prior
+from scientific_data_factory.grids import Axis, Grid, time_grid, uniform_axis
+from scientific_data_factory.models import Model
+from scientific_data_factory.priors import GaussianPrior, Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import DatasetSlice
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variables import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
@@ -40,8 +40,8 @@ class GaussianTarget:
     width: float = 10.0
 
     @property
-    def n_sampled_params(self) -> int:
-        """Number of sampled params, 2."""
+    def n_prior_params(self) -> int:
+        """Number of prior params, 2."""
         return 2
 
     @property
@@ -51,51 +51,49 @@ class GaussianTarget:
         off = self.corr * sd0 * sd1
         return np.array([[sd0**2, off], [off, sd1**2]])
 
-    def log_prior(self, sampled_params: np.ndarray) -> float:
+    def log_prior(self, prior_params: np.ndarray) -> float:
         """Return the log density of the box prior up to a constant.
 
         Args:
-            sampled_params: Sampled params of shape `(2,)`.
+            prior_params: Sampled params of shape `(2,)`.
 
         Returns:
             `0.0` inside the closed box `mean ± width * sd`, `-inf` outside.
         """
-        sampled_params = np.asarray(sampled_params, dtype=np.float64)
+        prior_params = np.asarray(prior_params, dtype=np.float64)
         mean = np.asarray(self.mean)
         half = self.width * np.asarray(self.sd)
-        inside = np.all(
-            (sampled_params >= mean - half) & (sampled_params <= mean + half)
-        )
+        inside = np.all((prior_params >= mean - half) & (prior_params <= mean + half))
         return 0.0 if inside else -np.inf
 
-    def log_likelihood(self, sampled_params: np.ndarray) -> float:
+    def log_likelihood(self, prior_params: np.ndarray) -> float:
         """Return the exact bivariate Gaussian log density, constant included.
 
         Args:
-            sampled_params: Sampled params of shape `(2,)`.
+            prior_params: Sampled params of shape `(2,)`.
 
         Returns:
-            The log density at `sampled_params`.
+            The log density at `prior_params`.
         """
-        z = np.asarray(sampled_params, dtype=np.float64) - np.asarray(self.mean)
+        z = np.asarray(prior_params, dtype=np.float64) - np.asarray(self.mean)
         cov = self.cov
         _, logdet = np.linalg.slogdet(cov)
         quad = float(z @ np.linalg.solve(cov, z))
         return -0.5 * quad - np.log(2.0 * np.pi) - 0.5 * float(logdet)
 
-    def __call__(self, sampled_params: np.ndarray) -> float:
+    def __call__(self, prior_params: np.ndarray) -> float:
         """Return the log posterior, as `LogPosterior.__call__`.
 
         Args:
-            sampled_params: Sampled params of shape `(2,)`.
+            prior_params: Sampled params of shape `(2,)`.
 
         Returns:
             `log_prior + log_likelihood`, `-inf` outside the box.
         """
-        lp = self.log_prior(sampled_params)
+        lp = self.log_prior(prior_params)
         if not np.isfinite(lp):
             return -np.inf
-        return lp + self.log_likelihood(sampled_params)
+        return lp + self.log_likelihood(prior_params)
 
     def initial_points(self, n: int, seed: int) -> np.ndarray:
         """Draw starting points uniformly from the box `mean ± 3 * sd`.
@@ -181,18 +179,20 @@ class ToyModel(Model):
         """Return the state `u` on the model's grid."""
         return (Variable("u", self.grid),)
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return the field of shape `(1, len(q), len(x))`.
 
         Args:
-            params: Full parameter vector in the flat layout of `parameters`.
+            model_params: Full parameter vector in the flat layout of `parameters`.
             rng: Random number generator (unused).
 
         Returns:
             The field `u`, shape `(1, *grid.shape)`.
         """
         del rng  # unused
-        values = VariableLayout(self.parameters).unflatten(np.asarray(params))
+        values = VariableLayout(self.parameters).unflatten(np.asarray(model_params))
         weight = float(np.sum(values["w"] * np.arange(1.0, 7.0).reshape(2, 3)))
         q = self.grid.points("q")[:, np.newaxis]
         x = self.grid.points("x")[np.newaxis, :]
@@ -248,7 +248,7 @@ TOY_SPEC = FactorySpec(
 # tiny fhn MCMC run: 10 observed points, 4 emcee walkers, 20 steps
 TINY_MCMC_CONFIG = """\
 [observation]
-true_sampled_params = { alpha = 0.7, beta = 0.8 }
+true_prior_params = { alpha = 0.7, beta = 0.8 }
 state_names = ["x"]
 stride = 10
 noise = "ar1"
@@ -256,7 +256,7 @@ noise_level = 0.05
 rho = 0.7
 seed = 0
 
-[simulation]
+[settings]
 nt = 200
 dt = 0.2
 
@@ -315,16 +315,16 @@ def write_mcmc_config(
 
 def dataset_slice(
     prior: Prior,
-    params: np.ndarray | list[list[float]],
+    prior_params: np.ndarray | list[list[float]],
     subset: str = "train",
     n_state_vars: int = 1,
     n_timesteps: int = 1,
 ) -> DatasetSlice:
-    """Build a dataset slice with the given parameter rows and zero states.
+    """Build a dataset slice with the given prior params rows and zero states.
 
     Args:
         prior: Prior of the slice.
-        params: Parameters of shape `(n, n_params)`, one row per sample.
+        prior_params: Prior params of shape `(n, n_params)`, one row per sample.
         subset: Subset name.
         n_state_vars: Number of state variables of the zero states.
         n_timesteps: Number of time points of the zero states.
@@ -334,12 +334,12 @@ def dataset_slice(
         `(n, 1, n_state_vars, n_timesteps)`, the time grid `0, 1, ...`, and
         no statistics.
     """
-    params = np.asarray(params, dtype=np.float64)
-    n = len(params)
+    prior_params = np.asarray(prior_params, dtype=np.float64)
+    n = len(prior_params)
     return DatasetSlice(
         subset=subset,
         n_replicas=1,
-        params=params,
+        prior_params=prior_params,
         states=np.zeros((n, 1, n_state_vars, n_timesteps)),
         stats=None,
         grid=time_grid(n_timesteps, 1.0),

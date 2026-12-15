@@ -37,9 +37,9 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 
 <!-- TODO: revise this factory -->
 
-`LoadedParams` reads the rows of a split, in file order, from one `.npy` file of shape `(n_samples, 2)` with columns `(alpha, beta)`. The spec defines the splits `test` (210 rows) and `train` (20100 rows). Pass a file with `--load-params` (only with `params` or `all`, and only together with `--split`). The `params` sidecar records the path and sha256 of the loaded file.
+`LoadedPriorParams` reads the rows of a split, in file order, from one `.npy` file of shape `(n_samples, 2)` with columns `(alpha, beta)`. The spec defines the splits `test` (210 rows) and `train` (20100 rows). Pass a file with `--load-params` (only with `params` or `all`, and only together with `--split`). The `prior_params` sidecar records the path and sha256 of the loaded file.
 
-`LoadedParams` also carries `stddev = {"alpha": 0.3, "beta": 0.4}`, the standard deviations of the `fhn` prior. It does not affect the parameters; the index selector uses it as the scale of parameter distances (see [Index selector](#index-selector)).
+`LoadedPriorParams` also carries `stddev = {"alpha": 0.3, "beta": 0.4}`, the standard deviations of the `fhn` prior. It does not affect the parameters; the index selector uses it as the scale of parameter distances (see [Index selector](#index-selector)).
 
 ## Model
 
@@ -63,7 +63,7 @@ The spec sets no acceptance filter. `FitzhughNagumo.parameters_valid` exists and
 
 | Property | Value |
 |---|---|
-| Full parameter vector | `(alpha, beta, gamma)`; `spec.complete_params` writes the sampled `(alpha, beta)` into `default_params`, so `gamma = 3.0` |
+| Full parameter vector | `(alpha, beta, gamma)`; `spec.map_to_model_params` writes the sampled `(alpha, beta)` into `default_model_params`, so `gamma = 3.0` |
 | State variables | `x` (voltage), `y` (recovery) |
 | Initial condition | `(x, y) = (0, 0)` |
 | Solver | `scipy.integrate.solve_ivp` with `method="BDF"`, `rtol=1e-6`, `atol=1e-9`, through `ode.solve_ode`; data sets generated before plan 2026.002 M2 (October 2026) used `rtol=1e-3`, `atol=1e-6`, which only the spec hash in their sidecars shows, not their file names |

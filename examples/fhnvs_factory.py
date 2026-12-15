@@ -2,7 +2,14 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Example for a custom model and spec: Fitzhugh-Nagumo ODE with a variable stimulus.
+"""Example for a custom model and spec: FitzHugh-Nagumo ODE with a variable stimulus.
+
+The spec connects three independent parts:
+
+- prior: Gaussian log weights of a radial basis function (RBF) expansion
+- maps: log weights -> weights -> modulation -> stimulus, deterministic
+- model: FitzHugh-Nagumo with the stimulus as a parameter; it knows nothing of
+  the prior or the RBFs
 
 Run from the root directory:
 
@@ -11,45 +18,43 @@ Run from the root directory:
 
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass
-from functools import cached_property
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from scientific_data_factory.cli import run
 from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, lattice_grid, time_grid, time_settings
-from scientific_data_factory.model import TimeModel
+from scientific_data_factory.grids import Grid, lattice_grid, time_grid, time_settings
+from scientific_data_factory.models import TimeModel
 from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.prior import RBFFieldPrior
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.priors import GaussianPrior
+from scientific_data_factory.variable_maps.elementwise import Affine, Exp
+from scientific_data_factory.variable_maps.rbf import RBFExpansion
+from scientific_data_factory.variables import Variable, VariableLayout
 
 # --------------------------------------
-# Prior
+# Grids
 # --------------------------------------
 
-# Prior of the stimulus weights, with the centers in time normalized to [0, 1], so the
-# stimulus spans the model's time grid for any `nt` and `dt`:
+# Grids in normalized time `tau` in [0, 1], which spans the model's time grid
+# for any `nt` and `dt`:
 #
-# - grid: N_CENTERS centers on [0, 1]; the axis is named `timesteps` so that
-#   `RBFFieldPrior.field` finds it in the model's normalized time grid
-# - length_scale: equal to the center spacing, so neighboring kernels overlap and the
-#   stimulus is smooth
-# - weight_distribution: lognormal weights are positive, so the stimulus keeps the sign
-#   of `FitzhughNagumoVariableStimulus.stimulus_scale`
-# - stddev: 0.2 in log space results in 98 % of the weights in [0.63, 1.59] and the
-#   normalized field in about [0.76, 1.37]
-N_CENTERS = 21
+# - RBF_WEIGHTS_STDDEV: standard deviation for log-normal distribution that generates
+#   the weights of the RBF expansion
+# - RBF_CENTERS: centers of the RBF expansion, one weight each
+# - STIMULUS_GRID: points of the stimulus, the model parameter; 2^k + 1 points,
+#   with 2^k the smallest power of 2 that is at least 10 points per center, fine
+#   enough that linear interpolation between them is smooth
+RBF_WEIGHTS_STDDEV = 0.2
+RBF_N_CENTERS = 11
+RBF_CENTERS = lattice_grid(("tau",), (0.0,), (1.0,), (RBF_N_CENTERS,))
+STIMULUS_N_POINTS = (1 << (10 * RBF_N_CENTERS - 1).bit_length()) + 1
+STIMULUS_GRID = lattice_grid(("tau",), (0.0,), (1.0,), (STIMULUS_N_POINTS,))
 
-PRIOR = RBFFieldPrior(
-    name="stimulus",
-    grid=lattice_grid(("timesteps",), (0.0,), (1.0,), (N_CENTERS,)),
-    kernel="gaussian",
-    length_scale=1.0 / (N_CENTERS - 1),
-    stddev=0.2,
-    weight_distribution="lognormal",
-)
+# Default time settings of the model's time grid
+NT = 2000
+DT = 0.2
 
 
 # --------------------------------------
@@ -61,39 +66,29 @@ PRIOR = RBFFieldPrior(
 class FitzhughNagumoVariableStimulus(TimeModel):
     """FitzHugh-Nagumo model with voltage `x`, recovery variable `y`, and a variable stimulus.
 
-    The stimulus `zeta(t)` is `stimulus_scale` times the kernel-weighted average
-    of the weights of an RBF expansion; the weights are the model's parameters,
-    and `alpha`, `beta`, `gamma` are fixed.
+    The parameters are the scalars `alpha`, `beta`, `gamma`, then the stimulus
+    `zeta`, given at the points of `stimulus_grid` in normalized time and
+    interpolated linearly in time.
 
     Attributes:
-        prior: RBF field prior of the stimulus weights, with lognormal weights
-            and the centers in time normalized to `[0, 1]`.
-        stimulus_scale: Negative factor of the stimulus, its value at unit
-            weights.
-        alpha: Excitation threshold.
-        beta: Recovery rate.
-        gamma: Time scale separation.
+        stimulus_grid: Grid of the stimulus, one axis `tau` on `[0, 1]`.
         initial_condition: Initial state `(x, y)`.
         rtol: Relative tolerance of the ODE solver, default `1e-6`.
         atol: Absolute tolerance of the ODE solver, default `1e-9`.
     """
 
-    prior: RBFFieldPrior = PRIOR
-    stimulus_scale: float = -0.4
-    alpha: float = 0.7
-    beta: float = 0.8
-    gamma: float = 3.0
+    stimulus_grid: Grid = field(default=STIMULUS_GRID)
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
     atol: float = 1e-9
 
     def __post_init__(self) -> None:
-        """Validate the grid, the solver tolerances, and the stimulus scale.
+        """Validate the grids and the solver tolerances.
 
         Raises:
             ValueError: If the grid is no time grid or has fewer than 2 points,
-                `rtol` or `atol` is not positive, or `stimulus_scale` is not a
-                finite negative number.
+                the stimulus grid is not one axis `tau` on `[0, 1]`, or `rtol`
+                or `atol` is not positive.
         """
         super().__post_init__()
         if self.grid.n_points < 2:
@@ -101,43 +96,74 @@ class FitzhughNagumoVariableStimulus(TimeModel):
                 f"the time grid needs at least 2 points to map onto [0, 1], "
                 f"got {self.grid.n_points}"
             )
+        tau = self.stimulus_grid.points("tau")
+        if self.stimulus_grid.axis_names != ("tau",) or (tau[0], tau[-1]) != (0, 1):
+            raise ValueError(
+                f"the stimulus grid needs one axis tau on [0, 1], "
+                f"got ({self.stimulus_grid.describe()})"
+            )
         if not (self.rtol > 0 and self.atol > 0):
             raise ValueError(
                 f"rtol and atol must be positive, got {self.rtol} and {self.atol}"
             )
-        if not (np.isfinite(self.stimulus_scale) and self.stimulus_scale < 0):
-            raise ValueError(
-                f"stimulus_scale must be a finite negative number, got {self.stimulus_scale}"
-            )
 
     @property
     def parameters(self) -> tuple[Variable, ...]:
-        """Weights of the RBF expansion of the stimulus, one per center of the prior."""
-        return (Variable(self.prior.name, self.prior.grid),)
+        """Scalars `alpha`, `beta`, `gamma`, then the stimulus `stimulus` on `stimulus_grid`."""
+        return (
+            Variable("alpha"),
+            Variable("beta"),
+            Variable("gamma"),
+            Variable("stimulus", self.stimulus_grid),
+        )
 
     @property
     def defaults(self) -> Mapping[str, float]:
-        """Default weights `1.0`, the median of the lognormal weights.
-
-        Unit weights give the constant stimulus `stimulus_scale`.
-        """
-        return {self.prior.name: 1.0}
+        """Default values: the scalars of the `fhn` factory and a constant stimulus."""
+        return {"alpha": 0.7, "beta": 0.8, "gamma": 3.0, "stimulus": -0.4}
 
     @property
     def states(self) -> tuple[Variable, ...]:
         """State variables `x` and `y` on the model's grid."""
         return tuple(Variable(n, self.grid) for n in ("x", "y"))
 
-    @cached_property
-    def unit_grid(self) -> Grid:
-        """Time grid of the model mapped onto `[0, 1]`, where the prior's centers lie, cached."""
+    @property
+    def stimulus_times(self) -> np.ndarray:
+        """Times of the stimulus points: `stimulus_grid` mapped onto the time grid."""
         settings = time_settings(self.grid)
         assert settings is not None, f"expected a time grid, got {self.grid}"
-        nt, _, _ = settings
-        return time_grid(nt, 1.0 / (nt - 1))
+        nt, dt, t0 = settings
+        return t0 + self.stimulus_grid.points("tau") * (nt - 1) * dt
+
+    def unpack(
+        self, model_params: np.ndarray
+    ) -> tuple[float, float, float, np.ndarray]:
+        """Split a full parameter vector into the parameters.
+
+        Args:
+            model_params: Full parameter vector in the layout of `parameters`.
+
+        Returns:
+            The scalars `alpha`, `beta`, `gamma` and the stimulus at the points
+            of `stimulus_grid`.
+        """
+        values = VariableLayout(self.parameters).unflatten(model_params)
+        return (
+            float(values["alpha"]),
+            float(values["beta"]),
+            float(values["gamma"]),
+            values["stimulus"],
+        )
 
     def rhs(
-        self, t: float, y: np.ndarray, stimulus: np.ndarray, timesteps: np.ndarray
+        self,
+        t: float,
+        y: np.ndarray,
+        alpha: float,
+        beta: float,
+        gamma: float,
+        stimulus: np.ndarray,
+        stimulus_times: np.ndarray,
     ) -> np.ndarray:
         """Compute the right-hand side of the FitzHugh-Nagumo equations.
 
@@ -148,28 +174,29 @@ class FitzhughNagumoVariableStimulus(TimeModel):
         Args:
             t: Current time.
             y: Current state vector `[x, y]`.
-            stimulus: Stimulus `zeta` at the points of `timesteps`, interpolated
+            alpha: Excitation threshold.
+            beta: Recovery rate.
+            gamma: Time scale separation.
+            stimulus: Stimulus `zeta` at `stimulus_times`, interpolated
                 linearly at `t`.
-            timesteps: Time points of the model's grid.
+            stimulus_times: Times of the stimulus values.
 
         Returns:
             The time derivative `[dx/dt, dy/dt]`.
         """
-        stimulus_t = np.interp(t, timesteps, stimulus)
-        x_dt = self.gamma * (y[0] - y[0] ** 3 / 3.0 + y[1] + stimulus_t)
-        y_dt = -1.0 / self.gamma * (y[0] - self.alpha + self.beta * y[1])
+        zeta = np.interp(t, stimulus_times, stimulus)
+        x_dt = gamma * (y[0] - y[0] ** 3 / 3.0 + y[1] + zeta)
+        y_dt = -1.0 / gamma * (y[0] - alpha + beta * y[1])
         return np.array([x_dt, y_dt])
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Solve the ODE for one full parameter vector.
 
-        The stimulus is `stimulus_scale` times the kernel-weighted average of
-        the weights, `sum_j w_j phi_j(s) / sum_j phi_j(s)` at the normalized
-        time `s` in `[0, 1]`.
-
         Args:
-            params: Full parameter vector, the weights `w` of the RBF expansion
-                of the stimulus, shape `(prior.n_total,)`.
+            model_params: Full parameter vector `alpha`, `beta`, `gamma`, then
+                the stimulus at the points of `stimulus_grid`.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
@@ -180,25 +207,53 @@ class FitzhughNagumoVariableStimulus(TimeModel):
         """
         del rng  # unused
 
-        # evaluate the RBF expansion of the weights on the normalized time grid
-        field = self.prior.field(params, self.unit_grid)
+        # extract the parameters from the flat vector
+        alpha, beta, gamma, stimulus = self.unpack(model_params)
+        stimulus_times = self.stimulus_times
 
-        # evaluate the sum of the kernels, the RBF expansion of unit weights
-        kernel_sum = self.prior.field(np.ones_like(params), self.unit_grid)
-
-        # scale the kernel-weighted average of the weights to the stimulus
-        stimulus = self.stimulus_scale * field / kernel_sum
-
-        # solve the ODE on the time grid, with the stimulus at its points
-        timesteps = self.grid.points("timesteps")
+        # solve the ODE on the time grid
         return solve_ode(
-            rhs=lambda t, y: self.rhs(t, y, stimulus, timesteps),
+            rhs=lambda t, y: self.rhs(
+                t, y, alpha, beta, gamma, stimulus, stimulus_times
+            ),
             y0=np.array(self.initial_condition, dtype=np.float64),
-            timesteps_eval=timesteps,
+            timesteps_eval=self.grid.points("timesteps"),
             method="BDF",
             rtol=self.rtol,
             atol=self.atol,
         )
+
+
+# --------------------------------------
+# Prior and maps
+# --------------------------------------
+
+# Prior of the log weights: standard deviation 0.2 puts 98 % of the weights in
+# [0.63, 1.59] and the normalized field in about [0.76, 1.37]
+PRIOR = GaussianPrior(
+    parameters=(Variable("log_weights", RBF_CENTERS),),
+    mean={"log_weights": 0.0},
+    stddev={"log_weights": RBF_WEIGHTS_STDDEV},
+)
+
+# Maps from the prior to the model's stimulus:
+#
+# - Exp: positive, log-normal weights with median 1
+# - RBFExpansion: kernel-weighted average of the weights at the points of the
+#   stimulus; the length scale equals the center spacing, so neighboring
+#   kernels overlap and the stimulus is smooth
+# - Affine: the stimulus, -0.4 at unit weights, the constant stimulus of `fhn`
+PRIOR_TO_MODEL_MAPS = (
+    Exp(Variable("log_weights", RBF_CENTERS), "weights"),
+    RBFExpansion(
+        Variable("weights", RBF_CENTERS),
+        Variable("modulation", STIMULUS_GRID),
+        kernel="gaussian",
+        length_scale=1.0 / (RBF_N_CENTERS - 1),
+        normalize=True,
+    ),
+    Affine(Variable("modulation", STIMULUS_GRID), "stimulus", scale=-0.4),
+)
 
 
 # --------------------------------------
@@ -208,7 +263,8 @@ class FitzhughNagumoVariableStimulus(TimeModel):
 SPEC = FactorySpec(
     name="fhnvs",
     prior=PRIOR,
-    model=FitzhughNagumoVariableStimulus(grid=time_grid(2000, 0.2)),
+    prior_to_model_maps=PRIOR_TO_MODEL_MAPS,
+    model=FitzhughNagumoVariableStimulus(grid=time_grid(NT, DT)),
     statistics=SpikeStatistics(),
 )
 

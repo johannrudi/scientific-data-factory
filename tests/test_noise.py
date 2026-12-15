@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import scipy.stats
 
-from scientific_data_factory.grid import Axis, Grid, time_grid
+from scientific_data_factory.grids import Axis, Grid, time_grid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 
 

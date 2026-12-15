@@ -58,13 +58,22 @@ def spec_to_dict(spec: FactorySpec) -> dict[str, Any]:
 
 
 # spec fields hashed per stage, cumulative: each stage adds the fields it uses
+# (`prior_to_model_maps` is in the params stage, since `accept` reads its result)
 STAGE_SPEC_FIELDS: dict[str, tuple[str, ...]] = {
-    "params": ("name", "prior", "accept"),
-    "states": ("name", "prior", "accept", "model"),
-    "stats": ("name", "prior", "accept", "model", "statistics"),
+    "params": ("name", "prior", "prior_to_model_maps", "accept"),
+    "states": ("name", "prior", "prior_to_model_maps", "accept", "model"),
+    "stats": (
+        "name",
+        "prior",
+        "prior_to_model_maps",
+        "accept",
+        "model",
+        "statistics",
+    ),
     "finalize": (
         "name",
         "prior",
+        "prior_to_model_maps",
         "accept",
         "model",
         "statistics",
@@ -106,8 +115,9 @@ def stage_tag(spec: FactorySpec, stage: str) -> tuple[str, ...]:
         stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
-        The tags of the `Tagger` members among the stage's spec fields, in the
-        order of `STAGE_SPEC_FIELDS[stage]`.
+        The tags of the `Tagger` members among the stage's spec fields, and
+        of the `Tagger` items of a tuple field, in the order of
+        `STAGE_SPEC_FIELDS[stage]`.
 
     Raises:
         ValueError: If the stage is unknown or a tag is invalid.
@@ -115,8 +125,10 @@ def stage_tag(spec: FactorySpec, stage: str) -> tuple[str, ...]:
     tokens: list[str] = []
     for name in _stage_fields(stage):
         value = getattr(spec, name)
-        if isinstance(value, Tagger):
-            tokens.extend(value.tag())
+        items = value if isinstance(value, tuple) else (value,)
+        for item in items:
+            if isinstance(item, Tagger):
+                tokens.extend(item.tag())
     return tuple(tokens)
 
 
@@ -128,17 +140,21 @@ def stage_records(spec: FactorySpec, stage: str) -> dict[str, Any]:
         stage: Stage name, a key of `STAGE_SPEC_FIELDS`.
 
     Returns:
-        `record()` per spec field whose value is a `Recorder`, in the order
-        of `STAGE_SPEC_FIELDS[stage]`.
+        `record()` per spec field whose value is a `Recorder`, and the list
+        of `record()` per tuple field of `Recorder` items, in the order of
+        `STAGE_SPEC_FIELDS[stage]`.
 
     Raises:
         ValueError: If the stage is unknown or a float is not finite.
     """
-    return {
-        name: value.record()
-        for name in _stage_fields(stage)
-        if isinstance(value := getattr(spec, name), Recorder)
-    }
+    records: dict[str, Any] = {}
+    for name in _stage_fields(stage):
+        value = getattr(spec, name)
+        if isinstance(value, Recorder):
+            records[name] = value.record()
+        elif isinstance(value, tuple) and all(isinstance(v, Recorder) for v in value):
+            records[name] = [v.record() for v in value]
+    return records
 
 
 def stage_spec_sha256(spec: FactorySpec, stage: str) -> str:

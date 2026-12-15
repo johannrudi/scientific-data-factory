@@ -18,7 +18,7 @@ from typing import Any
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid
+from scientific_data_factory.grids import Grid
 from scientific_data_factory.io import factory_dir
 from scientific_data_factory.naming import file_name
 from scientific_data_factory.provenance import spec_to_dict, stage_records, stage_tag
@@ -38,7 +38,7 @@ from scientific_data_factory.stages import (
     _print_block,
     _sidecar_split_config,
     axis_paths,
-    params_path,
+    prior_params_path,
     stage_grids,
     states_path,
     stats_path,
@@ -50,7 +50,7 @@ from scientific_data_factory.subsets import (
     compute_scale,
     make_subsets,
 )
-from scientific_data_factory.variable import VariableLayout
+from scientific_data_factory.variables import VariableLayout
 
 RECORD_KIND = "scientific-data-factory/record"
 RECORD_SCHEMA_VERSION = 1
@@ -137,7 +137,9 @@ def _input_files(
     """
     files: list[tuple[str, str, RunConfig, Path, Grid | None]] = []
     for split, runconfig in runs.items():
-        files.append((split, "params", runconfig, params_path(spec, runconfig), None))
+        files.append(
+            (split, "params", runconfig, prior_params_path(spec, runconfig), None)
+        )
         files.append((split, "states", runconfig, states_path(spec, runconfig), None))
         if spec.statistics is not None:
             files.append((split, "stats", runconfig, stats_path(spec, runconfig), None))
@@ -318,8 +320,8 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         tuple[str, Callable[[FactorySpec, RunConfig], Path], VariableLayout]
     ] = [
         (
-            "params",
-            params_path,
+            "prior_params",
+            prior_params_path,
             spec.prior.variable_layout,
         ),
         (
@@ -364,7 +366,7 @@ def generate_record(spec: FactorySpec, runs: Sequence[RunConfig]) -> Path:
         data = DatasetSlice(
             subset=name,
             n_replicas=R,
-            params=arrays["params"][subset.split][r0:r1:R],
+            prior_params=arrays["prior_params"][subset.split][r0:r1:R],
             states=arrays["states"][subset.split][r0:r1].reshape(
                 n, R, n_vars, *grid.shape
             ),

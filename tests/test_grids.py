@@ -11,7 +11,7 @@ import pickle
 import numpy as np
 import pytest
 
-from scientific_data_factory.grid import (
+from scientific_data_factory.grids import (
     Axis,
     Grid,
     index_grid,

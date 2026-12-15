@@ -23,8 +23,8 @@ from scientific_data_factory import cli, provenance
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid
-from scientific_data_factory.prior import GaussianPrior, TruncatedGaussianPrior
+from scientific_data_factory.grids import Grid
+from scientific_data_factory.priors import GaussianPrior, TruncatedGaussianPrior
 from scientific_data_factory.provenance import (
     RUN_DEFAULT_FIELDS,
     STAGE_SPEC_FIELDS,
@@ -39,7 +39,7 @@ from scientific_data_factory.provenance import (
 from scientific_data_factory.sidecar import ProvenanceError, read_sidecar
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import DatasetSlice, IndexSet
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 
 def module_level_accept(param: np.ndarray) -> np.ndarray:
@@ -133,7 +133,7 @@ def test_fhn_types_and_fhnsg_param_files() -> None:
     """Check recorded classes, the model's grid, and fhnsg's skipped files."""
     fhn = spec_to_dict(FACTORIES["fhn"])
     assert fhn["prior"]["type"] == (
-        "scientific_data_factory.prior:TruncatedGaussianPrior"
+        "scientific_data_factory.priors:TruncatedGaussianPrior"
     )
     assert fhn["prior"]["bounds"] == {"alpha": [-0.2, 1.0], "beta": [-0.4, 1.2]}
     assert fhn["model"]["grid"] == {
@@ -253,9 +253,11 @@ def test_stage_tags_and_records_come_from_the_members() -> None:
     assert stage_tag(fhn, "params") == ()
     assert stage_tag(fhn, "states") == ("nt2000", "dt0.2", "g8d4e389d")
     assert stage_tag(fhn, "stats") == stage_tag(fhn, "states")
-    assert list(stage_records(fhn, "params")) == ["prior"]
-    assert list(stage_records(fhn, "states")) == ["prior", "model"]
-    assert list(stage_records(fhn, "stats")) == ["prior", "model", "statistics"]
+    maps = ["prior", "prior_to_model_maps"]
+    assert list(stage_records(fhn, "params")) == maps
+    assert list(stage_records(fhn, "states")) == [*maps, "model"]
+    assert list(stage_records(fhn, "stats")) == [*maps, "model", "statistics"]
+    assert stage_records(fhn, "params")["prior_to_model_maps"] == []
     with pytest.raises(ValueError, match="unknown stage 'all'"):
         stage_tag(fhn, "all")
 
@@ -289,7 +291,7 @@ def select_first(data: DatasetSlice, rng: np.random.Generator) -> dict[str, Inde
 def select_last(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
     """Select the last sample of every slice."""
     del rng  # unused
-    return {"last": IndexSet(samples=np.array([data.params.shape[0] - 1]))}
+    return {"last": IndexSet(samples=np.array([data.prior_params.shape[0] - 1]))}
 
 
 def toy_record(save_dir: Path, spec: FactorySpec) -> dict[str, Any]:
@@ -317,7 +319,7 @@ def test_finalize_fields_change_only_finalize_hash(
     hashes = stage_spec_hashes(spec)
     for changes in (
         {"validation_fraction": 0.5},
-        {"scaling": {"params": "none"}},
+        {"scaling": {"prior_params": "none"}},
         {"index_selector": select_last},
     ):
         changed = dataclasses.replace(spec, **changes)

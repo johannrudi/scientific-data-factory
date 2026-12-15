@@ -23,8 +23,13 @@ GRID_TAG = ("g8d4e389d",)
     ("kwargs", "expected"),
     [
         (
-            {"name": "fhn", "datatype": "params", "split": "train", "n_samples": 20000},
-            "fhn_train_N20000_params.npy",
+            {
+                "name": "fhn",
+                "datatype": "prior_params",
+                "split": "train",
+                "n_samples": 20000,
+            },
+            "fhn_train_N20000_prior_params.npy",
         ),
         (
             {
@@ -49,12 +54,12 @@ GRID_TAG = ("g8d4e389d",)
         (
             {
                 "name": "ar1",
-                "datatype": "params",
+                "datatype": "prior_params",
                 "split": "train",
                 "n_samples": 2000,
                 "n_replicas": 10,
             },
-            "ar1_train_N2000_R10_params.npy",
+            "ar1_train_N2000_R10_prior_params.npy",
         ),
         (
             {
@@ -69,12 +74,12 @@ GRID_TAG = ("g8d4e389d",)
         (
             {
                 "name": "toy",
-                "datatype": "params",
+                "datatype": "prior_params",
                 "split": "test",
                 "n_samples": 4,
                 "tag": ("g3f9a1c2",),
             },
-            "toy_test_N4_params_g3f9a1c2.npy",
+            "toy_test_N4_prior_params_g3f9a1c2.npy",
         ),
     ],
 )
@@ -86,17 +91,17 @@ def test_file_name(kwargs: dict, expected: str) -> None:
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"name": "Fhn", "datatype": "params"},
-        {"name": "f_hn", "datatype": "params"},
+        {"name": "Fhn", "datatype": "prior_params"},
+        {"name": "f_hn", "datatype": "prior_params"},
         {"name": "fhn", "datatype": "state"},
         {"name": "fhn", "datatype": "timesteps"},
-        {"name": "fhn", "datatype": "params", "split": "tr_ain", "n_samples": 1},
-        {"name": "fhn", "datatype": "params", "split": "train"},
-        {"name": "fhn", "datatype": "params", "n_samples": 1},
-        {"name": "fhn", "datatype": "params", "split": "train", "n_samples": 0},
+        {"name": "fhn", "datatype": "prior_params", "split": "tr_ain", "n_samples": 1},
+        {"name": "fhn", "datatype": "prior_params", "split": "train"},
+        {"name": "fhn", "datatype": "prior_params", "n_samples": 1},
+        {"name": "fhn", "datatype": "prior_params", "split": "train", "n_samples": 0},
         {
             "name": "fhn",
-            "datatype": "params",
+            "datatype": "prior_params",
             "split": "train",
             "n_samples": 1,
             "n_replicas": 0,
@@ -105,7 +110,7 @@ def test_file_name(kwargs: dict, expected: str) -> None:
         {"name": "fhn", "datatype": "states", "tag": ("a_b",)},
         {"name": "fhn", "datatype": "states", "tag": ("2a",)},
         {"name": "fhn", "datatype": "states", "tag": ("",)},
-        {"name": "fhn", "datatype": "params", "ext": "n.py"},
+        {"name": "fhn", "datatype": "prior_params", "ext": "n.py"},
     ],
 )
 def test_file_name_rejects(kwargs: dict) -> None:
@@ -150,7 +155,7 @@ def test_axis_file_name_rejects(kwargs: dict, match: str) -> None:
 def test_reserved_axis_names_cover_every_datatype() -> None:
     """Check that no axis can be named like a datatype or the mcmc token."""
     assert set(RESERVED_AXIS_NAMES) == {
-        "params",
+        "prior_params",
         "states",
         "stats",
         "record",
@@ -177,7 +182,7 @@ def test_mcmc_file_name() -> None:
         {"name": "Fhn", "run_name": "run1", "datatype": "chain"},
         {"name": "fhn", "run_name": "run_1", "datatype": "chain"},
         {"name": "fhn", "run_name": "run1", "datatype": "chain", "ext": "np_y"},
-        {"name": "fhn", "run_name": "run1", "datatype": "params"},
+        {"name": "fhn", "run_name": "run1", "datatype": "states"},
         {"name": "fhn", "run_name": "run1", "datatype": "1x"},
         {"name": "fhn", "run_name": "run1", "datatype": "time_steps"},
     ],

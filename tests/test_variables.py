@@ -2,14 +2,20 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Tests of the shaped variables and their layout in a flat vector."""
+"""Tests of the shaped variables, their layout in a flat vector, and chains of maps."""
 
 import numpy as np
 import pytest
 
 from helpers import shaped
-from scientific_data_factory.grid import Grid, time_grid
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.grids import Grid, time_grid
+from scientific_data_factory.variable_maps.elementwise import Affine, Exp
+from scientific_data_factory.variables import (
+    Variable,
+    VariableLayout,
+    apply_maps,
+    chain_variables,
+)
 
 VARIABLES = (Variable("a"), shaped("w", 2, 3), Variable("b"))
 VARIABLE_LAYOUT = VariableLayout(VARIABLES)
@@ -145,3 +151,35 @@ def test_broadcast_rejects(values: dict, match: str) -> None:
     """Check that broadcast rejects wrong keys and differing leading axes."""
     with pytest.raises(ValueError, match=match):
         VARIABLE_LAYOUT.broadcast(values)
+
+
+def test_chain_passes_through_and_appends_outputs() -> None:
+    """Check that a chain consumes inputs, keeps the other variables, and appends outputs."""
+    maps = (Exp(Variable("a"), "ea"), Affine(Variable("ea"), "fa", scale=2.0))
+    assert chain_variables(maps, VARIABLES) == (
+        shaped("w", 2, 3),
+        Variable("b"),
+        Variable("fa"),
+    )
+    assert chain_variables((), VARIABLES) == VARIABLES
+    w = np.arange(12.0).reshape(2, 2, 3)
+    values = apply_maps(maps, {"a": np.zeros(2), "w": w, "b": np.ones(2)})
+    assert list(values) == ["w", "b", "fa"]
+    np.testing.assert_array_equal(values["fa"], [2.0, 2.0])
+    assert values["w"] is w
+
+
+@pytest.mark.parametrize(
+    ("maps", "match"),
+    [
+        ((Exp(Variable("zz"), "e"),), r"map 0 \(Exp\) needs the input 'zz'"),
+        ((Exp(shaped("a", 2), "e"),), "needs 'a' on the grid"),
+        ((Exp(Variable("a"), "b"),), "output 'b' reuses a name"),
+        ((Exp(Variable("a"), "e"), Exp(Variable("e"), "a")), "output 'a' reuses"),
+        ((Exp(Variable("a"), "e"), Exp(Variable("a"), "f")), r"map 1 \(Exp\) needs"),
+    ],
+)
+def test_chain_rejects(maps: tuple, match: str) -> None:
+    """Check missing and consumed inputs, grid mismatches, and reused names."""
+    with pytest.raises(ValueError, match=match):
+        chain_variables(maps, VARIABLES)

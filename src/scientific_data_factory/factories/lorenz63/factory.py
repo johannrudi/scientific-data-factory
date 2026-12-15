@@ -10,9 +10,9 @@ from scientific_data_factory.cli import run
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
 from scientific_data_factory.factories.lorenz63.selectors import select_indices
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import time_grid
-from scientific_data_factory.prior import TruncatedGaussianPrior
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import time_grid
+from scientific_data_factory.priors import TruncatedGaussianPrior
+from scientific_data_factory.variables import Variable
 
 SPEC = FactorySpec(
     name="lorenz63",

@@ -38,18 +38,18 @@ def test_dry_run_writes_nothing_and_prints_paths(
     assert not save_dir.exists()
     out = capsys.readouterr().out
     expected = [
-        "toy_test_N4_params.npy",
+        "toy_test_N4_prior_params.npy",
         "toy_test_N4_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
         "toy_timesteps_g4b28ba67.npy",
         "toy_test_N4_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
-        "toy_train_N6_params.npy",
+        "toy_train_N6_prior_params.npy",
         "toy_train_N6_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
         "toy_train_N6_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
         "toy_record_nvars1_nt20_dt0.5_g4b28ba67.json",
     ]
     for name in expected:
         assert f"output: {save_dir / 'toy' / name}" in out
-    assert f"input: {save_dir / 'toy' / 'toy_test_N4_params.npy'}" in out
+    assert f"input: {save_dir / 'toy' / 'toy_test_N4_prior_params.npy'}" in out
     assert out.count("dry run: nothing written") == 7
 
 
@@ -60,7 +60,7 @@ def test_model_option_tags_states_and_reuses_params(tmp_path: Path) -> None:
     assert cli.main(["toy", "states", "--n-vars", "3", *save]) == 0
     files = {name for name in names(tmp_path / "toy") if name.endswith(".npy")}
     assert files == {
-        "toy_test_N4_params.npy",
+        "toy_test_N4_prior_params.npy",
         "toy_test_N4_states_nvars3_nt20_dt0.5_g4b28ba67.npy",
         "toy_timesteps_g4b28ba67.npy",
     }
@@ -113,7 +113,7 @@ def test_load_params(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None
     assert f"input: {tmp_path / 'rows.npy'}" in capsys.readouterr().out
     directory = save_dir / "toyloaded"
     np.testing.assert_array_equal(
-        np.load(directory / "toyloaded_test_N3_params.npy"), rows
+        np.load(directory / "toyloaded_test_N3_prior_params.npy"), rows
     )
     assert np.load(
         directory / "toyloaded_test_N3_stats_nvars1_nt20_dt0.5_g4b28ba67.npy"
@@ -137,11 +137,11 @@ def test_replicas_in_names_and_rejected_for_deterministic(
     for split, n in [("test", 4), ("train", 6)]:
         stem = f"toy_{split}_N{n}_R2"
         assert {
-            f"{stem}_params.npy",
+            f"{stem}_prior_params.npy",
             f"{stem}_states_nvars1_nt20_dt0.5_g4b28ba67.npy",
             f"{stem}_stats_nvars1_nt20_dt0.5_g4b28ba67.npy",
         } <= files
-        params = np.load(tmp_path / "toy" / f"{stem}_params.npy")
+        params = np.load(tmp_path / "toy" / f"{stem}_prior_params.npy")
         assert params.shape == (2 * n, 2)
     assert "toy_timesteps_g4b28ba67.npy" in files
     with pytest.raises(SystemExit) as exc:
@@ -346,7 +346,7 @@ def test_load_params_accepted_with_params(tmp_path: Path) -> None:
     argv = ["toyloaded", "params", "--split", "test", "--save-dir", str(tmp_path)]
     assert cli.main([*argv, "--load-params", str(tmp_path / "rows.npy")]) == 0
     np.testing.assert_array_equal(
-        np.load(tmp_path / "toyloaded" / "toyloaded_test_N3_params.npy"), rows
+        np.load(tmp_path / "toyloaded" / "toyloaded_test_N3_prior_params.npy"), rows
     )
 
 
@@ -377,7 +377,7 @@ def test_record_copies_loaded_param_file(tmp_path: Path) -> None:
     )
     for split in ("test", "train"):
         sidecar = json.loads(
-            (directory / f"toyloaded_{split}_N3_params.json").read_text()
+            (directory / f"toyloaded_{split}_N3_prior_params.json").read_text()
         )
         entry = sidecar["config"]["loaded_param_file"]
         assert entry["file"] == str((tmp_path / f"{split}.npy").resolve())
@@ -487,7 +487,7 @@ def test_mcmc_invalid_run_name_exits_2(
 
 @pytest.mark.parametrize("dry_run", [False, True])
 @pytest.mark.parametrize(
-    ("factory", "true_sampled_params", "fragment"),
+    ("factory", "true_prior_params", "fragment"),
     [
         ("ar1", "{ rho = 0.7, sigma = 0.07 }", "stochastic"),
         ("fhnsg", "{ alpha = 0.7, beta = 0.8 }", "log_density"),
@@ -499,13 +499,13 @@ def test_mcmc_rejects_ar1_and_fhnsg(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     factory: str,
-    true_sampled_params: str,
+    true_prior_params: str,
     fragment: str,
     dry_run: bool,
 ) -> None:
     """Check that ar1 and fhnsg exit with status 2, also with --dry-run."""
     monkeypatch.setattr(mcmc, "run_sampler", fail_if_called)
-    text = TINY_MCMC_CONFIG.replace("{ alpha = 0.7, beta = 0.8 }", true_sampled_params)
+    text = TINY_MCMC_CONFIG.replace("{ alpha = 0.7, beta = 0.8 }", true_prior_params)
     config = write_mcmc_config(tmp_path, text)
     extra = ["--dry-run"] if dry_run else []
     err = expect_exit_2(mcmc_argv(factory, config, tmp_path / "out", *extra), capsys)
@@ -520,7 +520,7 @@ def test_mcmc_config_error_exits_2(
     text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 1")
     config = write_mcmc_config(tmp_path, text)
     err = expect_exit_2(mcmc_argv("fhn", config, tmp_path / "out"), capsys)
-    assert "observation.true_sampled_params.alpha: expected a float" in err
+    assert "observation.true_prior_params.alpha: expected a float" in err
     assert "write 1.0" in err
     missing = tmp_path / "missing.toml"
     err = expect_exit_2(mcmc_argv("fhn", missing, tmp_path / "out"), capsys)
@@ -533,7 +533,7 @@ def test_mcmc_usage_error_comes_before_dirty_tree_check(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Check that true_sampled_params outside the support exits 2 before the dirty-tree check."""
+    """Check that true_prior_params outside the support exits 2 before the dirty-tree check."""
     monkeypatch.setattr(cli, "confirm_clean_tree", fail_if_called)
     text = TINY_MCMC_CONFIG.replace("alpha = 0.7", "alpha = 5.0")
     config = write_mcmc_config(tmp_path, text)

@@ -25,7 +25,7 @@ from typing import Any
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.naming import check_identifier
 from scientific_data_factory.ode import SimulationError
-from scientific_data_factory.prior import LoadedParams
+from scientific_data_factory.priors import LoadedPriorParams
 from scientific_data_factory.provenance import confirm_clean_tree
 from scientific_data_factory.record import generate_record
 from scientific_data_factory.stages import (
@@ -153,7 +153,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         default=1,
         help="processes of the states stage",
     )
-    if isinstance(spec.prior, LoadedParams):
+    if isinstance(spec.prior, LoadedPriorParams):
         files = ", ".join(f"{k}={v}" for k, v in spec.prior.param_files.items())
         parser.add_argument(
             "--load-params",
@@ -171,9 +171,9 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         action="store_true",
         help="run on a dirty git tree without asking; also DATA_FACTORY_ALLOW_DIRTY=1",
     )
-    # add one flag per model setting
+    # add one flag per setting of the spec's components
     try:
-        settings = spec.model.settings()
+        settings = spec.settings()
     except TypeError as exc:
         raise TypeError(f"factory {spec.name!r}: {exc}") from exc
     for name, setting in settings.items():
@@ -187,7 +187,7 @@ def _build_argument_parser(spec: FactorySpec) -> argparse.ArgumentParser:
 
 
 def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> FactorySpec:
-    """Return the spec with the model settings, loaded file, and replicas applied.
+    """Return the spec with the settings, loaded file, and replicas applied.
 
     Args:
         spec: Factory spec.
@@ -199,14 +199,12 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
     Raises:
         ValueError: If the resulting spec is invalid.
     """
-    changes: dict[str, Any] = {"n_replicas": args.n_replicas}
-    settings = spec.model.settings()
+    settings = spec.settings()
     if settings:
-        changes["model"] = spec.model.with_settings(
-            {name: getattr(args, name) for name in settings}
-        )
+        spec = spec.with_settings({name: getattr(args, name) for name in settings})
+    changes: dict[str, Any] = {"n_replicas": args.n_replicas}
     load_params = getattr(args, "load_params", None)
-    if isinstance(spec.prior, LoadedParams) and load_params is not None:
+    if isinstance(spec.prior, LoadedPriorParams) and load_params is not None:
         changes["prior"] = dataclasses.replace(
             spec.prior,
             param_files={**spec.prior.param_files, args.split: load_params},
@@ -227,11 +225,13 @@ def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
         prog=f"data-factory {spec.name} mcmc",
         formatter_class=_SpecDefaultsFormatter,
     )
+    # TODO: the name table should not be used; use "config" throughout
+    # TODO: the block name "settings" is generic and does not mean anything
     parser.add_argument(
         "--config",
         type=Path,
         required=True,
-        help="TOML file with the observation, simulation, and sampler settings",
+        help="TOML file with the observation, settings, and sampler tables",
     )
     parser.add_argument(
         "--run-name",

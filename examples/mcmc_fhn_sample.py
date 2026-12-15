@@ -40,17 +40,17 @@ if __name__ == "__main__":
     noise = AR1Noise(noise_level=0.05, rho=0.7)
 
     # manufacture observational data
-    true_sampled_params = FHN_TRUE_SAMPLED_PARAMS
+    true_prior_params = FHN_TRUE_SAMPLED_PARAMS
     obs = manufacture_observation(
-        spec, observation_operator, noise, true_sampled_params, seed=0
+        spec, observation_operator, noise, true_prior_params, seed=0
     )
 
     # create the log-posterior
     log_post = LogPosterior(spec, observation_operator, noise, obs)
     print("Log-posterior parameters:")
     print(" ", [v.name for v in log_post.parameters])
-    print(f"Log-posterior at the true sampled params {true_sampled_params}:")
-    print(" ", log_post(true_sampled_params))
+    print(f"Log-posterior at the true prior params {true_prior_params}:")
+    print(" ", log_post(true_prior_params))
 
     # run the MCMC sampler with multiple walkers and parallel proccesses
     result = run_sampler(
@@ -62,10 +62,10 @@ if __name__ == "__main__":
     )
 
     # get the MCMC chain
-    chain = result.chain[MCMC_DISCARD:].reshape(-1, len(true_sampled_params))
+    chain = result.chain[MCMC_DISCARD:].reshape(-1, len(true_prior_params))
 
     # print the results: mean, std, and summary
     print(f"MCMC mean and std (discard={MCMC_DISCARD}):")
-    print(" ", chain.mean(axis=0), chain.std(axis=0), true_sampled_params)
+    print(" ", chain.mean(axis=0), chain.std(axis=0), true_prior_params)
     print(f"MCMC summary (discard={MCMC_DISCARD}):")
     print(" ", summarize(result.chain, discard=MCMC_DISCARD))

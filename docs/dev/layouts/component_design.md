@@ -6,7 +6,7 @@
 title: Components, grids, and variables
 author: Johann Rudi
 co-authored-by: Claude Opus 5.5
-date: 2026-12-11
+date: 2026-12-15
 tags:
   - design
   - grid
@@ -16,8 +16,9 @@ tags:
 
 ## Ownership
 
-- **A model owns one grid:** the grid of its states. A model without spatial or temporal structure owns the empty grid, of shape `()`.
-- **A prior owns zero or one grid:** the grid of its parameters, e.g. the points of a Gaussian field or the lattice of RBF centers.
+- **A model owns the grid of its states:** a model without spatial or temporal structure owns the empty grid, of shape `()`. A model parameter on a grid of its own, such as a stimulus, carries that grid in its `Variable`.
+- **A prior owns zero or one grid:** the grid of its parameters, e.g. the points of a Gaussian field; a prior over variables on grids, such as RBF weights on a lattice of centers, carries them in its variables.
+- **A variable map owns no grid:** its input and output variables carry the grids, e.g. the centers and the output points of an RBF expansion.
 - **No other component owns a grid:** statistics and noise receive the grid they need as an argument; the spec, the run config, and the mcmc config hold none.
 - **An observation carries the observed grid:** the coordinates of its data, as returned by the observation operator; it is a value, not a component.
 
@@ -26,8 +27,9 @@ tags:
 - **`Axis`:** a name and a read-only `float64` array of strictly increasing points. An axis is either uniform, given by `(start, step, n)`, or explicit, given by its points.
 - **`Grid`:** the tensor product of zero or more axes. Its shape is the sizes of the axes; the points of a state or a parameter are flattened in C order.
 - **`Variable(name, grid)`:** a named quantity with one value per point of its grid; its shape and number of values are `grid.shape` and `grid.n_points`. A scalar has the empty grid; a vector without coordinates has an index axis `0..n-1`. Its `record()` is `{"name", "grid"}`, the column entry of a sidecar.
-- **`VariableLayout`:** the flat layout of several variables, as in the `params` and `states` files, of length `flat_size`. `flatten` and `broadcast` take values by variable name: `flatten` an array per variable, `broadcast` one value per variable for all its elements.
-- **Per-variable values by name:** a prior's `mean`, `stddev`, and `bounds` are mappings by variable name; `Prior.variable_layout` is derived from `variables` and not recorded.
+- **`VariableLayout`:** the flat layout of several variables, as in the `prior_params` and `states` files, of length `flat_size`. `flatten` and `broadcast` take values by variable name: `flatten` an array per variable, `broadcast` one value per variable for all its elements.
+- **`VariableMap`:** a deterministic map that consumes its `inputs` and adds its `outputs` under new names; the other variables pass through. `chain_variables` checks a chain of maps on variables, and `apply_maps` applies it to values by name.
+- **Per-variable values by name:** a prior's `mean`, `stddev`, and `bounds` are mappings by variable name; `Prior.variable_layout` is derived from `parameters` and not recorded.
 - **Constructors:** `time_grid(nt, dt, t0)` gives one uniform axis `timesteps`; `index_grid(axis, n)` gives one index axis; `lattice_grid(axis_names, lower, upper, n_centers)` gives uniform axes in a box.
 - **Record, not points:** a uniform axis records `(start, step, n)`, an explicit axis its points. Equality, hashing, and the grid tag `g<sha256[:8]>` come from the record.
 
@@ -37,10 +39,11 @@ Components are abstract base classes with shared code; capabilities are Protocol
 
 | Component | Main method | Capabilities |
 |---|---|---|
-| `Model` | `simulate(param, rng)` | `Recorder`, `Tagger`, `Settable` |
-| `Prior` | `sample(n_samples, rng, split)` | `Recorder`; `Tagger` if it owns a grid |
-| `DensityPrior` | `log_density(theta)` | as `Prior` |
-| `Statistics` | `summarize(state, grid)` | `Recorder` |
+| `Model` | `simulate(model_params, rng)` | `Recorder`, `Tagger`, `Settable` |
+| `Prior` | `sample(n_samples, rng, split)` | `Recorder`, `Tagger`, `Settable` |
+| `DensityPrior` | `log_density(prior_params)` | as `Prior` |
+| `VariableMap` | `apply(values)` | `Recorder`, `Tagger`, `Settable` |
+| `Statistics` | `summarize(state, grid)` | `Recorder`, `Tagger`, `Settable` |
 | `Noise` | `sample(clean, sigma, grid, rng)` | `Recorder` |
 | `SamplerConfig` | `validate()` | `Recorder` |
 
@@ -48,26 +51,30 @@ Components are abstract base classes with shared code; capabilities are Protocol
 |---|---|---|
 | `Recorder` | `record() -> dict` | spec hash, equality, sidecars, the finalize record |
 | `Tagger` | `tag() -> tuple[str, ...]` | file name tokens |
-| `Settable` | `settings()`, `with_settings(values) -> Self` | command line flags and the `[simulation]` table of an mcmc config |
+| `Settable` | `settings()`, `with_settings(values) -> Self` | command line flags and the `[settings]` table of an mcmc config |
 
-- **`Component`:** the base of the components; its `record()` records the init fields, and a field that is a `Recorder` through its own `record()`.
+- **`Component`:** the base of the components; its `record()` records the init fields, and a field that is a `Recorder` through its own `record()`. Its `settings()` describes the fields named in `setting_fields`, `with_settings` replaces them, and `tag()` gives one `{setting}{value}` token per setting.
 - **Frozen:** every component is a frozen dataclass; `check_frozen` walks a spec and its nested members, and `FactorySpec` calls it.
-- **`Model.check_sampled_variables(variables)`:** raises unless each variable of the prior is a model parameter with the same grid; `FactorySpec` calls it.
+- **Prior to model:** `FactorySpec` runs the prior's parameters through `chain_variables(prior_to_model_maps, ...)` and raises unless each result is a model parameter with the same grid; `map_to_model_params` applies the maps and fills the other model parameters with their defaults.
+- **One settings namespace:** `FactorySpec.settings()` collects the settings of the prior, the maps, the model, and the statistics and rejects a name declared twice; `FactorySpec.with_settings` routes each value to its owner.
 - **`TimeModel`:** a model on `time_grid`; its settings `nt` and `dt` (flags `--nt` and `--dt`) rebuild the grid.
 
 ## Diagram
 
 ```
- FactorySpec ──▶ Prior, Model, Statistics?
+ FactorySpec ──▶ Prior, prior_to_model_maps, Model, Statistics?
+ prior.sample ──▶ prior_params ──▶ map_to_model_params ──▶ model_params ──▶ model.simulate
 
-     Model ──▶ Grid (states)                 Prior ──▶ variables ──▶ Variable ──▶ Grid
-     simulate(param, rng)                    sample()                            axes ──▶ Axis
-     check_sampled_variables()               │
-     │                                       ├─ GaussianPrior, TruncatedGaussianPrior, LoadedParams
+     Model ──▶ Grid (states)                 Prior ──▶ parameters ──▶ Variable ──▶ Grid
+     simulate(model_params, rng)             sample()                             axes ──▶ Axis
+     │                                       ├─ GaussianPrior, TruncatedGaussianPrior, LoadedPriorParams
      └─ TimeModel  (nt, dt)                  └─ DensityPrior  log_density()
-        ├─ AR1                                   ├─ GaussianFieldPrior ──▶ Grid (field points)
-        ├─ FitzhughNagumo                        └─ RBFFieldPrior      ──▶ Grid (lattice of centers)
-        └─ Lorenz63
+        ├─ AR1                                   └─ GaussianFieldPrior ──▶ Grid (field points)
+        ├─ FitzhughNagumo
+        └─ Lorenz63                          VariableMap ──▶ inputs, outputs ──▶ Variable
+                                             apply(values)
+                                             ├─ ElementwiseMap  Exp, Abs, Affine
+                                             └─ RBFExpansion  (weights on centers ──▶ field)
 
      Statistics.summarize(state, grid)   Noise.sample(clean, sigma, grid, rng)
      ObservationOperator.observe(model, state) ──▶ (data, observed grid)
@@ -84,7 +91,7 @@ hide empty members
 skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 
-package "component" {
+package "components" {
   interface Recorder <<Protocol>> {
     + record() : dict[str, Any]
   }
@@ -101,11 +108,15 @@ package "component" {
     + help : str
   }
   abstract class Component <<ABC>> {
+    {static} setting_fields : tuple[str, ...] = ()
     + record() : dict[str, Any]
+    + settings() : Mapping[str, Setting]
+    + with_settings(values: Mapping[str, Any]) : Self
+    + tag() : tuple[str, ...]
   }
 }
 
-package "grid" {
+package "grids" {
   class Axis <<dc>> {
     + name : str
     + points : ndarray {read-only}
@@ -126,7 +137,7 @@ package "grid" {
   }
 }
 
-package "variable" {
+package "variables" {
   class Variable <<dc>> {
     + name : str
     + grid : Grid = Grid()
@@ -140,23 +151,39 @@ package "variable" {
     + unflatten(flat: ndarray) : dict[str, ndarray]
     + broadcast(values: Mapping[str, ArrayLike]) : ndarray
   }
+  abstract class VariableMap <<dc>> {
+    + {abstract} /inputs : tuple[Variable, ...]
+    + {abstract} /outputs : tuple[Variable, ...]
+    + {abstract} apply(values: Mapping[str, ndarray]) : dict[str, ndarray]
+  }
 }
 
-package "model" {
+package "variable_maps" {
+  abstract class ElementwiseMap <<dc>> {
+    + input : Variable
+    + output : str
+    + {abstract} function(values: ndarray) : ndarray
+  }
+  class "Exp, Abs, Affine" as Elementwise <<dc>>
+  class RBFExpansion <<dc>> {
+    + input : Variable
+    + output : Variable
+    + kernel : str
+    + length_scale : float
+    + normalize : bool
+    + /design : ndarray {cached}
+  }
+}
+
+package "models" {
   abstract class Model <<dc>> {
-    {static} setting_fields : tuple[str, ...] = ()
     {static} stochastic : bool = False
     + grid : Grid {kw_only}
-    + {abstract} /nominal : Mapping[str, float]
-    + /parameters : tuple[Variable, ...]
-    + {abstract} /state_names : tuple[str, ...]
-    + /state_variables : tuple[Variable, ...]
-    + /n_parameters : int
-    + /n_states : int
-    + {abstract} simulate(param: ndarray, rng: Generator) : ndarray
-    + check_sampled_variables(variables: tuple[Variable, ...])
-    + settings() : Mapping[str, Setting]
-    + with_settings(values: Mapping[str, Any]) : Self
+    + {abstract} /parameters : tuple[Variable, ...]
+    + {abstract} /defaults : Mapping[str, ArrayLike]
+    + {abstract} /states : tuple[Variable, ...]
+    + default_model_params() : ndarray
+    + {abstract} simulate(model_params: ndarray, rng: Generator) : ndarray
     + tag() : tuple[str, ...]
   }
   abstract class TimeModel <<dc>> {
@@ -166,33 +193,21 @@ package "model" {
   }
 }
 
-package "prior" {
+package "priors" {
   abstract class Prior <<dc>> {
-    + variables : tuple[Variable, ...]
+    + parameters : tuple[Variable, ...]
     + /variable_layout : VariableLayout {cached}
     + {abstract} sample(n_samples: int, rng: Generator, split: str) : ndarray
   }
   abstract class DensityPrior <<ABC>> {
-    + {abstract} log_density(theta: ndarray) : float
+    + {abstract} log_density(prior_params: ndarray) : float
   }
   class GaussianFieldPrior <<dc>> {
     + name : str
     + grid : Grid
     + mean, stddev, length_scale, nu, jitter : float
-    + variables : tuple[Variable, ...] {init=False}
+    + parameters : tuple[Variable, ...] {init=False}
     + covariance() : ndarray
-    + tag() : tuple[str, ...]
-  }
-  class RBFFieldPrior <<dc>> {
-    + name : str
-    + grid : Grid
-    + kernel : str
-    + length_scale, stddev : float
-    + weight_distribution : str
-    + variables : tuple[Variable, ...] {init=False}
-    + centers() : ndarray
-    + design(grid: Grid) : ndarray
-    + field(theta: ndarray, grid: Grid) : ndarray
     + tag() : tuple[str, ...]
   }
 }
@@ -212,10 +227,14 @@ package "values" {
   class FactorySpec <<dc>> {
     + name : str
     + prior : Prior
+    + prior_to_model_maps : tuple[VariableMap, ...] = ()
     + model : Model
     + statistics : Statistics | None
     .. accept, splits, seed, n_replicas, validation_fraction, scaling, index_selector ..
     + __post_init__()
+    + map_to_model_params(prior_params: ndarray) : ndarray
+    + settings() : dict[str, Setting]
+    + with_settings(values: Mapping[str, Any]) : FactorySpec
   }
   class ObservationOperator <<dc>> {
     + state_names : tuple[str, ...]
@@ -228,41 +247,43 @@ package "values" {
     .. sigma, theta_true, operator, noise, seed, rtol, atol ..
   }
   class McmcConfig <<dc>> {
-    + simulation : Mapping[str, Any]
-    .. observation_operator, noise, theta_true, sampler, ... ..
+    + settings : Mapping[str, Any]
+    .. observation_operator, noise, true prior params, sampler, ... ..
   }
 }
 
 Recorder <|.. Component
+Tagger <|.. Component
+Settable <|.. Component
 Recorder <|.. Grid
 Recorder <|.. Axis
 Tagger <|.. Grid
-Tagger <|.. Model
-Settable <|.. Model
-Tagger <|.. GaussianFieldPrior
-Tagger <|.. RBFFieldPrior
 
 Component <|-- Model
 Component <|-- Prior
+Component <|-- VariableMap
 Component <|-- Statistics
 Component <|-- Noise
 Model <|-- TimeModel
 Prior <|-- DensityPrior
 DensityPrior <|-- GaussianFieldPrior
-DensityPrior <|-- RBFFieldPrior
+VariableMap <|-- ElementwiseMap
+ElementwiseMap <|-- Elementwise
+VariableMap <|-- RBFExpansion
 
 FactorySpec *-- "1" Prior
+FactorySpec *-- "*" VariableMap : prior_to_model_maps
 FactorySpec *-- "1" Model
 FactorySpec *-- "0..1" Statistics
 Model *-- "1" Grid : states
 GaussianFieldPrior *-- "1" Grid : field points
-RBFFieldPrior *-- "1" Grid : centers
 Grid *-- "0..*" Axis
 Prior *-- "*" Variable
+VariableMap ..> Variable : inputs, outputs
 Variable *-- "1" Grid
 VariableLayout *-- "*" Variable
 Observation *-- "1" Grid : observed
-McmcConfig ..> Model : with_settings(simulation)
+McmcConfig ..> FactorySpec : with_settings(settings)
 
 Statistics ..> Grid : summarize(.., grid)
 Noise ..> Grid : sample(.., grid, ..)
@@ -272,9 +293,9 @@ ObservationOperator ..> Model : observe(model, state)
 
 ## Grid flow
 
-- **Command line:** `cli.run` adds one flag per setting of `spec.model.settings()` and replaces the model by `model.with_settings(values)`.
-- **Stages:** the `params` stage samples on the grids of the prior's variables; the `states` stage calls `model.simulate(param, rng)` on `model.grid`; the `stats` stage calls `statistics.summarize(state, model.grid)`.
+- **Command line:** `cli.run` adds one flag per setting of `spec.settings()` and replaces the spec by `spec.with_settings(values)`.
+- **Stages:** the `params` stage samples on the grids of the prior's parameters and writes the `prior_params` file; the `states` stage maps them with `spec.map_to_model_params` and calls `model.simulate(model_params, rng)` on `model.grid`; the `stats` stage calls `statistics.summarize(state, model.grid)`.
 - **File names:** a file carries the tags of the `Tagger` members in `STAGE_SPEC_FIELDS[stage]`, in that order.
 - **Axis files:** a stage writes one coordinate file per axis of each distinct, non-empty grid of its variables, named by the grid tag.
 - **Spec hash:** the sha256 of the records of the stage's fields, after the settings are applied.
-- **MCMC:** the `[simulation]` table is applied with `model.with_settings`; the posterior simulates on `model.grid`, and `ObservationOperator.observe` selects the observed states and strides them to the observed grid, which the noise receives.
+- **MCMC:** the `[settings]` table is applied with `spec.with_settings`; the posterior simulates on `model.grid`, and `ObservationOperator.observe` selects the observed states and strides them to the observed grid, which the noise receives.

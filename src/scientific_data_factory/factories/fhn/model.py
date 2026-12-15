@@ -9,9 +9,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from scientific_data_factory.model import TimeModel
+from scientific_data_factory.models import TimeModel
 from scientific_data_factory.ode import solve_ode
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 
 @dataclass(frozen=True)
@@ -59,20 +59,20 @@ class FitzhughNagumo(TimeModel):
         return tuple(Variable(n, self.grid) for n in ("x", "y"))
 
     @staticmethod
-    def parameters_valid(params: np.ndarray) -> np.ndarray:
+    def parameters_valid(model_params: np.ndarray) -> np.ndarray:
         """Check the stability constraints of the equilibrium point.
 
         Args:
-            params: Full parameter vectors `(alpha, beta, gamma)`, shape
+            model_params: Full parameter vectors `(alpha, beta, gamma)`, shape
                 `(..., 3)`.
 
         Returns:
-            Boolean array of shape `params.shape[:-1]`, true where
+            Boolean array of shape `model_params.shape[:-1]`, true where
             `1 - 2/3*beta < alpha < 1`, `0 < beta < 1`, and `beta < gamma**2`.
         """
-        alpha = params[..., 0]
-        beta = params[..., 1]
-        gamma = params[..., 2]
+        alpha = model_params[..., 0]
+        beta = model_params[..., 1]
+        gamma = model_params[..., 2]
         return (
             (1.0 - 2.0 / 3.0 * beta < alpha)
             & (alpha < 1.0)
@@ -81,14 +81,14 @@ class FitzhughNagumo(TimeModel):
             & (beta < gamma**2)
         )
 
-    def rhs(self, t: float, y: np.ndarray, params: np.ndarray) -> np.ndarray:
+    def rhs(self, t: float, y: np.ndarray, model_params: np.ndarray) -> np.ndarray:
         """Computes right-hand side of the FitzHugh-Nagumo equations.
 
         The system models neuron dynamics with voltage x and recovery variable y:
             dx/dt = gamma * (x - x^3/3 + y + zeta)
             dy/dt = -1/gamma * (x - alpha + beta*y)
 
-        Model parameters (params = [alpha, beta, gamma]):
+        Model parameters (model_params = [alpha, beta, gamma]):
             alpha: excitation threshold
             beta: recovery rate
             gamma: time scale separation
@@ -102,21 +102,25 @@ class FitzhughNagumo(TimeModel):
         Args:
             t: Current time (unused).
             y: Current state vector `[x, y]`.
-            params: Full parameter vector `[alpha, beta, gamma]`.
+            model_params: Full parameter vector `[alpha, beta, gamma]`.
 
         Returns:
             The time derivative `[dx/dt, dy/dt]`.
         """
         del t  # unused
-        x_dt = params[2] * (y[0] - y[0] ** 3 / 3.0 + y[1] + self.stimulus)
-        y_dt = -1.0 / params[2] * (y[0] - params[0] + params[1] * y[1])
+        x_dt = model_params[2] * (y[0] - y[0] ** 3 / 3.0 + y[1] + self.stimulus)
+        y_dt = (
+            -1.0 / model_params[2] * (y[0] - model_params[0] + model_params[1] * y[1])
+        )
         return np.array([x_dt, y_dt])
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Solve the ODE for one full parameter vector.
 
         Args:
-            params: Full parameter vector `[alpha, beta, gamma]`.
+            model_params: Full parameter vector `[alpha, beta, gamma]`.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
@@ -127,7 +131,7 @@ class FitzhughNagumo(TimeModel):
         """
         del rng  # unused
         return solve_ode(
-            rhs=lambda t, y: self.rhs(t, y, params),
+            rhs=lambda t, y: self.rhs(t, y, model_params),
             y0=np.array(self.initial_condition, dtype=np.float64),
             timesteps_eval=self.grid.points("timesteps"),
             method="BDF",

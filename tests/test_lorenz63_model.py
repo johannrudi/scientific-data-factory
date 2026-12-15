@@ -12,7 +12,7 @@ import pytest
 
 from scientific_data_factory.factories.lorenz63.factory import SPEC
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
-from scientific_data_factory.grid import time_grid
+from scientific_data_factory.grids import time_grid
 
 GRID = time_grid(50, 0.025)
 MODEL = replace(cast(Lorenz63, SPEC.model), grid=GRID)
@@ -45,7 +45,7 @@ def default_trajectory(model: Lorenz63) -> np.ndarray:
     Returns:
         Trajectory of shape `(3, *GRID.shape)`.
     """
-    return model.simulate(model.default_params, np.random.default_rng(0))
+    return model.simulate(model.default_model_params, np.random.default_rng(0))
 
 
 def test_simulate_matches_frozen_trajectory() -> None:

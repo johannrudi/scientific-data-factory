@@ -77,12 +77,12 @@ def test_finalize_is_reproducible_and_detects_tampering(
     # the scales come from rows [0, 16) of the train files
     files = dir1 / "fhn"
     scales = record["scales"]
-    params = np.load(files / "fhn_train_N20_params.npy")[:16].astype(np.float64)
+    params = np.load(files / "fhn_train_N20_prior_params.npy")[:16].astype(np.float64)
     states = np.load(files / "fhn_train_N20_states_nt250_dt0.2_gc1dbbf4c.npy")[
         :16
     ].astype(np.float64)
     for datatype, array, axis in [
-        ("params", params, (0,)),
+        ("prior_params", params, (0,)),
         ("states", states, (0, 2)),
     ]:
         scale = scales[datatype]

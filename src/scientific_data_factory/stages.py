@@ -22,7 +22,7 @@ from numpy.typing import DTypeLike
 from tqdm import tqdm
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid
+from scientific_data_factory.grids import Grid
 from scientific_data_factory.io import (
     ArrayStore,
     NpyStore,
@@ -30,11 +30,11 @@ from scientific_data_factory.io import (
     sha256_file,
     writing,
 )
-from scientific_data_factory.model import Model
+from scientific_data_factory.models import Model
 from scientific_data_factory.naming import axis_file_name, check_identifier, file_name
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.pool import process_pool
-from scientific_data_factory.prior import LoadedParams, rejection_sample
+from scientific_data_factory.priors import LoadedPriorParams, rejection_sample
 from scientific_data_factory.provenance import stage_records, stage_tag
 from scientific_data_factory.seeding import PARAMS_STAGE, STATES_STAGE, rng_for
 from scientific_data_factory.sidecar import (
@@ -46,7 +46,7 @@ from scientific_data_factory.sidecar import (
     warn_git_state,
 )
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variable import VariableLayout
+from scientific_data_factory.variables import VariableLayout
 
 _RULE_WIDTH = 60
 
@@ -69,7 +69,7 @@ class RunConfig:
             `n_samples * n_replicas` rows.
         seed: Base seed.
         save_dir: Root directory of the generated files.
-        dtype: Dtype of the saved `params`, `states`, and `stats`.
+        dtype: Dtype of the saved `prior_params`, `states`, and `stats`.
         dry_run: Print the config and paths only, compute nothing.
         store: Array store used for reading and writing.
         block_rows: Number of rows per written block.
@@ -132,8 +132,8 @@ def _path(
     return factory_dir(runconfig.save_dir, spec) / name
 
 
-def params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Return the path of the `params` file.
+def prior_params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
+    """Return the path of the `prior_params` file, the output of the `params` stage.
 
     Args:
         spec: Factory spec.
@@ -145,7 +145,7 @@ def params_path(spec: FactorySpec, runconfig: RunConfig) -> Path:
     return _path(
         spec,
         runconfig,
-        "params",
+        "prior_params",
         tag=stage_tag(spec, "params"),
         split=runconfig.split,
         n_samples=runconfig.n_samples,
@@ -332,14 +332,14 @@ def _create_command(spec: FactorySpec, runconfig: RunConfig, stage: str) -> str:
     if runconfig.seed != spec.seed:
         command += f" --seed {runconfig.seed}"
     command += f" --save-dir {shlex.quote(str(runconfig.save_dir))}"
-    for name, setting in spec.model.settings().items():
+    for name, setting in spec.settings().items():
         value = setting.default
         text = f"{value:g}" if isinstance(value, float) else str(value)
         command += f" --{name.replace('_', '-')} {shlex.quote(text)}"
     prior = spec.prior
     if (
         stage == "params"
-        and isinstance(prior, LoadedParams)
+        and isinstance(prior, LoadedPriorParams)
         and runconfig.split in prior.param_files
     ):
         command += (
@@ -548,7 +548,7 @@ def _seed_info(runconfig: RunConfig, stage: int, rule: str) -> dict[str, Any]:
 
 
 def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
-    """Draw the sampled params of a split and save them in the `params` file.
+    """Draw the prior params of a split and save them in the `prior_params` file.
 
     The `n_samples` distinct rows come from one generator per split and do not
     depend on `n_replicas`. Each row is repeated `n_replicas` times in
@@ -561,19 +561,19 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
     The coordinate files of the axes of the prior's grids are written too.
 
     Returns:
-        The path of the `params` file.
+        The path of the `prior_params` file.
 
     Raises:
         ValueError: If the prior returns an array of the wrong shape.
     """
     stage_desc = f"{spec.name} {runconfig.split} params"
 
-    out_path = params_path(spec, runconfig)
+    out_path = prior_params_path(spec, runconfig)
     grids = stage_grids(spec, "params")
     axis_out = [p for g in grids for p in axis_paths(spec, runconfig, g).values()]
     inputs: list[Path] = []
     if (
-        isinstance(spec.prior, LoadedParams)
+        isinstance(spec.prior, LoadedPriorParams)
         and runconfig.split in spec.prior.param_files
     ):
         inputs.append(spec.prior.param_files[runconfig.split])
@@ -588,17 +588,17 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     with tqdm(total=runconfig.n_samples, desc=stage_desc) as bar:
         if accept is None:
-            sampled_params = prior.sample(runconfig.n_samples, rng, runconfig.split)
+            prior_params = prior.sample(runconfig.n_samples, rng, runconfig.split)
             bar.update(runconfig.n_samples)
         else:
 
             def accept_with_bar_update(rows: np.ndarray) -> np.ndarray:
-                """Return the acceptance mask of the completed rows and count them."""
-                mask = np.asarray(accept(spec.complete_params(rows)), dtype=bool)
+                """Return the acceptance mask of the mapped rows and count them."""
+                mask = np.asarray(accept(spec.map_to_model_params(rows)), dtype=bool)
                 bar.update(int(mask.sum()))
                 return mask
 
-            sampled_params = rejection_sample(
+            prior_params = rejection_sample(
                 lambda n: prior.sample(n, rng, runconfig.split),
                 accept_with_bar_update,
                 runconfig.n_samples,
@@ -606,18 +606,16 @@ def generate_params(spec: FactorySpec, runconfig: RunConfig) -> Path:
 
     variable_layout = prior.variable_layout
     expected = (runconfig.n_samples, variable_layout.flat_size)
-    if sampled_params.shape != expected:
+    if prior_params.shape != expected:
         raise ValueError(
-            f"factory {spec.name!r}: prior returned shape {sampled_params.shape}, "
+            f"factory {spec.name!r}: prior returned shape {prior_params.shape}, "
             f"expected {expected}"
         )
-    out = np.repeat(sampled_params, runconfig.n_replicas, axis=0).astype(
-        runconfig.dtype
-    )
+    out = np.repeat(prior_params, runconfig.n_replicas, axis=0).astype(runconfig.dtype)
 
     sidecar_config = _sidecar_config(spec, runconfig, "params")
     sources: list[dict[str, str]] = []
-    if isinstance(prior, LoadedParams):
+    if isinstance(prior, LoadedPriorParams):
         # record the loaded file, the only input of this stage
         loaded = prior.param_files[runconfig.split].resolve()
         entry = {"file": str(loaded), "sha256": sha256_file(loaded)}
@@ -657,9 +655,9 @@ def _try_simulate(
     Returns:
         The trajectory, or `None` if the model raised `SimulationError`.
     """
-    params, rng = task
+    model_params, rng = task
     try:
-        return np.asarray(model.simulate(params, rng))
+        return np.asarray(model.simulate(model_params, rng))
     except SimulationError:
         return None
 
@@ -683,16 +681,16 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         The path of the `states` file.
 
     Raises:
-        FileNotFoundError: If the `params` file is missing.
-        ProvenanceError: If the `params` sidecar is missing, the file changed
+        FileNotFoundError: If the `prior_params` file is missing.
+        ProvenanceError: If the `prior_params` sidecar is missing, the file changed
             after it was written, or its `params` spec hash, seed, or `n_replicas`
             differs from this run.
-        ValueError: If the `params` file or a trajectory has the wrong shape.
+        ValueError: If the `prior_params` file or a trajectory has the wrong shape.
         SimulationError: If any trajectory failed or is not finite.
     """
     stage_desc = f"{spec.name} {runconfig.split} states"
 
-    in_path = params_path(spec, runconfig)
+    in_path = prior_params_path(spec, runconfig)
     out_path = states_path(spec, runconfig)
     grids = stage_grids(spec, "states")
     axis_out = [p for g in grids for p in axis_paths(spec, runconfig, g).values()]
@@ -702,7 +700,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     prov = Provenance.start(spec)
     sidecar_config = _sidecar_config(spec, runconfig, "states")
 
-    sampled_params = _open_input(
+    prior_params = _open_input(
         spec, runconfig, in_path, "params", n_rows=runconfig.n_rows
     )
     params_sidecar = _checked_input(
@@ -715,12 +713,12 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
     )
     params_input = _input_entry(in_path, params_sidecar)
     flat_size = spec.prior.variable_layout.flat_size
-    if sampled_params.ndim != 2 or sampled_params.shape[1] != flat_size:
+    if prior_params.ndim != 2 or prior_params.shape[1] != flat_size:
         raise ValueError(
-            f"params file {in_path} has shape {sampled_params.shape}, expected "
+            f"prior_params file {in_path} has shape {prior_params.shape}, expected "
             f"({runconfig.n_rows}, {flat_size})"
         )
-    params = spec.complete_params(sampled_params)
+    model_params = spec.map_to_model_params(prior_params)
     grid = spec.model.grid
     n_rows = runconfig.n_rows
     n_state_vars = len(spec.model.states)
@@ -743,7 +741,7 @@ def generate_states(spec: FactorySpec, runconfig: RunConfig) -> Path:
         )
         for i_glo in range(n_rows)
     )
-    tasks = zip(params, rngs)
+    tasks = zip(model_params, rngs)
     simulate = partial(_try_simulate, spec.model)
 
     with (

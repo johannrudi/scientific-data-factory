@@ -22,7 +22,7 @@ from scientific_data_factory.provenance import (
     software_info,
     stage_spec_hashes,
 )
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"
 SCHEMA_VERSION = 1

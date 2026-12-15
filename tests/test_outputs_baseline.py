@@ -53,7 +53,7 @@ RUN_NAME = "check"
 # changes their last bits, while stride 10 gives the same 2.0 * k
 MCMC_CONFIG = """\
 [observation]
-true_sampled_params = { alpha = 0.7, beta = 0.8 }
+true_prior_params = { alpha = 0.7, beta = 0.8 }
 state_names = ["x"]
 stride = 3
 noise = "ar1"
@@ -61,7 +61,7 @@ noise_level = 0.05
 rho = 0.7
 seed = 0
 
-[simulation]
+[settings]
 nt = 200
 dt = 0.2
 
@@ -80,16 +80,16 @@ LOGPOST_SAMPLED_PARAMS = ((0.7, 0.8), (0.5, 0.6))
 # the file names follow plan 2026.009: the model's settings and its grid tag
 FROZEN_FILE_NAMES: dict[str, list[str]] = {
     "ar1": [
-        "ar1_test_N4_R2_params.json",
-        "ar1_test_N4_R2_params.npy",
+        "ar1_test_N4_R2_prior_params.json",
+        "ar1_test_N4_R2_prior_params.npy",
         "ar1_test_N4_R2_states_nvars1_nt100_dt0.2_g79f59248.json",
         "ar1_test_N4_R2_states_nvars1_nt100_dt0.2_g79f59248.npy",
         "ar1_timesteps_g79f59248.json",
         "ar1_timesteps_g79f59248.npy",
     ],
     "fhn": [
-        "fhn_test_N4_params.json",
-        "fhn_test_N4_params.npy",
+        "fhn_test_N4_prior_params.json",
+        "fhn_test_N4_prior_params.npy",
         "fhn_test_N4_states_nt100_dt0.2_g79f59248.json",
         "fhn_test_N4_states_nt100_dt0.2_g79f59248.npy",
         "fhn_test_N4_stats_nt100_dt0.2_g79f59248.json",
@@ -98,8 +98,8 @@ FROZEN_FILE_NAMES: dict[str, list[str]] = {
         "fhn_timesteps_g79f59248.npy",
     ],
     "lorenz63": [
-        "lorenz63_test_N4_params.json",
-        "lorenz63_test_N4_params.npy",
+        "lorenz63_test_N4_prior_params.json",
+        "lorenz63_test_N4_prior_params.npy",
         "lorenz63_test_N4_states_nt100_dt0.025_gaa80981a.json",
         "lorenz63_test_N4_states_nt100_dt0.025_gaa80981a.npy",
         "lorenz63_timesteps_gaa80981a.json",

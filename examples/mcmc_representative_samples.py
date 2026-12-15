@@ -7,7 +7,7 @@
 The script works for any factory whose data set has a record with a
 `representative` index set for the subset. The factory is read from the
 record of the data set (its `factory` entry), so it always matches the data.
-The base config must have exactly one single-line `true_sampled_params = { ... }`,
+The base config must have exactly one single-line `true_prior_params = { ... }`,
 whose names are the parameter names of the data set; its values are replaced
 per point.
 
@@ -20,12 +20,12 @@ Prepare (default):
 - read the representative points from the record of the data set
   (`index_sets[subset]["representative"]["rows"]`) and the params file of the
   split that holds the subset
-- check that the base config has one `true_sampled_params` line, that it is a valid
+- check that the base config has one `true_prior_params` line, that it is a valid
   config of the factory (as `data-factory <factory> mcmc` reads it), and that
   the factory's prior has the parameter names of the data set
 - write one config per point to `<save-dir>/<factory>/configs/{run_prefix}{row}.toml`,
-  the base TOML with only the `true_sampled_params` line replaced; the config's stem is
-  the run name, so every run's sidecar records the `true_sampled_params` that it used
+  the base TOML with only the `true_prior_params` line replaced; the config's stem is
+  the run name, so every run's sidecar records the `true_prior_params` that it used
 - write the list of the config paths, one per line, to
   `<save-dir>/<factory>/configs/{run_prefix}_list.txt`
 - write the index `{factory}_mcmc_{run_prefix}_index.json` in
@@ -70,7 +70,7 @@ from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.mcmc import RHAT_WARN, load_mcmc_config
 
-TRUE_SAMPLED_PARAMS_LINE = re.compile(r"^true_sampled_params\s*=.*$", re.MULTILINE)
+TRUE_PRIOR_PARAMS_LINE = re.compile(r"^true_prior_params\s*=.*$", re.MULTILINE)
 
 # arguments required per mode, by their attribute names
 REQUIRED_ARGS = {
@@ -95,7 +95,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--base-config",
         type=Path,
-        help="base TOML config; its true_sampled_params line is replaced per point "
+        help="base TOML config; its true_prior_params line is replaced per point "
         "(required to prepare and for --print n_processes)",
     )
     parser.add_argument(
@@ -189,7 +189,7 @@ def read_representative_points(
 
     Returns:
         The parameter names, the absolute rows in the split's params file, and
-        the sampled params at those rows, shape `(n_points, n_sampled_params)`.
+        the prior params at those rows, shape `(n_points, n_prior_params)`.
 
     Raises:
         KeyError: If the record has no such subset or no representative set.
@@ -202,7 +202,7 @@ def read_representative_points(
 
     # load the params of the split and the names of their columns
     params_file = data_dir / record["artifacts"][split]["params"]["file"]
-    sampled_params = np.load(params_file)
+    prior_params = np.load(params_file)
     sidecar = json.loads(params_file.with_suffix(".json").read_text())
     names = []
     for column in sidecar["columns"]:
@@ -213,24 +213,24 @@ def read_representative_points(
             if column["grid"]["axes"]:
                 raise ValueError(f"parameter {column['name']} is not a scalar")
             names.append(column["name"])
-    return names, rows, sampled_params[rows]
+    return names, rows, prior_params[rows]
 
 
-def format_true_sampled_params(names: list[str], sampled_params: np.ndarray) -> str:
-    """Format sampled params as the TOML `true_sampled_params` line.
+def format_true_prior_params(names: list[str], prior_params: np.ndarray) -> str:
+    """Format prior params as the TOML `true_prior_params` line.
 
     Args:
         names: Parameter names.
-        sampled_params: Sampled params, shape `(n_sampled_params,)`.
+        prior_params: Prior params, shape `(n_prior_params,)`.
 
     Returns:
-        The line `true_sampled_params = { name = value, ... }`, with TOML floats.
+        The line `true_prior_params = { name = value, ... }`, with TOML floats.
     """
     # repr of a python float is a valid toml float and round-trips exactly
     entries = ", ".join(
-        f"{name} = {float(value)!r}" for name, value in zip(names, sampled_params)
+        f"{name} = {float(value)!r}" for name, value in zip(names, prior_params)
     )
-    return f"true_sampled_params = {{ {entries} }}"
+    return f"true_prior_params = {{ {entries} }}"
 
 
 def check_base_config(
@@ -246,17 +246,17 @@ def check_base_config(
         names: Parameter names of the data set.
 
     Raises:
-        ValueError: If the base has not exactly one `true_sampled_params` line,
+        ValueError: If the base has not exactly one `true_prior_params` line,
             `load_mcmc_config` rejects it, or the prior's parameters differ from
             the parameter names of the data set.
     """
-    n = len(TRUE_SAMPLED_PARAMS_LINE.findall(base_text))
+    n = len(TRUE_PRIOR_PARAMS_LINE.findall(base_text))
     if n != 1:
         raise ValueError(
-            f"{base_config}: needs exactly one single-line true_sampled_params, found {n}"
+            f"{base_config}: needs exactly one single-line true_prior_params, found {n}"
         )
 
-    # check the whole config as every run does, true_sampled_params names included
+    # check the whole config as every run does, true_prior_params names included
     load_mcmc_config(base_config, spec)
 
     # check that the data set was generated with the prior of the spec
@@ -269,18 +269,18 @@ def check_base_config(
 
 
 def write_point_config(base_text: str, line: str, path: Path) -> None:
-    """Write the config of one point, the base text with a new true_sampled_params line.
+    """Write the config of one point, the base text with a new true_prior_params line.
 
     Args:
         base_text: Content of the base config file, checked by
             `check_base_config`.
-        line: The `true_sampled_params` line of the point.
+        line: The `true_prior_params` line of the point.
         path: Path of the config file to write.
 
     Raises:
         FileExistsError: If the file exists with other content.
     """
-    text = TRUE_SAMPLED_PARAMS_LINE.sub(line, base_text, count=1)
+    text = TRUE_PRIOR_PARAMS_LINE.sub(line, base_text, count=1)
     # keep an existing config, which earlier outputs may record
     if path.exists():
         if path.read_text() != text:
@@ -315,7 +315,7 @@ def prepare(
         run_dir: Directory of the runs, `<save-dir>/<factory>`.
         index_path: Path of the index file.
     """
-    names, rows, sampled_params = read_representative_points(
+    names, rows, prior_params = read_representative_points(
         args.data_dir, record, args.subset
     )
     base_text = args.base_config.read_text()
@@ -324,18 +324,16 @@ def prepare(
     config_dir = run_dir / "configs"
     config_dir.mkdir(parents=True, exist_ok=True)
     points = []
-    for row, point_params in zip(rows, sampled_params):
+    for row, point_params in zip(rows, prior_params):
         run_name = f"{args.run_prefix}{row}"
         config = config_dir / f"{run_name}.toml"
         write_point_config(
-            base_text, format_true_sampled_params(names, point_params), config
+            base_text, format_true_prior_params(names, point_params), config
         )
         points.append(
             {
                 "row": row,
-                "true_sampled_params": dict(
-                    zip(names, (float(v) for v in point_params))
-                ),
+                "true_prior_params": dict(zip(names, (float(v) for v in point_params))),
                 "run_name": run_name,
                 "config": str(config),
             }
@@ -421,12 +419,12 @@ def summary_row(point: dict[str, Any]) -> list[str]:
     """
     cells = [point["run_name"], str(point["row"]), point["status"]]
     if point["status"] != "complete":
-        for true in point["true_sampled_params"].values():
+        for true in point["true_prior_params"].values():
             cells += [format_number(true)] + ["-"] * 5
         return cells + ["-", "-", ""]
     diagnostics = point["diagnostics"]
     rhat = diagnostics["split_rhat"]
-    for j, true in enumerate(point["true_sampled_params"].values()):
+    for j, true in enumerate(point["true_prior_params"].values()):
         cells += [
             format_number(true),
             format_number(point["mean"][j]),
@@ -461,7 +459,7 @@ def format_summary(index: dict[str, Any]) -> str:
         and one table line per run.
     """
     points = index["points"]
-    names = list(points[0]["true_sampled_params"]) if points else []
+    names = list(points[0]["true_prior_params"]) if points else []
     header = ["run", "row", "status"]
     for name in names:
         header += [f"{name}_{c}" for c in ("true", "mean", "std", "rhat", "ess", "tau")]

@@ -2,23 +2,33 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Named variables on grids and their layout in a flat vector.
+"""Named variables on grids, their layout in a flat vector, and maps between them.
 
 A `Variable` is one named quantity with one or more values that are supported on a grid.
 `Variable(name)` is a scalar where the grid is empty.
 
 A `VariableLayout` concatenates variables in order, each flattened in C row-major
 order, into a flat vector of length `flat_size`.
+
+A `VariableMap` maps the values of named variables to the values of new named variables.
+The concrete maps live in `variable_maps`. Variable maps can be chained; only a subset
+of the variables can be named, and every other variable passes through unchanged.
 """
 
-from collections.abc import Mapping
+from abc import abstractmethod
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
 
-from scientific_data_factory.grid import Grid
+from scientific_data_factory.components import Component
+from scientific_data_factory.grids import Grid
+
+# --------------------------------------
+# Variable & VariableLayout
+# --------------------------------------
 
 
 @dataclass(frozen=True)
@@ -202,3 +212,119 @@ class VariableLayout:
             array = value.reshape(value.shape + (1,) * len(shape))
             expanded[v.name] = np.broadcast_to(array, value.shape + shape)
         return self.flatten(expanded)
+
+
+# --------------------------------------
+# VariableMap Interface
+# --------------------------------------
+
+
+@dataclass(frozen=True)
+class VariableMap(Component):
+    """Deterministic map from the values of input variables to output variables.
+
+    Values are arrays of shape `(..., *grid.shape)` by variable name, with the
+    same leading axes for every variable, so one call maps a batch of rows.
+    """
+
+    @property
+    @abstractmethod
+    def inputs(self) -> tuple[Variable, ...]:
+        """Variables the map consumes, at least one, with unique names."""
+
+    @property
+    @abstractmethod
+    def outputs(self) -> tuple[Variable, ...]:
+        """Variables the map produces, at least one, with unique names."""
+
+    # TODO: should the "apply" method rather be "__call__"?
+    @abstractmethod
+    def apply(self, values: Mapping[str, np.ndarray]) -> dict[str, np.ndarray]:
+        """Map the values of the inputs to the values of the outputs.
+
+        Args:
+            values: Array of shape `(..., *grid.shape)` per input name.
+
+        Returns:
+            Array of shape `(..., *grid.shape)` per output name, with the
+            leading axes of the inputs.
+        """
+
+
+def chain_variables(
+    maps: Sequence[VariableMap], variables: Sequence[Variable]
+) -> tuple[Variable, ...]:
+    """Check a chain of maps and return the variables after its last map.
+
+    Each map consumes its inputs and adds its outputs; every other variable
+    passes through. An output takes a name that no variable before it had, so
+    a name means one quantity along the chain.
+
+    Args:
+        maps: The maps, in the order they are applied.
+        variables: Variables before the first map.
+
+    Returns:
+        The variables after the last map: the passed-through variables in
+        their order, then the outputs in the order of the maps.
+
+    Raises:
+        ValueError: If a map has no valid layout of inputs or outputs, needs an
+            input that is missing or has another grid, or reuses a name.
+    """
+    current = {v.name: v for v in VariableLayout(tuple(variables)).variables}
+    seen = set(current)
+    for i, m in enumerate(maps):
+        what = f"map {i} ({type(m).__name__})"
+        try:
+            VariableLayout(m.inputs)
+            VariableLayout(m.outputs)
+        except ValueError as err:
+            raise ValueError(f"{what}: {err}") from err
+        for v in m.inputs:
+            if v.name not in current:
+                raise ValueError(
+                    f"{what} needs the input {v.name!r}; available: {list(current)}"
+                )
+            if current[v.name].grid != v.grid:
+                raise ValueError(
+                    f"{what} needs {v.name!r} on the grid ({v.grid.describe()}), "
+                    f"got the grid ({current[v.name].grid.describe()})"
+                )
+        for v in m.inputs:
+            del current[v.name]
+        for v in m.outputs:
+            if v.name in seen:
+                raise ValueError(
+                    f"{what} output {v.name!r} reuses a name of the chain; "
+                    f"used: {sorted(seen)}"
+                )
+            seen.add(v.name)
+            current[v.name] = v
+    return tuple(current.values())
+
+
+def apply_maps(
+    maps: Sequence[VariableMap], values: Mapping[str, np.ndarray]
+) -> dict[str, np.ndarray]:
+    """Apply a chain of maps to values by variable name.
+
+    The chain is checked by `chain_variables` beforehand.
+
+    Args:
+        maps: The maps, in the order they are applied.
+        values: Array of shape `(..., *grid.shape)` per variable name.
+
+    Returns:
+        The values after the last map: the passed-through values, then the
+        outputs in the order of the maps.
+    """
+    current = dict(values)
+    for m in maps:
+        outputs = m.apply({v.name: current.pop(v.name) for v in m.inputs})
+        names = [v.name for v in m.outputs]
+        assert sorted(outputs) == sorted(names), (
+            f"expected the outputs {names} of {type(m).__name__}, got {list(outputs)}"
+        )
+        current.update({name: outputs[name] for name in names})
+    return current

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from scientific_data_factory.components import Component
-from scientific_data_factory.grid import Grid
+from scientific_data_factory.grids import Grid
 
 
 class Noise(Component):

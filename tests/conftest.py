@@ -13,11 +13,11 @@ import pytest
 
 from scientific_data_factory import factories
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, time_grid
-from scientific_data_factory.model import TimeModel
-from scientific_data_factory.prior import GaussianPrior, LoadedParams
+from scientific_data_factory.grids import Grid, time_grid
+from scientific_data_factory.models import TimeModel
+from scientific_data_factory.priors import GaussianPrior, LoadedPriorParams
 from scientific_data_factory.statistics import Statistics
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 TOY_GRID = time_grid(20, 0.5)
 
@@ -46,12 +46,14 @@ class ToyModel(TimeModel):
         """Return one state variable per `n_vars` on the model's grid."""
         return tuple(Variable(f"v{i}", self.grid) for i in range(self.n_vars))
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return `a + b * t` plus standard normal noise per state variable."""
         timesteps = self.grid.points("timesteps")
         return (
-            params[0]
-            + params[1] * timesteps
+            model_params[0]
+            + model_params[1] * timesteps
             + rng.normal(size=(self.n_vars, len(timesteps)))
         )
 
@@ -63,10 +65,12 @@ class DeterministicToyModel(ToyModel):
     setting_fields: ClassVar[tuple[str, ...]] = ()
     stochastic: ClassVar[bool] = False
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return `a + b * t` per state variable."""
         timesteps = self.grid.points("timesteps")
-        line = params[0] + params[1] * timesteps
+        line = model_params[0] + model_params[1] * timesteps
         return np.broadcast_to(line, (self.n_vars, len(timesteps))).copy()
 
 
@@ -126,7 +130,7 @@ def loaded_spec() -> FactorySpec:
     """Return the toy factory with loaded parameters."""
     return FactorySpec(
         name="toyloaded",
-        prior=LoadedParams(
+        prior=LoadedPriorParams(
             (Variable("a"), Variable("b")), {"test": Path("missing.npy")}
         ),
         model=ToyModel(),

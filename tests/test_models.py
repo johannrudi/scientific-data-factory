@@ -16,9 +16,9 @@ from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
-from scientific_data_factory.grid import Grid, time_grid
-from scientific_data_factory.model import Model
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import Grid, time_grid
+from scientific_data_factory.models import Model
+from scientific_data_factory.variables import Variable
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,9 @@ class SettingModel(Model):
         """Return one state per `nvars` on the model's grid."""
         return tuple(Variable(f"v{i}", self.grid) for i in range(self.nvars))
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((self.nvars, *self.grid.shape))
 
@@ -80,7 +82,9 @@ class DeclaredModel(Model):
         """Return the declared states."""
         return self.declared_states
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((len(self.states), *self.grid.shape))
 
@@ -131,14 +135,14 @@ def test_declarations_of_the_factory_models() -> None:
     assert (len(ToyModel().parameters), len(ToyModel().states)) == (2, 1)
 
 
-def test_default_params() -> None:
+def test_default_model_params() -> None:
     """Check that each default broadcasts to its grid, in the parameters' layout."""
     np.testing.assert_array_equal(
-        FitzhughNagumo(grid=TIME_GRID).default_params, [0.7, 0.8, 3.0]
+        FitzhughNagumo(grid=TIME_GRID).default_model_params, [0.7, 0.8, 3.0]
     )
-    np.testing.assert_array_equal(ToyModel().default_params, [1.0, *[0.0] * 6])
+    np.testing.assert_array_equal(ToyModel().default_model_params, [1.0, *[0.0] * 6])
     model = DeclaredModel(declared_defaults=(("w", (1.0, 2.0, 3.0)), ("a", 2.0)))
-    params = model.default_params
+    params = model.default_model_params
     np.testing.assert_array_equal(params, [2.0, 1.0, 2.0, 3.0, 1.0, 2.0, 3.0])
     assert params.dtype == np.float64
     assert not params.flags.writeable
@@ -171,14 +175,14 @@ def test_statistics_count() -> None:
 def test_settings_of_fields_and_time_grid() -> None:
     """Check the settings of plain fields and of a time model."""
     assert SettingModel().settings() == {
-        "nvars": Setting(int, 1, "model setting nvars"),
-        "step": Setting(float, 0.5, "model setting step"),
+        "nvars": Setting(int, 1, "setting nvars of SettingModel"),
+        "step": Setting(float, 0.5, "setting step of SettingModel"),
     }
     settings = AR1(n_vars=3, grid=TIME_GRID).settings()
     assert list(settings) == ["n_vars", "nt", "dt"]
     assert [s.default for s in settings.values()] == [3, 2000, 0.2]
     assert [s.type for s in settings.values()] == [int, int, float]
-    with pytest.raises(TypeError, match="'shape' has type tuple"):
+    with pytest.raises(TypeError, match="'shape' of TupleSettingModel has type tuple"):
         TupleSettingModel().settings()
 
 
@@ -189,7 +193,7 @@ def test_with_settings() -> None:
     changed = model.with_settings({"nt": 4, "n_vars": 2})
     assert changed == AR1(n_vars=2, grid=time_grid(4, 0.5, t0=1.0))
     assert model.with_settings({}) == model
-    with pytest.raises(ValueError, match=r"unknown model settings \['Nt'\]"):
+    with pytest.raises(ValueError, match=r"unknown settings \['Nt'\] of AR1"):
         model.with_settings({"Nt": 4})
 
 

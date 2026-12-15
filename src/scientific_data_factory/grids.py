@@ -305,6 +305,9 @@ def time_grid(nt: int, dt: float, t0: float = 0.0) -> Grid:
     return Grid((uniform_axis("timesteps", t0, dt, nt),))
 
 
+# TODO: rename to time_grid_settings
+
+
 def time_settings(grid: Grid) -> tuple[int, float, float] | None:
     """Return `(nt, dt, t0)` of a grid made by `time_grid`.
 
@@ -319,6 +322,9 @@ def time_settings(grid: Grid) -> tuple[int, float, float] | None:
         return None
     t0, dt, nt = grid.axes[0].uniform
     return nt, dt, t0
+
+
+# TODO: relation of the following function to other code is unclear
 
 
 def index_grid(axis: str, n: int) -> Grid:
@@ -379,3 +385,25 @@ def lattice_grid(
         else:
             axes.append(uniform_axis(name, lo, (hi - lo) / (n - 1), n))
     return Grid(tuple(axes))
+
+
+# TODO: relation of the following function to other code is unclear
+
+
+def coordinates(grid: Grid, axis_names: Sequence[str]) -> np.ndarray:
+    """Return the coordinates of the grid points over some axes in C order.
+
+    Args:
+        grid: Grid whose points are listed.
+        axis_names: Names of the axes, in the order of the coordinates.
+
+    Returns:
+        Float64 array of shape `(n_points, len(axis_names))`, with
+        `n_points` the product of the sizes of the named axes; the last axis
+        varies fastest.
+
+    Raises:
+        KeyError: If `grid` has no axis of one of the names.
+    """
+    mesh = np.meshgrid(*(grid.points(n) for n in axis_names), indexing="ij")
+    return np.stack([m.ravel() for m in mesh], axis=-1)

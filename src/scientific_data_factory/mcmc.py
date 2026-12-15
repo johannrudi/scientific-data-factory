@@ -12,12 +12,12 @@ axis, the observation, the log posterior, and the chain with their sidecars.
 `prepare_mcmc` runs every check that needs no sampling, so usage errors
 surface before the sampler starts; `execute_mcmc` raises only runtime errors.
 
-The config file is TOML with the tables `[observation]`, `[simulation]`
-(optional, any subset of the model's settings, the `--` flags of the stages),
+The config file is TOML with the tables `[observation]`, `[settings]`
+(optional, any subset of the spec's settings, the `--` flags of the stages),
 and `[sampler]`::
 
     [observation]
-    true_sampled_params = { alpha = 0.4, beta = 0.4 }
+    true_prior_params = { alpha = 0.4, beta = 0.4 }
     state_names = ["x"]
     stride = 10
     noise = "ar1"
@@ -25,7 +25,7 @@ and `[sampler]`::
     rho = 0.7
     seed = 0
 
-    [simulation]
+    [settings]
     nt = 2000
     dt = 0.2
 
@@ -39,10 +39,10 @@ and `[sampler]`::
 
 `stride` is an integer for a grid with one axis, or a table of strides per
 axis, for example `stride = { qt = 2 }`; an axis not listed has stride 1.
-Each `true_sampled_params` entry is a float for a scalar parameter, a nested
+Each `true_prior_params` entry is a float for a scalar parameter, a nested
 array of floats of the parameter's shape, or `{ file = "<path>" }`, a `.npy`
 file relative to the config file, for example
-`true_sampled_params = { a = 0.4, f = { file = "f.npy" } }`.
+`true_prior_params = { a = 0.4, f = { file = "f.npy" } }`.
 """
 
 import dataclasses
@@ -82,14 +82,17 @@ from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import Provenance, sidecar_path
 from scientific_data_factory.stages import _print_block
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variables import Variable, VariableLayout
 
 NOISE_NAMES = ("gaussian", "ar1")
 RHAT_WARN = 1.1
 
-_TOP_KEYS = ("observation", "simulation", "sampler")
+# TODO: settings is not a meaningful choice of a name
+# TODO: the const's below to verify config names in a toml file seem ad-hoc and hacky
+
+_TOP_KEYS = ("observation", "settings", "sampler")
 _OBSERVATION_KEYS = (
-    "true_sampled_params",
+    "true_prior_params",
     "state_names",
     "stride",
     "noise",
@@ -106,8 +109,8 @@ _REPRODUCIBLE = "the observation seed with this config reproduces this file exac
 # --------------------------------------
 
 
-class TrueSampledParamsFile(NamedTuple):
-    """The `.npy` file a `true_sampled_params` entry was read from.
+class TruePriorParamsFile(NamedTuple):
+    """The `.npy` file a `true_prior_params` entry was read from.
 
     Attributes:
         path: Path of the file, relative to the working directory.
@@ -125,33 +128,31 @@ class McmcConfig:
     Attributes:
         observation_operator: Observed state variables and strides.
         noise: Noise model of the manufactured observation.
-        true_sampled_params: True sampled params in the flat layout of
+        true_prior_params: True prior params in the flat layout of
             `spec.prior.parameters`.
         observation_seed: Seed of the observation noise.
         sampler: Sampler config; its type selects the package.
         n_steps: Number of steps per chain.
         sampler_seed: Seed of the initial points and of the sampler.
         n_processes: Number of processes of the sampler.
-        true_sampled_params_files: The file of each `true_sampled_params`
+        true_prior_params_files: The file of each `true_prior_params`
             entry read from a `.npy` file, by parameter name.
-        simulation: Model settings of the `[simulation]` table, applied with
-            `spec.model.with_settings`; empty keeps the model of the spec.
+        settings: Settings of the `[settings]` table, applied with
+            `spec.with_settings`; empty keeps the spec.
     """
 
     observation_operator: ObservationOperator
     noise: Noise
-    true_sampled_params: tuple[float, ...]
+    true_prior_params: tuple[float, ...]
     observation_seed: int
     sampler: SamplerConfig
     n_steps: int
     sampler_seed: int
     n_processes: int = 1
-    true_sampled_params_files: Mapping[str, TrueSampledParamsFile] = dataclasses.field(
+    true_prior_params_files: Mapping[str, TruePriorParamsFile] = dataclasses.field(
         default_factory=dict
     )
-    simulation: Mapping[str, int | float | str] = dataclasses.field(
-        default_factory=dict
-    )
+    settings: Mapping[str, int | float | str] = dataclasses.field(default_factory=dict)
 
 
 def _describe(value: Any) -> str:
@@ -369,10 +370,10 @@ def _read_nested_floats(
     ]
 
 
-def _read_true_sampled_params_file(
+def _read_true_prior_params_file(
     reader: _ConfigReader, table: dict[str, Any], key: str, variable: Variable
-) -> tuple[np.ndarray, TrueSampledParamsFile]:
-    """Read the `.npy` file of a `{ file = "<path>" }` entry of `true_sampled_params`.
+) -> tuple[np.ndarray, TruePriorParamsFile]:
+    """Read the `.npy` file of a `{ file = "<path>" }` entry of `true_prior_params`.
 
     The file is read once; the values and the sha256 come from the same bytes.
 
@@ -408,23 +409,23 @@ def _read_true_sampled_params_file(
             f"{path} has shape {array.shape}, expected {variable.grid.shape} of variable "
             f"{variable.name!r}",
         )
-    return array.astype(np.float64), TrueSampledParamsFile(
+    return array.astype(np.float64), TruePriorParamsFile(
         path, hashlib.sha256(data).hexdigest()
     )
 
 
-def _read_true_sampled_params(
+def _read_true_prior_params(
     reader: _ConfigReader, value: Any, spec: FactorySpec
-) -> tuple[tuple[float, ...], dict[str, TrueSampledParamsFile]]:
-    """Read `observation.true_sampled_params`, one entry per prior parameter.
+) -> tuple[tuple[float, ...], dict[str, TruePriorParamsFile]]:
+    """Read `observation.true_prior_params`, one entry per prior parameter.
 
     Args:
         reader: Reader of the config file.
-        value: Parsed `true_sampled_params` table.
+        value: Parsed `true_prior_params` table.
         spec: Factory spec whose prior declares the parameters.
 
     Returns:
-        `true_sampled_params` in the flat layout of `spec.prior.parameters`,
+        `true_prior_params` in the flat layout of `spec.prior.parameters`,
         and the file of each parameter read from a `.npy` file.
 
     Raises:
@@ -432,25 +433,25 @@ def _read_true_sampled_params(
             entry is not a float, nested arrays of floats of the parameter's
             shape, or a valid `{ file = "<path>" }`, or a value is not finite.
     """
-    entries = reader.table(value, "observation.true_sampled_params")
+    entries = reader.table(value, "observation.true_prior_params")
     variable_layout = spec.prior.variable_layout
     names = variable_layout.names
     missing = [n for n in names if n not in entries]
     extra = [n for n in entries if n not in names]
     if missing or extra:
         raise reader.error(
-            "observation.true_sampled_params",
+            "observation.true_prior_params",
             f"names differ from the prior names {list(names)}: missing {missing}, "
             f"extra {extra}",
         )
     values: dict[str, np.ndarray] = {}
-    files: dict[str, TrueSampledParamsFile] = {}
+    files: dict[str, TruePriorParamsFile] = {}
     for variable in variable_layout.variables:
-        key = f"observation.true_sampled_params.{variable.name}"
+        key = f"observation.true_prior_params.{variable.name}"
         entry = entries[variable.name]
         if isinstance(entry, dict):
-            values[variable.name], files[variable.name] = (
-                _read_true_sampled_params_file(reader, entry, key, variable)
+            values[variable.name], files[variable.name] = _read_true_prior_params_file(
+                reader, entry, key, variable
             )
         else:
             values[variable.name] = np.array(
@@ -512,7 +513,7 @@ def _read_strides(
 def _read_observation(
     reader: _ConfigReader, table: dict[str, Any], spec: FactorySpec
 ) -> tuple[
-    ObservationOperator, Noise, tuple[float, ...], dict[str, TrueSampledParamsFile], int
+    ObservationOperator, Noise, tuple[float, ...], dict[str, TruePriorParamsFile], int
 ]:
     """Read the `[observation]` table.
 
@@ -523,8 +524,8 @@ def _read_observation(
             model's grid names the axes.
 
     Returns:
-        The observation operator, the noise model, `true_sampled_params` in
-        the flat layout of `spec.prior.parameters`, the `true_sampled_params`
+        The observation operator, the noise model, `true_prior_params` in
+        the flat layout of `spec.prior.parameters`, the `true_prior_params`
         files by parameter name, and the observation seed.
 
     Raises:
@@ -532,8 +533,8 @@ def _read_observation(
     """
     required = tuple(k for k in _OBSERVATION_KEYS if k != "rho")
     reader.keys(table, "observation", _OBSERVATION_KEYS, required)
-    true_sampled_params, true_sampled_params_files = _read_true_sampled_params(
-        reader, table["true_sampled_params"], spec
+    true_prior_params, true_prior_params_files = _read_true_prior_params(
+        reader, table["true_prior_params"], spec
     )
 
     # read the observation operator
@@ -574,41 +575,41 @@ def _read_observation(
         raise reader.error("observation", str(exc)) from exc
 
     seed = reader.seed(table["seed"], "observation.seed")
-    return operator, noise, true_sampled_params, true_sampled_params_files, seed
+    return operator, noise, true_prior_params, true_prior_params_files, seed
 
 
-def _read_simulation(
+def _read_settings(
     reader: _ConfigReader, table: dict[str, Any], spec: FactorySpec
 ) -> dict[str, int | float | str]:
-    """Read the `[simulation]` table, a subset of the model's settings.
+    """Read the `[settings]` table, a subset of the spec's settings.
 
     Args:
         reader: Reader of the config file.
-        table: Parsed `[simulation]` table.
-        spec: Factory spec whose model's `settings()` name the keys.
+        table: Parsed `[settings]` table.
+        spec: Factory spec whose `settings()` name the keys.
 
     Returns:
         The setting values, in table order.
 
     Raises:
-        ValueError: If a key is no setting of the model, a value has the
-            wrong type, or the model rejects the values.
+        ValueError: If a key is no setting of the spec, a value has the
+            wrong type, or a component rejects the values.
     """
-    settings = spec.model.settings()
-    reader.keys(table, "simulation", tuple(settings), ())
+    settings = spec.settings()
+    reader.keys(table, "settings", tuple(settings), ())
     readers: dict[type, Callable[[Any, str], int | float | str]] = {
         int: reader.int_,
         float: reader.float_,
         str: reader.str_,
     }
     values = {
-        name: readers[settings[name].type](value, f"simulation.{name}")
+        name: readers[settings[name].type](value, f"settings.{name}")
         for name, value in table.items()
     }
     try:
-        spec.model.with_settings(values)
+        spec.with_settings(values)
     except ValueError as exc:
-        raise reader.error("simulation", str(exc)) from exc
+        raise reader.error("settings", str(exc)) from exc
     return values
 
 
@@ -695,10 +696,10 @@ def _read_sampler(
     return sampler, n_steps, seed, n_processes
 
 
-def _validates(sampler: SamplerConfig, n_sampled_params: int, n_steps: int) -> bool:
-    """Return whether `sampler.validate(n_sampled_params, n_steps)` passes."""
+def _validates(sampler: SamplerConfig, n_prior_params: int, n_steps: int) -> bool:
+    """Return whether `sampler.validate(n_prior_params, n_steps)` passes."""
     try:
-        sampler.validate(n_sampled_params, n_steps)
+        sampler.validate(n_prior_params, n_steps)
     except ValueError:
         return False
     return True
@@ -732,7 +733,7 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     Args:
         path: Path of the TOML file.
         spec: Factory spec whose prior declares the parameters of
-            `true_sampled_params` and whose model's grid names the axes of
+            `true_prior_params` and whose model's grid names the axes of
             `stride`.
 
     Returns:
@@ -740,8 +741,8 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
 
     Raises:
         ValueError: If the file is no valid TOML, or a key is unknown, missing,
-            or of a wrong type, the `true_sampled_params` names differ from the
-            prior's parameters, a `true_sampled_params` value has a wrong shape or its file
+            or of a wrong type, the `true_prior_params` names differ from the
+            prior's parameters, a `true_prior_params` value has a wrong shape or its file
             cannot be read, `stride` names an unknown axis, `rho` is given
             for gaussian noise, a sampler key belongs to another package, or the
             sampler config does not validate. The message has the form
@@ -760,15 +761,15 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     (
         operator,
         noise,
-        true_sampled_params,
-        true_sampled_params_files,
+        true_prior_params,
+        true_prior_params_files,
         observation_seed,
     ) = _read_observation(
         reader, reader.table(data["observation"], "observation"), spec
     )
-    simulation = (
-        _read_simulation(reader, reader.table(data["simulation"], "simulation"), spec)
-        if "simulation" in data
+    settings = (
+        _read_settings(reader, reader.table(data["settings"], "settings"), spec)
+        if "settings" in data
         else {}
     )
     sampler, n_steps, sampler_seed, n_processes = _read_sampler(
@@ -795,14 +796,14 @@ def load_mcmc_config(path: Path, spec: FactorySpec) -> McmcConfig:
     return McmcConfig(
         observation_operator=operator,
         noise=noise,
-        true_sampled_params=true_sampled_params,
+        true_prior_params=true_prior_params,
         observation_seed=observation_seed,
         sampler=sampler,
         n_steps=n_steps,
         sampler_seed=sampler_seed,
         n_processes=n_processes,
-        true_sampled_params_files=true_sampled_params_files,
-        simulation=simulation,
+        true_prior_params_files=true_prior_params_files,
+        settings=settings,
     )
 
 
@@ -816,7 +817,7 @@ class McmcRun:
     """Everything a run needs before sampling, checked.
 
     Attributes:
-        spec: Factory spec with `config.simulation` applied to its model.
+        spec: Factory spec with `config.settings` applied.
         config: Config of the run.
         observation: Manufactured observation.
         log_posterior: Log posterior of the observation.
@@ -831,7 +832,7 @@ class McmcRun:
 def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
     """Check a run and build its observation and log posterior.
 
-    Applies the config's model settings, checks that the sampler package is
+    Applies the config's settings, checks that the sampler package is
     installed, manufactures the observation (one solve), and builds the log
     posterior.
 
@@ -846,21 +847,19 @@ def prepare_mcmc(spec: FactorySpec, config: McmcConfig) -> McmcRun:
         TypeError: If the spec has no prior density or a stochastic model
             (`ar1`, `fhnsg`).
         ValueError: If a state name is unknown, a stride names an unknown axis,
-            the strides leave fewer than 2 points, `true_sampled_params` is outside
+            the strides leave fewer than 2 points, `true_prior_params` is outside
             the support, or an observed variable is constant.
-        SimulationError: If the solver fails at `true_sampled_params`.
+        SimulationError: If the solver fails at `true_prior_params`.
         ImportError: If the sampler package is not installed.
     """
-    if config.simulation:
-        spec = dataclasses.replace(
-            spec, model=spec.model.with_settings(config.simulation)
-        )
+    if config.settings:
+        spec = spec.with_settings(config.settings)
     require_package(config.sampler)
     observation = manufacture_observation(
         spec,
         config.observation_operator,
         config.noise,
-        np.array(config.true_sampled_params, dtype=np.float64),
+        np.array(config.true_prior_params, dtype=np.float64),
         config.observation_seed,
     )
     log_posterior = LogPosterior(
@@ -907,10 +906,10 @@ def print_mcmc_config(run: McmcRun, paths: Mapping[str, Path], dry_run: bool) ->
     config = run.config
     operator = config.observation_operator
     variable_layout = spec.prior.variable_layout
-    values = variable_layout.unflatten(np.array(config.true_sampled_params))
+    values = variable_layout.unflatten(np.array(config.true_prior_params))
     lines = {
         "factory": spec.name,
-        "true_sampled_params": ", ".join(
+        "true_prior_params": ", ".join(
             (
                 f"{v.name}={float(values[v.name])}"
                 if not v.grid.shape
@@ -962,8 +961,8 @@ def _noise_entry(noise: Noise) -> dict[str, Any]:
     )
 
 
-def _true_sampled_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
-    """Return `true_sampled_params` per variable as JSON values.
+def _true_prior_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[str, Any]:
+    """Return `true_prior_params` per variable as JSON values.
 
     Args:
         config: Config of the run.
@@ -974,11 +973,11 @@ def _true_sampled_params_entry(config: McmcConfig, spec: FactorySpec) -> dict[st
         `.npy` file, else a float for a scalar or nested lists of floats.
     """
     values = spec.prior.variable_layout.unflatten(
-        np.array(config.true_sampled_params, dtype=np.float64)
+        np.array(config.true_prior_params, dtype=np.float64)
     )
     entry: dict[str, Any] = {}
     for name, value in values.items():
-        file = config.true_sampled_params_files.get(name)
+        file = config.true_prior_params_files.get(name)
         entry[name] = (
             value.tolist()
             if file is None
@@ -1028,7 +1027,7 @@ def _sidecar_config(
             "strides": dict(config.observation_operator.strides),
             **_noise_entry(config.noise),
             "sigma": obs.sigma.tolist(),
-            "true_sampled_params": _true_sampled_params_entry(config, spec),
+            "true_prior_params": _true_prior_params_entry(config, spec),
             "rtol": None if obs.rtol is None else float(obs.rtol),
             "atol": None if obs.atol is None else float(obs.atol),
         },

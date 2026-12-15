@@ -32,7 +32,7 @@ def record_stats(data: DatasetSlice, rng: np.random.Generator) -> dict[str, Inde
 def out_of_range(data: DatasetSlice, rng: np.random.Generator) -> dict[str, IndexSet]:
     """Select the sample just past the end of the slice."""
     del rng  # unused
-    return {"bad": IndexSet(samples=np.array([data.params.shape[0]]))}
+    return {"bad": IndexSet(samples=np.array([data.prior_params.shape[0]]))}
 
 
 def bare_first(data: DatasetSlice, rng: np.random.Generator) -> dict[str, np.ndarray]:
@@ -45,7 +45,7 @@ def pick_second(data: DatasetSlice, rng: np.random.Generator) -> dict[str, Index
     """Record the slice and select its second sample, if it has one."""
     del rng  # unused
     SEEN_SLICES.append(data)
-    if data.params.shape[0] < 2:
+    if data.prior_params.shape[0] < 2:
         return {}
     return {"second": IndexSet(samples=np.array([1]))}
 
@@ -65,12 +65,13 @@ def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> N
     assert list(record["artifacts"]["axes"]) == ["det_timesteps_g4b28ba67.npy"]
     assert record["config"]["components"] == {
         "prior": spec.prior.record(),
+        "prior_to_model_maps": [],
         "model": spec.model.record(),
     }
     for split in ("test", "train"):
         assert list(record["artifacts"][split]) == ["params", "states"]
     assert "stats" not in record["scales"]
-    assert list(record["scales"]) == ["reference_subset", "params", "states"]
+    assert list(record["scales"]) == ["reference_subset", "prior_params", "states"]
     assert list(record["index_sets"]) == ["train", "validation", "test"]
     assert SEEN_STATS == [None, None, None]
 
@@ -116,11 +117,11 @@ def test_replicas_give_sample_level_slices(
     train = SEEN_SLICES[0]
     assert train.subset == "train"
     assert train.n_replicas == 3
-    assert train.params.shape == (5, 2)
+    assert train.prior_params.shape == (5, 2)
     assert train.states.shape == (5, 3, 1, 20)
     assert train.stats is not None and train.stats.shape == (5, 3, 2)
-    params = np.load(directory / "toy_train_N6_R3_params.npy")
-    np.testing.assert_array_equal(train.params, params[:15:3])
+    params = np.load(directory / "toy_train_N6_R3_prior_params.npy")
+    np.testing.assert_array_equal(train.prior_params, params[:15:3])
     states = np.load(
         directory / "toy_train_N6_R3_states_nvars1_nt20_dt0.5_g4b28ba67.npy"
     )

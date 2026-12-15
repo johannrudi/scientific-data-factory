@@ -12,11 +12,11 @@ import pytest
 from scipy.stats import chi2
 
 from helpers import dataset_slice, shaped
-from scientific_data_factory.grid import time_grid
-from scientific_data_factory.prior import (
+from scientific_data_factory.grids import time_grid
+from scientific_data_factory.priors import (
     GaussianFieldPrior,
     GaussianPrior,
-    LoadedParams,
+    LoadedPriorParams,
     Prior,
     TruncatedGaussianPrior,
 )
@@ -31,7 +31,7 @@ from scientific_data_factory.subsets import (
     nearest_param_indices,
     representative_gaussian_quantile_shell_points,
 )
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variables import Variable, VariableLayout
 
 FILES = {"train": Path("x.npy")}
 AB = VariableLayout((Variable("a"), Variable("b")))
@@ -134,7 +134,7 @@ def test_scaling_none_and_unknown() -> None:
 @pytest.mark.parametrize(
     ("prior", "name"),
     [
-        (LoadedParams(AB.variables, FILES), "LoadedParams"),
+        (LoadedPriorParams(AB.variables, FILES), "LoadedPriorParams"),
         (NoScalePrior(), "NoScalePrior"),
     ],
     ids=["loaded-without-stddev", "no-attribute"],
@@ -155,12 +155,12 @@ def test_get_prior_stddev_raises(prior: Prior, name: str) -> None:
             {"a": 0.3, "b": 0.4},
             {"a": (-1, 1), "b": (-1, 1)},
         ),
-        LoadedParams(AB.variables, FILES, stddev={"a": 0.3, "b": 0.4}),
+        LoadedPriorParams(AB.variables, FILES, stddev={"a": 0.3, "b": 0.4}),
     ],
     ids=["gaussian", "truncated", "loaded"],
 )
 def test_get_prior_stddev(
-    prior: GaussianPrior | TruncatedGaussianPrior | LoadedParams,
+    prior: GaussianPrior | TruncatedGaussianPrior | LoadedPriorParams,
 ) -> None:
     """Check that get_prior_stddev returns the stddev of priors that have one."""
     result = get_prior_stddev(prior)
@@ -175,12 +175,12 @@ A_W = (Variable("a"), shaped("w", 2))
     "prior",
     [
         GaussianPrior(A_W, {"a": 0.0, "w": 0.0}, {"a": 0.3, "w": 2.0}),
-        LoadedParams(A_W, FILES, stddev={"a": 0.3, "w": 2.0}),
+        LoadedPriorParams(A_W, FILES, stddev={"a": 0.3, "w": 2.0}),
     ],
     ids=["gaussian", "loaded"],
 )
 def test_get_prior_stddev_repeats_per_element(
-    prior: GaussianPrior | LoadedParams,
+    prior: GaussianPrior | LoadedPriorParams,
 ) -> None:
     """Check that an array variable's stddev is repeated over its elements."""
     assert get_prior_stddev(prior).tolist() == [0.3, 2.0, 2.0]
@@ -226,7 +226,7 @@ def test_bad_shapes_raise() -> None:
 
 def test_index_set_info() -> None:
     """Check the info of the wrapped index set."""
-    prior = LoadedParams(AB.variables, FILES, stddev={"a": 1.0, "b": 1.0})
+    prior = LoadedPriorParams(AB.variables, FILES, stddev={"a": 1.0, "b": 1.0})
     data = dataset_slice(prior, [[0.0, 0.0], [3.0, 4.0]], "test")
     index_set = nearest_param_index_set(data, np.array([[3.0, 3.0]]))
     assert index_set.samples.tolist() == [1]
@@ -441,6 +441,6 @@ def test_shell_points_repeat_array_variable() -> None:
 
 def test_shell_points_reject_non_gaussian_prior() -> None:
     """Check that a prior other than the two Gaussians raises TypeError."""
-    data = make_slice(LoadedParams(AB.variables, {}, stddev={"a": 1.0, "b": 1.0}))
-    with pytest.raises(TypeError, match="LoadedParams"):
+    data = make_slice(LoadedPriorParams(AB.variables, {}, stddev={"a": 1.0, "b": 1.0}))
+    with pytest.raises(TypeError, match="LoadedPriorParams"):
         representative_gaussian_quantile_shell_points(data, [0.5], 3)

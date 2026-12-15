@@ -17,7 +17,7 @@ from scientific_data_factory.factories.fhn.factory import SG_SPEC as FHNSG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.lorenz63.factory import SPEC as LORENZ_SPEC
-from scientific_data_factory.grid import time_grid
+from scientific_data_factory.grids import time_grid
 from scientific_data_factory.noise import AR1Noise, GaussianNoise
 from scientific_data_factory.ode import SimulationError
 from scientific_data_factory.posterior import (
@@ -26,9 +26,9 @@ from scientific_data_factory.posterior import (
     ObservationOperator,
     manufacture_observation,
 )
-from scientific_data_factory.prior import TruncatedGaussianPrior
+from scientific_data_factory.priors import TruncatedGaussianPrior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 SPEC = with_nt(FHN_SPEC, 200)
 LORENZ = with_nt(LORENZ_SPEC, 40)
@@ -42,7 +42,9 @@ NOISE = GaussianNoise(0.05)
 class FailingModel(FitzhughNagumo):
     """FHN model whose solver always fails."""
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Raise SimulationError for every parameter vector."""
         raise SimulationError("stub solver failure")
 
@@ -51,7 +53,9 @@ class FailingModel(FitzhughNagumo):
 class UncalledModel(FitzhughNagumo):
     """FHN model that must never be solved."""
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Raise AssertionError, since the caller must not evaluate the model."""
         raise AssertionError("the model was evaluated")
 
@@ -78,8 +82,8 @@ def lorenz_post() -> LogPosterior:
     return LogPosterior(LORENZ, operator, NOISE, obs)
 
 
-def test_log_posterior_peaks_near_true_sampled_params(log_post: LogPosterior) -> None:
-    """Check that the maximum on a 5x5 grid around true_sampled_params is within one grid step."""
+def test_log_posterior_peaks_near_true_prior_params(log_post: LogPosterior) -> None:
+    """Check that the maximum on a 5x5 grid around true_prior_params is within one grid step."""
     prior = SPEC.prior
     assert isinstance(prior, TruncatedGaussianPrior)
     step = 0.02
@@ -167,8 +171,8 @@ def test_observation_records_settings() -> None:
     obs = manufacture_observation(
         SPEC, operator, noise, TRUE_SAMPLED_PARAMS, seed=3, rtol=1e-7, atol=1e-9
     )
-    np.testing.assert_array_equal(obs.true_sampled_params, TRUE_SAMPLED_PARAMS)
-    assert obs.true_sampled_params.dtype == np.float64
+    np.testing.assert_array_equal(obs.true_prior_params, TRUE_SAMPLED_PARAMS)
+    assert obs.true_prior_params.dtype == np.float64
     assert obs.operator == operator
     assert obs.noise == noise
     rtol, atol = obs.rtol, obs.atol
@@ -182,7 +186,7 @@ def test_observation_records_settings() -> None:
         SPEC,
         obs.operator,
         obs.noise,
-        obs.true_sampled_params,
+        obs.true_prior_params,
         seed=obs.seed,
         rtol=rtol,
         atol=atol,
@@ -239,20 +243,20 @@ def test_observation_operator_strides_per_axis() -> None:
 def test_observation_on_grid_without_tolerances() -> None:
     """Check an observation of a model without rtol and atol on a two-axis grid."""
     operator = ObservationOperator(("u",), (("x", 2),))
-    sampled_params = np.array([1.1, 0.5, -0.2, 0.3, 0.0, 0.1, -0.4])
-    obs = manufacture_observation(TOY_SPEC, operator, NOISE, sampled_params, seed=0)
+    prior_params = np.array([1.1, 0.5, -0.2, 0.3, 0.0, 0.1, -0.4])
+    obs = manufacture_observation(TOY_SPEC, operator, NOISE, prior_params, seed=0)
     assert obs.rtol is None and obs.atol is None
     assert obs.grid == TOY_GRID.subgrid({"x": 2})
     assert obs.data.shape == (1, 12)
-    clean = ToyModel().simulate(sampled_params, np.random.default_rng())[:, :, ::2]
+    clean = ToyModel().simulate(prior_params, np.random.default_rng())[:, :, ::2]
     np.testing.assert_array_equal(obs.sigma, NOISE.sigma(clean.reshape(1, 12)))
     log_post = LogPosterior(TOY_SPEC, operator, NOISE, obs)
-    assert log_post.n_sampled_params == 7
+    assert log_post.n_prior_params == 7
     assert log_post.parameters == (Variable("a"), shaped("w", 2, 3))
-    assert np.isfinite(log_post(sampled_params))
+    assert np.isfinite(log_post(prior_params))
     # AR(1) noise needs a grid with one axis
     with pytest.raises(ValueError, match="one axis"):
-        manufacture_observation(TOY_SPEC, operator, AR1Noise(), sampled_params, seed=0)
+        manufacture_observation(TOY_SPEC, operator, AR1Noise(), prior_params, seed=0)
 
 
 def test_unknown_state_name_raises() -> None:

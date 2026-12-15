@@ -24,9 +24,9 @@ from scientific_data_factory.components import (
     to_record,
 )
 from scientific_data_factory.factories import FACTORIES
-from scientific_data_factory.model import Model
+from scientific_data_factory.models import Model
 from scientific_data_factory.noise import AR1Noise, GaussianNoise, Noise
-from scientific_data_factory.prior import Prior
+from scientific_data_factory.priors import Prior
 from scientific_data_factory.samplers.base import SAMPLER_CONFIGS, SamplerConfig
 from scientific_data_factory.statistics import Statistics
 

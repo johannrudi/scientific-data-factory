@@ -8,7 +8,7 @@
 #   uv run data-factory lorenz63 mcmc --config examples/mcmc_lorenz63_config.toml --run-name lorenz63reddemcee --save-dir runs
 
 [observation]
-true_sampled_params = { sigma = 10.0, rho = 28.0, beta = 2.66666 }
+true_prior_params = { sigma = 10.0, rho = 28.0, beta = 2.66666 }
 state_names = ["x", "y", "z"]
 stride = 10
 noise = "ar1"
@@ -16,7 +16,7 @@ noise_level = 0.1                                         # marginal noise std r
 rho = 0.7
 seed = 0
 
-[simulation]
+[settings]
 Nt = 2000
 dt = 0.025
 

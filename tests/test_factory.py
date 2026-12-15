@@ -15,10 +15,11 @@ import pytest
 from helpers import shaped
 from scientific_data_factory.factories import FACTORIES, fhn
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid, time_grid
-from scientific_data_factory.model import Model
-from scientific_data_factory.prior import GaussianPrior, LoadedParams
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import Grid, time_grid
+from scientific_data_factory.models import Model
+from scientific_data_factory.priors import GaussianPrior, LoadedPriorParams
+from scientific_data_factory.variable_maps.elementwise import Affine, Exp
+from scientific_data_factory.variables import Variable
 
 GRID = time_grid(10, 0.1)
 
@@ -47,7 +48,9 @@ class DummyModel(Model):
         """Return the state `x` on the model's grid."""
         return (Variable("x", self.grid),)
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((1, *self.grid.shape))
 
@@ -95,33 +98,113 @@ def gaussian(*parameters: Variable) -> GaussianPrior:
     )
 
 
-def test_complete_params_single_and_batch() -> None:
-    """Check that sampled params fill the defaults by name, in any order."""
+def test_map_to_model_params_single_and_batch() -> None:
+    """Check that prior params fill the defaults by name, in any order."""
     spec = make_spec(prior=gaussian(Variable("c"), Variable("a")))
     np.testing.assert_array_equal(
-        spec.complete_params(np.array([30.0, 10.0])), [10, 2, 30]
+        spec.map_to_model_params(np.array([30.0, 10.0])), [10, 2, 30]
     )
-    batch = spec.complete_params(np.array([[30.0, 10.0], [31.0, 11.0]]))
+    batch = spec.map_to_model_params(np.array([[30.0, 10.0], [31.0, 11.0]]))
     assert batch.shape == (2, 3)
     assert batch.dtype == np.float64
     np.testing.assert_array_equal(batch, [[10, 2, 30], [11, 2, 31]])
 
 
-def test_complete_params_array_parameter() -> None:
+def test_map_to_model_params_array_parameter() -> None:
     """Check that an array parameter is filled and the defaults stay elsewhere."""
     w = np.arange(6.0)
     spec = make_spec(model=ArrayDummy(), prior=gaussian(shaped("w", 2, 3)))
-    np.testing.assert_array_equal(spec.complete_params(w[None]), [[1.0, *w]])
+    np.testing.assert_array_equal(spec.map_to_model_params(w[None]), [[1.0, *w]])
     spec = make_spec(model=ArrayDummy(), prior=gaussian(Variable("a")))
     np.testing.assert_array_equal(
-        spec.complete_params(np.array([5.0])), [5.0] + [-1.0] * 6
+        spec.map_to_model_params(np.array([5.0])), [5.0] + [-1.0] * 6
     )
 
 
-def test_complete_params_rejects_a_wrong_length() -> None:
+def test_map_to_model_params_rejects_a_wrong_length() -> None:
     """Check that the last axis must have the length of the prior's layout."""
     with pytest.raises(ValueError, match="last axis of 2"):
-        make_spec().complete_params(np.array([1.0, 2.0, 3.0]))
+        make_spec().map_to_model_params(np.array([1.0, 2.0, 3.0]))
+
+
+def test_map_to_model_params_applies_the_maps() -> None:
+    """Check that the maps run in order, `c` passes through, and `b` keeps its default."""
+    spec = make_spec(
+        prior=gaussian(Variable("la"), Variable("c")),
+        prior_to_model_maps=[
+            Exp(Variable("la"), "ea"),
+            Affine(Variable("ea"), "a", scale=10.0),
+        ],
+    )
+    assert isinstance(spec.prior_to_model_maps, tuple)
+    batch = spec.map_to_model_params(np.array([[0.0, 5.0], [np.log(2.0), 6.0]]))
+    np.testing.assert_allclose(batch, [[10.0, 2.0, 5.0], [20.0, 2.0, 6.0]])
+
+
+@pytest.mark.parametrize(
+    ("maps", "match"),
+    [
+        ([Exp(Variable("zz"), "a")], r"map 0 \(Exp\) needs the input 'zz'"),
+        ([Exp(shaped("a", 2), "b")], r"map 0 \(Exp\) needs 'a' on the grid"),
+        ([Exp(Variable("a"), "c")], "output 'c' reuses a name"),
+        ([Exp(Variable("a"), "b"), Exp(Variable("b"), "a")], "output 'a' reuses"),
+        ([Exp(Variable("a"), "e")], "variable 'e' of the prior, after"),
+    ],
+)
+def test_spec_rejects_bad_maps(maps: list, match: str) -> None:
+    """Check missing inputs, grid mismatches, reused names, and unknown outputs."""
+    with pytest.raises(ValueError, match=match):
+        make_spec(prior_to_model_maps=maps)
+
+
+def test_spec_rejects_a_map_that_is_no_variable_map() -> None:
+    """Check that every item of the maps subclasses `VariableMap`."""
+    with pytest.raises(
+        TypeError, match=r"prior_to_model_maps\[0\] str is no VariableMap"
+    ):
+        make_spec(prior_to_model_maps=("exp",))
+
+
+@dataclass(frozen=True)
+class SettableAffine(Affine):
+    """Affine map whose scale is a setting."""
+
+    setting_fields: ClassVar[tuple[str, ...]] = ("scale",)
+
+
+@dataclass(frozen=True)
+class StepAffine(Affine):
+    """Affine map with a setting `step`, the name of a setting of `DummyModel`."""
+
+    step: float = 1.0
+    setting_fields: ClassVar[tuple[str, ...]] = ("step",)
+
+
+def test_spec_settings_collect_and_route() -> None:
+    """Check that the spec collects the settings of its members and routes changes."""
+    scaled = SettableAffine(Variable("la"), "a", scale=2.0)
+    spec = make_spec(
+        prior=gaussian(Variable("la"), Variable("c")), prior_to_model_maps=(scaled,)
+    )
+    assert list(spec.settings()) == ["scale", "nvars", "step"]
+    changed = spec.with_settings({"scale": 3.0, "step": 0.25})
+    assert changed.prior_to_model_maps == (dataclasses.replace(scaled, scale=3.0),)
+    assert changed.model == DummyModel(step=0.25)
+    assert changed.prior == spec.prior
+    assert spec.with_settings({}) == spec
+    with pytest.raises(ValueError, match=r"unknown settings \['Nt'\]"):
+        spec.with_settings({"Nt": 4})
+
+
+def test_spec_rejects_a_setting_of_two_members() -> None:
+    """Check that two members cannot declare a setting of the same name."""
+    with pytest.raises(
+        ValueError, match="'step' is declared by StepAffine and DummyModel"
+    ):
+        make_spec(
+            prior=gaussian(Variable("la"), Variable("c")),
+            prior_to_model_maps=(StepAffine(Variable("la"), "a"),),
+        )
 
 
 @pytest.mark.parametrize(
@@ -130,16 +213,16 @@ def test_complete_params_rejects_a_wrong_length() -> None:
         ({"name": "Bad_Name"}, "factory name"),
         (
             {"prior": gaussian(Variable("zz"))},
-            "prior parameter 'zz' is no model parameter",
+            "variable 'zz' of the prior, after prior_to_model_maps, is no model",
         ),
         (
             {"prior": gaussian(shaped("a", 2))},
-            r"^factory 'dummy': prior parameter 'a' has the grid \(i0: 2 points",
+            r"^factory 'dummy': variable 'a' of the prior, after .* \(i0: 2 points",
         ),
         (
             {
                 "accept": lambda p: np.ones(len(p), dtype=bool),
-                "prior": LoadedParams((Variable("a"),), {}),
+                "prior": LoadedPriorParams((Variable("a"),), {}),
             },
             "accept",
         ),
@@ -150,7 +233,7 @@ def test_complete_params_rejects_a_wrong_length() -> None:
         ({"n_replicas": 0}, "n_replicas"),
         ({"validation_fraction": 1.0}, "validation_fraction"),
         ({"validation_fraction": -0.1}, "validation_fraction"),
-        ({"scaling": {"params": "minmax"}}, "scaling method"),
+        ({"scaling": {"prior_params": "minmax"}}, "scaling method"),
         ({"scaling": {"inputs": "none"}}, "scaling key"),
         ({"splits": {"test": 5}}, "'train'"),
         ({"splits": {"train": 5, "validation": 2}}, "'validation' is reserved"),
@@ -166,7 +249,7 @@ def test_spec_rejects(kwargs: dict, match: str) -> None:
     "kwargs",
     [
         {"model": StochasticDummy(), "n_replicas": 3},
-        {"prior": LoadedParams((Variable("a"),), {"train": Path("x.npy")})},
+        {"prior": LoadedPriorParams((Variable("a"),), {"train": Path("x.npy")})},
         {"splits": {"train": np.int64(5)}},
         {
             "model": ArrayDummy(),
@@ -191,7 +274,9 @@ class DuckModel:
     states: tuple[Variable, ...] = (Variable("x", GRID),)
     grid: Grid = GRID
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Return a zero trajectory."""
         return np.zeros((1, *self.grid.shape))
 
@@ -203,7 +288,7 @@ class DuckModel:
             {"model": DuckModel()},
             (
                 r"^factory 'dummy': model DuckModel is no Model; subclass "
-                r"scientific_data_factory\.model\.Model$"
+                r"scientific_data_factory\.models\.Model$"
             ),
         ),
         ({"statistics": ("mean",)}, "statistics tuple is no Statistics"),

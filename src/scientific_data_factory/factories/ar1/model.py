@@ -10,8 +10,8 @@ from typing import ClassVar
 
 import numpy as np
 
-from scientific_data_factory.model import TimeModel
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.models import TimeModel
+from scientific_data_factory.variables import Variable
 
 
 @dataclass(frozen=True)
@@ -52,18 +52,20 @@ class AR1(TimeModel):
         return tuple(Variable(f"v{i}", self.grid) for i in range(self.n_vars))
 
     @staticmethod
-    def parameters_valid(params: np.ndarray) -> np.ndarray:
+    def parameters_valid(model_params: np.ndarray) -> np.ndarray:
         """Check `abs(rho) < 1` and `sigma > 0`.
 
         Args:
-            params: Full parameter vectors `(rho, sigma)`, shape `(..., 2)`.
+            model_params: Full parameter vectors `(rho, sigma)`, shape `(..., 2)`.
 
         Returns:
-            Boolean array of shape `params.shape[:-1]`.
+            Boolean array of shape `model_params.shape[:-1]`.
         """
-        return (np.abs(params[..., 0]) < 1.0) & (params[..., 1] > 0.0)
+        return (np.abs(model_params[..., 0]) < 1.0) & (model_params[..., 1] > 0.0)
 
-    def simulate(self, params: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    def simulate(
+        self, model_params: np.ndarray, rng: np.random.Generator
+    ) -> np.ndarray:
         """Creates auto-correlated identically distributed noise using an
         Autoregressive model (AR 1).
 
@@ -76,7 +78,7 @@ class AR1(TimeModel):
             eps     ~ N(0, sigma^2/dt^2 * (1 - rho^2))
 
         Args:
-            params: Full parameter vector `[rho, sigma]`.
+            model_params: Full parameter vector `[rho, sigma]`.
             rng: Random number generator of the noise.
 
         Returns:
@@ -94,7 +96,7 @@ class AR1(TimeModel):
         dt = float(timesteps[1] - timesteps[0])
         Nt = len(timesteps)
         n_vars = self.n_vars
-        correlation_factor, noise_std = params
+        correlation_factor, noise_std = model_params
 
         std_total = noise_std / dt
         std_iid = noise_std / dt * np.sqrt(1.0 - correlation_factor**2)

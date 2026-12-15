@@ -11,7 +11,7 @@ import pytest
 
 from helpers import shaped
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variable import Variable, VariableLayout
+from scientific_data_factory.variables import Variable, VariableLayout
 
 
 def reference(data: np.ndarray, axis: tuple[int, ...]) -> dict[str, Any]:

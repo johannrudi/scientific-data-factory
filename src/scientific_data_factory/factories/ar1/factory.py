@@ -10,9 +10,9 @@ from scientific_data_factory.cli import run
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factories.ar1.selectors import select_indices
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import time_grid
-from scientific_data_factory.prior import GaussianPrior
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import time_grid
+from scientific_data_factory.priors import GaussianPrior
+from scientific_data_factory.variables import Variable
 
 SPEC = FactorySpec(
     name="ar1",

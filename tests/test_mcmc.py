@@ -28,12 +28,12 @@ from scientific_data_factory.factories.ar1.factory import SPEC as AR1_SPEC
 from scientific_data_factory.factories.fhn.factory import SG_SPEC
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import time_grid
+from scientific_data_factory.grids import time_grid
 from scientific_data_factory.io import sha256_file
 from scientific_data_factory.mcmc import (
     McmcConfig,
     McmcRun,
-    TrueSampledParamsFile,
+    TruePriorParamsFile,
     execute_mcmc,
     load_mcmc_config,
     mcmc_paths,
@@ -51,7 +51,7 @@ from scientific_data_factory.samplers.base import (
 )
 from scientific_data_factory.seeding import POSTERIOR_STAGE
 from scientific_data_factory.sidecar import read_sidecar, sidecar_path
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 N_STEPS = 20
 N_WALKERS = 4
@@ -121,8 +121,8 @@ def tiny_run(tmp_path_factory: pytest.TempPathFactory) -> TinyRun:
     return TinyRun(config_path, save_dir, paths)
 
 
-def test_load_config_orders_true_sampled_params_by_prior_names(tmp_path: Path) -> None:
-    """Check that true_sampled_params follows the prior names, not the order in the file."""
+def test_load_config_orders_true_prior_params_by_prior_names(tmp_path: Path) -> None:
+    """Check that true_prior_params follows the prior names, not the order in the file."""
     text = TINY_MCMC_CONFIG.replace(
         "{ alpha = 0.7, beta = 0.8 }", "{ beta = 0.8, alpha = 0.7 }"
     )
@@ -130,13 +130,13 @@ def test_load_config_orders_true_sampled_params_by_prior_names(tmp_path: Path) -
     assert config == McmcConfig(
         observation_operator=ObservationOperator(("x",), (("timesteps", 10),)),
         noise=AR1Noise(0.05, 0.7),
-        true_sampled_params=(0.7, 0.8),
+        true_prior_params=(0.7, 0.8),
         observation_seed=0,
         sampler=EmceeConfig(n_walkers=4, move="de"),
         n_steps=20,
         sampler_seed=1,
         n_processes=1,
-        simulation={"nt": 200, "dt": 0.2},
+        settings={"nt": 200, "dt": 0.2},
     )
 
 
@@ -165,7 +165,7 @@ REDDEMCEE_SWEEP = [
         ([('move = "de"', 'move = "de"\nn_temps = 4')], "sampler.n_temps", "reddemcee"),
         (
             [("beta = 0.8", "gamma = 0.8")],
-            "observation.true_sampled_params",
+            "observation.true_prior_params",
             "missing ['beta'], extra ['gamma']",
         ),
         ([("stride = 10", 'stride = "10"')], "observation.stride", "the string '10'"),
@@ -181,12 +181,12 @@ REDDEMCEE_SWEEP = [
         ),
         (
             [("alpha = 0.7", "alpha = nan")],
-            "observation.true_sampled_params.alpha",
+            "observation.true_prior_params.alpha",
             "values must be finite",
         ),
         (
             [("alpha = 0.7", "alpha = 1")],
-            "observation.true_sampled_params.alpha",
+            "observation.true_prior_params.alpha",
             "expected a float, got the integer 1; write 1.0",
         ),
         (
@@ -265,7 +265,7 @@ def test_load_config_rejects_bad_keys(
         ),
         (
             FHN_SPEC,
-            {"true_sampled_params": (5.0, 0.8)},
+            {"true_prior_params": (5.0, 0.8)},
             None,
             ValueError,
             "outside the support",
@@ -331,6 +331,7 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
         assert sidecar["config"]["spec_hash_stage"] == "states"
         assert sidecar["config"]["components"] == {
             "prior": spec.prior.record(),
+            "prior_to_model_maps": [],
             "model": spec.model.record(),
         }
         assert sidecar["sha256"] == sha256_file(paths[datatype])
@@ -340,7 +341,7 @@ def test_run_writes_four_arrays_with_sidecars(tiny_run: TinyRun) -> None:
             assert len(sidecar["summary"]["count_nan"]) == len(columns)
     observation = read_sidecar(paths["observation"])
     assert "reproducible" in observation["config"]
-    assert observation["config"]["observation"]["true_sampled_params"] == {
+    assert observation["config"]["observation"]["true_prior_params"] == {
         "alpha": 0.7,
         "beta": 0.8,
     }
@@ -441,7 +442,7 @@ def test_dry_run_writes_nothing(
     for path in paths.values():
         assert f"output: {path}" in out
     assert "dry run: nothing written" in out
-    assert "true_sampled_params: alpha=0.7, beta=0.8" in out
+    assert "true_prior_params: alpha=0.7, beta=0.8" in out
     assert not save_dir.exists()
 
 
@@ -458,7 +459,7 @@ def test_invalid_sidecar_content_writes_nothing(
     assert not directory.exists() or not any(directory.iterdir())
 
 
-def test_simulation_settings_apply_to_the_model(tmp_path: Path) -> None:
+def test_settings_apply_to_the_spec(tmp_path: Path) -> None:
     """Check that the config's settings make the model of the run and its hash."""
     run = prepared(write_mcmc_config(tmp_path))
     assert run.spec.model.grid == time_grid(200, 0.2)
@@ -474,16 +475,16 @@ def test_simulation_settings_apply_to_the_model(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("table", "fragment"),
     [
-        ("Nt = 10", "simulation.Nt: unknown key"),
-        ("nt = 10.0", "simulation.nt: expected an integer"),
-        ("dt = 1", "simulation.dt: expected a float"),
-        ("nt = 0", "simulation: nt must be at least 1"),
+        ("Nt = 10", "settings.Nt: unknown key"),
+        ("nt = 10.0", "settings.nt: expected an integer"),
+        ("dt = 1", "settings.dt: expected a float"),
+        ("nt = 0", "settings: nt must be at least 1"),
     ],
 )
-def test_load_config_rejects_simulation(
+def test_load_config_rejects_settings(
     tmp_path: Path, table: str, fragment: str
 ) -> None:
-    """Check that the [simulation] table takes only the model's typed settings."""
+    """Check that the [settings] table takes only the spec's typed settings."""
     text = TINY_MCMC_CONFIG.replace("nt = 200\ndt = 0.2", table)
     with pytest.raises(ValueError, match=re.escape(fragment)):
         load_mcmc_config(write_mcmc_config(tmp_path, text), FHN_SPEC)
@@ -538,7 +539,7 @@ def test_stride_table_equals_integer(tmp_path: Path) -> None:
 # toy MCMC run on two axes: 12 observed points, 7 sampled values, 14 walkers
 TOY_MCMC_CONFIG = """\
 [observation]
-true_sampled_params = { a = 1.1, w = [[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]] }
+true_prior_params = { a = 1.1, w = [[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]] }
 state_names = ["u"]
 stride = { x = 2 }
 noise = "gaussian"
@@ -558,8 +559,8 @@ TOY_FILE_CONFIG = TOY_MCMC_CONFIG.replace(
 )
 
 
-def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> None:
-    """Check an inline array and a `.npy` file give the same flat true_sampled_params."""
+def test_load_toy_config_true_prior_params_inline_and_file(tmp_path: Path) -> None:
+    """Check an inline array and a `.npy` file give the same flat true_prior_params."""
     np.save(tmp_path / "w.npy", TOY_W)
     inline = load_mcmc_config(
         write_mcmc_config(tmp_path, TOY_MCMC_CONFIG, "inline.toml"), TOY_SPEC
@@ -568,12 +569,12 @@ def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> 
         write_mcmc_config(tmp_path, TOY_FILE_CONFIG, "file.toml"), TOY_SPEC
     )
     expected = (1.1, *TOY_W.ravel().tolist())
-    assert inline.true_sampled_params == from_file.true_sampled_params == expected
+    assert inline.true_prior_params == from_file.true_prior_params == expected
     assert inline.observation_operator.strides == (("x", 2),)
-    assert inline.simulation == {}
-    assert inline.true_sampled_params_files == {}
-    assert from_file.true_sampled_params_files == {
-        "w": TrueSampledParamsFile(tmp_path / "w.npy", sha256_file(tmp_path / "w.npy"))
+    assert inline.settings == {}
+    assert inline.true_prior_params_files == {}
+    assert from_file.true_prior_params_files == {
+        "w": TruePriorParamsFile(tmp_path / "w.npy", sha256_file(tmp_path / "w.npy"))
     }
 
 
@@ -582,32 +583,32 @@ def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> 
     [
         (
             [("[0.0, 0.1, -0.4]", "[0.0, 0.1]")],
-            "observation.true_sampled_params.w[1]",
+            "observation.true_prior_params.w[1]",
             "expected an array of 3 entries, got 2",
         ),
         (
             [("[0.0, 0.1, -0.4]", "[0.0, 1, -0.4]")],
-            "observation.true_sampled_params.w[1][1]",
+            "observation.true_prior_params.w[1][1]",
             "expected a float, got the integer 1",
         ),
         (
             [("a = 1.1", "a = [1.1]")],
-            "observation.true_sampled_params.a",
+            "observation.true_prior_params.a",
             "expected a float, got an array",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "missing.npy" }')],
-            "observation.true_sampled_params.w.file",
+            "observation.true_prior_params.w.file",
             "cannot read",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "wT.npy" }')],
-            "observation.true_sampled_params.w.file",
+            "observation.true_prior_params.w.file",
             "has shape (3, 2), expected (2, 3) of variable 'w'",
         ),
         (
             [("[[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]]", '{ file = "w.npy", x = 1 }')],
-            "observation.true_sampled_params.w.x",
+            "observation.true_prior_params.w.x",
             "unknown key",
         ),
         (
@@ -616,8 +617,8 @@ def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> 
             "an integer applies only to a grid with one axis",
         ),
         (
-            [("[sampler]", "[simulation]\nnt = 10\n\n[sampler]")],
-            "simulation.nt",
+            [("[sampler]", "[settings]\nnt = 10\n\n[sampler]")],
+            "settings.nt",
             "unknown key",
         ),
     ],
@@ -629,7 +630,7 @@ def test_load_toy_config_true_sampled_params_inline_and_file(tmp_path: Path) -> 
         "file-shape",
         "file-extra-key",
         "integer-stride",
-        "simulation",
+        "settings",
     ],
 )
 def test_load_toy_config_rejects(
@@ -650,10 +651,10 @@ def test_load_toy_config_rejects(
     assert fragment in message
 
 
-def test_toy_run_writes_axis_files_and_array_sampled_params(
+def test_toy_run_writes_axis_files_and_array_prior_params(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Check a toy run: observed axis files, shapes, columns, and true_sampled_params.w by file."""
+    """Check a toy run: observed axis files, shapes, columns, and true_prior_params.w by file."""
     np.save(tmp_path / "w.npy", TOY_W)
     config_path = write_mcmc_config(tmp_path, TOY_FILE_CONFIG, "toy.toml")
     run = prepare_mcmc(TOY_SPEC, load_mcmc_config(config_path, TOY_SPEC))
@@ -677,7 +678,7 @@ def test_toy_run_writes_axis_files_and_array_sampled_params(
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
     assert recorded["rtol"] is None and recorded["atol"] is None
-    assert recorded["true_sampled_params"] == {
+    assert recorded["true_prior_params"] == {
         "a": 1.1,
         "w": {
             "file": str(tmp_path / "w.npy"),
@@ -697,6 +698,6 @@ def test_print_toy_config_shows_array_shape(
     run = prepare_mcmc(TOY_SPEC, load_mcmc_config(config_path, TOY_SPEC))
     print_mcmc_config(run, mcmc_paths(run.spec, "toy", tmp_path), dry_run=True)
     out = capsys.readouterr().out
-    assert "true_sampled_params: a=1.1, w: shape (2, 3)" in out
+    assert "true_prior_params: a=1.1, w: shape (2, 3)" in out
     assert "observation: state_names=['u'], strides={'x': 2}" in out
     assert "observed_grid: q: 4 points in [0, 3], x: 3 points in [-1, 4]" in out

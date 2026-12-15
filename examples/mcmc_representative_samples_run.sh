@@ -8,7 +8,7 @@
 #
 # The script works for any factory: the factory comes from the record of the
 # data set, and the base config is the config of that factory, with one
-# single-line true_sampled_params whose values are replaced per point.
+# single-line true_prior_params whose values are replaced per point.
 #
 # - read the factory from the data set and sampler.n_processes from the base
 #   config, both through mcmc_representative_samples.py

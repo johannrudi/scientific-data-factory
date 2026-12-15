@@ -14,7 +14,7 @@ Every token is validated, so `_` stays a safe separator.
 
 import re
 
-DATATYPES = ("params", "states", "stats", "record")
+DATATYPES = ("prior_params", "states", "stats", "record")
 MCMC_DATATYPES = ("observation", "logpost", "chain")
 RESERVED_AXIS_NAMES = (*DATATYPES, "mcmc", *MCMC_DATATYPES)
 

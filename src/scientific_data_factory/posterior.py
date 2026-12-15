@@ -15,13 +15,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import Grid
-from scientific_data_factory.model import Model
+from scientific_data_factory.grids import Grid
+from scientific_data_factory.models import Model
 from scientific_data_factory.noise import Noise
 from scientific_data_factory.ode import SimulationError
-from scientific_data_factory.prior import DensityPrior, rejection_sample
+from scientific_data_factory.priors import DensityPrior, rejection_sample
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.variables import Variable
 
 # --------------------------------------
 # Prior
@@ -55,28 +55,28 @@ def _check_spec(spec: FactorySpec) -> DensityPrior:
     return prior
 
 
-def _log_prior(spec: FactorySpec, sampled_params: np.ndarray) -> float:
+def _log_prior(spec: FactorySpec, prior_params: np.ndarray) -> float:
     """Return the log prior density, `-inf` outside the support.
 
     Args:
         spec: Factory spec whose prior has a log density.
-        sampled_params: Sampled params of shape `(n_sampled_params,)`.
+        prior_params: Prior params of shape `(n_prior_params,)`.
 
     Returns:
-        `spec.prior.log_density(sampled_params)`, or `-inf` if `spec.accept` is
-        set and rejects the completed params.
+        `spec.prior.log_density(prior_params)`, or `-inf` if `spec.accept` is
+        set and rejects the model params.
 
     Raises:
         TypeError: If the prior has no log density or the model is stochastic.
     """
     prior = _check_spec(spec)
     if spec.accept is not None and not bool(
-        np.asarray(spec.accept(spec.complete_params(sampled_params[None])), dtype=bool)[
-            0
-        ]
+        np.asarray(
+            spec.accept(spec.map_to_model_params(prior_params[None])), dtype=bool
+        )[0]
     ):
         return -np.inf
-    return float(prior.log_density(sampled_params))
+    return float(prior.log_density(prior_params))
 
 
 # --------------------------------------
@@ -181,8 +181,8 @@ class Observation:
         sigma: Noise standard deviation per variable, shape `(n_obs_vars,)`.
         grid: Observed grid, the coordinates of `data`, with
             `n_points == n_obs_points`.
-        true_sampled_params: Sampled params of the clean trajectory, shape
-            `(n_sampled_params,)`.
+        true_prior_params: Prior params of the clean trajectory, shape
+            `(n_prior_params,)`.
         operator: Observation operator that made `data`.
         noise: Noise model that made `data`.
         seed: Key of `rng_for(seed, "observation", POSTERIOR_STAGE)`.
@@ -195,7 +195,7 @@ class Observation:
     data: np.ndarray
     sigma: np.ndarray
     grid: Grid
-    true_sampled_params: np.ndarray
+    true_prior_params: np.ndarray
     operator: ObservationOperator
     noise: Noise
     seed: int
@@ -220,18 +220,18 @@ def manufacture_observation(
     spec: FactorySpec,
     observation_operator: ObservationOperator,
     noise: Noise,
-    true_sampled_params: np.ndarray,
+    true_prior_params: np.ndarray,
     seed: int,
     rtol: float = 1e-8,
     atol: float = 1e-10,
 ) -> Observation:
-    """Simulate at true_sampled_params with tight tolerances, apply H, add noise.
+    """Simulate at true_prior_params with tight tolerances, apply H, add noise.
 
     Args:
         spec: Factory spec with a deterministic model and a prior density.
         observation_operator: Observed state variables and strides.
         noise: Noise model added to the clean observation.
-        true_sampled_params: True sampled params, shape `(n_sampled_params,)`.
+        true_prior_params: True prior params, shape `(n_prior_params,)`.
         seed: Seed of the noise, `rng_for(seed, "observation", POSTERIOR_STAGE)`.
         rtol: Relative solver tolerance of the clean trajectory; applied only
             if the model has `rtol` and `atol` fields.
@@ -245,17 +245,17 @@ def manufacture_observation(
     Raises:
         TypeError: If the prior has no log density or the model is stochastic.
         ValueError: If a stride names an unknown axis, fewer than 2 points are
-            observed, `true_sampled_params` is outside the support, a state name is
+            observed, `true_prior_params` is outside the support, a state name is
             unknown, the model output has a wrong shape, or an observed
             variable is constant.
-        SimulationError: If the solver fails at `true_sampled_params`.
+        SimulationError: If the solver fails at `true_prior_params`.
     """
     _check_spec(spec)
     observation_operator.check(spec.model)
-    true_sampled_params = np.array(true_sampled_params, dtype=np.float64)
-    if not np.isfinite(_log_prior(spec, true_sampled_params)):
+    true_prior_params = np.array(true_prior_params, dtype=np.float64)
+    if not np.isfinite(_log_prior(spec, true_prior_params)):
         raise ValueError(
-            f"factory {spec.name!r}: true_sampled_params {true_sampled_params.tolist()} is outside "
+            f"factory {spec.name!r}: true_prior_params {true_prior_params.tolist()} is outside "
             "the support of the prior"
         )
     model = spec.model
@@ -263,8 +263,8 @@ def manufacture_observation(
     if _has_tolerances(model):
         model = dataclasses.replace(model, rtol=rtol, atol=atol)
         tolerances = (rtol, atol)
-    params = spec.complete_params(true_sampled_params)
-    state = np.asarray(model.simulate(params, np.random.default_rng(0)))
+    model_params = spec.map_to_model_params(true_prior_params)
+    state = np.asarray(model.simulate(model_params, np.random.default_rng(0)))
     expected = (len(model.states), *model.grid.shape)
     if state.shape != expected:
         raise ValueError(
@@ -281,7 +281,7 @@ def manufacture_observation(
         data=np.asarray(data, dtype=np.float64),
         sigma=sigma,
         grid=grid,
-        true_sampled_params=true_sampled_params,
+        true_prior_params=true_prior_params,
         operator=observation_operator,
         noise=noise,
         seed=seed,
@@ -297,7 +297,7 @@ def manufacture_observation(
 
 @dataclass(frozen=True)
 class LogPosterior:
-    """Log posterior `log p(sampled_params) + log p(y | sampled_params)` up to a constant.
+    """Log posterior `log p(prior_params) + log p(y | prior_params)` up to a constant.
 
     Attributes:
         spec: Factory spec with a deterministic model and a prior density.
@@ -345,11 +345,11 @@ class LogPosterior:
                 f"{(n_obs_vars,)}"
             )
         variable_layout = prior.variable_layout
-        expected_sampled_params = (variable_layout.flat_size,)
-        if obs.true_sampled_params.shape != expected_sampled_params:
+        expected_prior_params = (variable_layout.flat_size,)
+        if obs.true_prior_params.shape != expected_prior_params:
             raise ValueError(
-                f"observation true_sampled_params has shape {obs.true_sampled_params.shape}, expected "
-                f"{expected_sampled_params} from the prior parameters "
+                f"observation true_prior_params has shape {obs.true_prior_params.shape}, expected "
+                f"{expected_prior_params} from the prior parameters "
                 f"{variable_layout.names}"
             )
 
@@ -359,27 +359,27 @@ class LogPosterior:
         return self.spec.prior.parameters
 
     @property
-    def n_sampled_params(self) -> int:
+    def n_prior_params(self) -> int:
         """Number of sampled values, the length of the flat parameter vector."""
         return self.spec.prior.variable_layout.flat_size
 
-    def log_prior(self, sampled_params: np.ndarray) -> float:
+    def log_prior(self, prior_params: np.ndarray) -> float:
         """Return the log prior density, `-inf` outside the support.
 
         Args:
-            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
+            prior_params: Parameter vector of shape `(n_prior_params,)`.
 
         Returns:
-            `prior.log_density(sampled_params)`, or `-inf` if `spec.accept` rejects
-            `sampled_params`.
+            `prior.log_density(prior_params)`, or `-inf` if `spec.accept` rejects
+            `prior_params`.
         """
-        return _log_prior(self.spec, np.asarray(sampled_params, dtype=np.float64))
+        return _log_prior(self.spec, np.asarray(prior_params, dtype=np.float64))
 
-    def log_likelihood(self, sampled_params: np.ndarray) -> float:
+    def log_likelihood(self, prior_params: np.ndarray) -> float:
         """Return the log-likelihood of the observation up to a constant.
 
         Args:
-            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
+            prior_params: Parameter vector of shape `(n_prior_params,)`.
 
         Returns:
             `noise.log_likelihood` of the predicted observation, or `-inf`
@@ -387,9 +387,9 @@ class LogPosterior:
         """
         spec = self.spec
         obs = self.observation
-        params = spec.complete_params(sampled_params)
+        model_params = spec.map_to_model_params(prior_params)
         try:
-            state = spec.model.simulate(params, np.random.default_rng(0))
+            state = spec.model.simulate(model_params, np.random.default_rng(0))
         except SimulationError:
             return -np.inf
         predicted, _ = self.observation_operator.observe(spec.model, state)
@@ -397,21 +397,21 @@ class LogPosterior:
             return -np.inf
         return float(self.noise.log_likelihood(predicted, obs.data, obs.sigma))
 
-    def __call__(self, sampled_params: np.ndarray) -> float:
+    def __call__(self, prior_params: np.ndarray) -> float:
         """Return the log posterior up to a constant.
 
         Args:
-            sampled_params: Parameter vector of shape `(n_sampled_params,)`.
+            prior_params: Parameter vector of shape `(n_prior_params,)`.
 
         Returns:
             `log_prior + log_likelihood`; the likelihood is skipped when the
             prior is `-inf`.
         """
-        sampled_params = np.asarray(sampled_params, dtype=np.float64)
-        lp = self.log_prior(sampled_params)
+        prior_params = np.asarray(prior_params, dtype=np.float64)
+        lp = self.log_prior(prior_params)
         if not np.isfinite(lp):
             return -np.inf
-        return lp + self.log_likelihood(sampled_params)
+        return lp + self.log_likelihood(prior_params)
 
     def initial_points(self, n: int, seed: int) -> np.ndarray:
         """Draw starting points for walkers or chains from the prior support.
@@ -421,7 +421,7 @@ class LogPosterior:
             seed: Seed of `rng_for(seed, "initial_points", POSTERIOR_STAGE)`.
 
         Returns:
-            Float64 points of shape `(n, n_sampled_params)`, inside the prior box and
+            Float64 points of shape `(n, n_prior_params)`, inside the prior box and
             accepted by `spec.accept` when it is set.
 
         Raises:
@@ -439,7 +439,7 @@ class LogPosterior:
         else:
             points = rejection_sample(
                 lambda k: prior.sample(k, rng, "initial_points"),
-                lambda rows: accept(spec.complete_params(rows)),
+                lambda rows: accept(spec.map_to_model_params(rows)),
                 n,
             )
         return np.asarray(points, dtype=np.float64)

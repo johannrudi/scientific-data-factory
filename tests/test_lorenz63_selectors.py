@@ -17,7 +17,7 @@ from scientific_data_factory.factories.lorenz63.selectors import (
     REPRESENTATIVE_PARAMS_SETTINGS,
     select_indices,
 )
-from scientific_data_factory.prior import LoadedParams, TruncatedGaussianPrior
+from scientific_data_factory.priors import LoadedPriorParams, TruncatedGaussianPrior
 from scientific_data_factory.subsets import (
     make_subsets,
     representative_gaussian_quantile_shell_points,
@@ -127,7 +127,9 @@ def test_selector_finds_distinct_samples_at_default_sizes(tmp_path: Path) -> Non
     for subset in SUBSETS:
         split = subsets[subset].split
         path = (
-            tmp_path / "lorenz63" / f"lorenz63_{split}_N{SPEC.splits[split]}_params.npy"
+            tmp_path
+            / "lorenz63"
+            / f"lorenz63_{split}_N{SPEC.splits[split]}_prior_params.npy"
         )
         start, stop = subsets[subset].samples
         params = np.load(path)[start:stop]
@@ -157,7 +159,7 @@ def test_selector_skips_unknown_subset() -> None:
 
 def test_selector_rejects_non_gaussian_prior() -> None:
     """Check that a prior other than the two Gaussians raises TypeError."""
-    prior = LoadedParams(SPEC.prior.parameters, {}, stddev=dict(PRIOR.stddev))
+    prior = LoadedPriorParams(SPEC.prior.parameters, {}, stddev=dict(PRIOR.stddev))
     data = dataset_slice(prior, [[10.0, 28.0, 2.0]])
-    with pytest.raises(TypeError, match="LoadedParams"):
+    with pytest.raises(TypeError, match="LoadedPriorParams"):
         select_indices(data, np.random.default_rng(0))

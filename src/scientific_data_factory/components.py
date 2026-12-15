@@ -10,7 +10,9 @@ A component is a part of a spec that the spec chooses (e.g., `Model`,
 - frozen: a spec must not change after it has been hashed, and worker
   processes receive it as a copy;
 - recorded: `record()` gives the JSON data that the spec hash, equality checks,
-  and the sidecars read.
+  and the sidecars read;
+- settable: the fields named in `setting_fields` are settings, which the
+  command line and an mcmc config change and `tag()` writes into file names.
 
 The capabilities are Protocols named after their method: `Recorder`,
 `Tagger`, and `Settable`.
@@ -76,6 +78,35 @@ class Settable(Protocol):
     def with_settings(self, values: Mapping[str, Any]) -> Self:
         """Return a copy with some settings changed."""
         ...
+
+
+SETTING_TYPES = (int, float, str)  # TODO: consider including bool
+
+
+def setting_token(name: str, value: Any) -> str:
+    """Return the file name token of one setting.
+
+    Args:
+        name: Setting name.
+        value: Setting value.
+
+    Returns:
+        `{name without underscores}{value}`, a float written with `{:g}`.
+
+    Raises:
+        ValueError: If a float has more than 6 significant digits and would
+            collide with another value under `{:g}`.
+    """
+    if isinstance(value, float):
+        text = f"{value:g}"
+        if abs(float(text) - value) > 1e-9 * abs(value):
+            raise ValueError(
+                f"setting {name}={value!r} would collide with another value in the "
+                "file name; use a value with at most 6 significant digits"
+            )
+    else:
+        text = str(value)
+    return f"{name.replace('_', '')}{text}"
 
 
 def _callable_name(value: Any, path: str) -> str:
@@ -204,8 +235,15 @@ class Component(ABC):
     """Base of the components of a spec.
 
     Every concrete component is a frozen dataclass; `check_frozen` checks this
-    for a spec and its nested members.
+    for a spec and its nested members. `setting_fields` is adjusted by
+    subclasses.
+
+    Attributes:
+        setting_fields: Fields that are settings: command-line flags, file name
+            tokens, and keys of the `[settings]` table of an mcmc config.
     """
+
+    setting_fields: ClassVar[tuple[str, ...]] = ()
 
     # declared for the type checker: components are dataclass instances
     __dataclass_fields__: ClassVar[dict[str, Field[Any]]]
@@ -217,6 +255,80 @@ class Component(ABC):
             `record_fields(self)`.
         """
         return record_fields(self)
+
+    # --------------------------------------
+    # Component: Settable interface
+    # --------------------------------------
+
+    def settings(self) -> Mapping[str, Setting]:
+        """Return one setting per name in `setting_fields`.
+
+        Returns:
+            The setting per field name, with the field's value as default.
+
+        Raises:
+            TypeError: If a value is no int, float, or str.
+        """
+        result: dict[str, Setting] = {}
+        for name in type(self).setting_fields:
+            value = getattr(self, name)
+            kind = type(value)
+            if kind not in SETTING_TYPES:
+                raise TypeError(
+                    f"setting {name!r} of {type(self).__name__} has type "
+                    f"{kind.__name__}, expected int, float, or str"
+                )  # TODO: use SETTING_TYPES for printing expected types
+            result[name] = Setting(
+                kind, value, f"setting {name} of {type(self).__name__}"
+            )
+        return result
+
+    def with_settings(self, values: Mapping[str, Any]) -> Self:
+        """Return a copy with some settings changed.
+
+        Args:
+            values: New value per setting name.
+
+        Returns:
+            The component with the fields replaced.
+
+        Raises:
+            ValueError: If a name is no setting of the component.
+        """
+        self._check_setting_names(values)
+        return dataclasses.replace(self, **values)
+
+    def _check_setting_names(self, values: Mapping[str, Any]) -> None:
+        """Check that every name is a setting of the component.
+
+        Args:
+            values: New value per setting name.
+
+        Raises:
+            ValueError: If a name is no setting; the message lists the known
+                settings.
+        """
+        unknown = sorted(set(values) - set(self.settings()))
+        if unknown:
+            raise ValueError(
+                f"unknown settings {unknown} of {type(self).__name__}; "
+                f"known: {list(self.settings())}"
+            )
+
+    # --------------------------------------
+    # Component: Tagger interface
+    # --------------------------------------
+
+    def tag(self) -> tuple[str, ...]:
+        """Return one file name token per setting.
+
+        Returns:
+            The tokens `{name without underscores}{value}`.
+
+        Raises:
+            ValueError: If a float setting would collide under `{:g}`.
+        """
+        return tuple(setting_token(n, s.default) for n, s in self.settings().items())
 
 
 def check_frozen(value: Any, path: str = "") -> None:

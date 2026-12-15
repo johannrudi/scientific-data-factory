@@ -9,8 +9,8 @@ from abc import abstractmethod
 import numpy as np
 
 from scientific_data_factory.components import Component
-from scientific_data_factory.grid import Grid
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import Grid
+from scientific_data_factory.variables import Variable
 
 
 class Statistics(Component):

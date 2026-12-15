@@ -11,10 +11,10 @@ from typing import Any, Protocol
 import numpy as np
 from scipy.stats import chi2, norm
 
-from scientific_data_factory.grid import Grid
-from scientific_data_factory.prior import GaussianPrior, Prior, TruncatedGaussianPrior
+from scientific_data_factory.grids import Grid
+from scientific_data_factory.priors import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
-from scientific_data_factory.variable import VariableLayout
+from scientific_data_factory.variables import VariableLayout
 
 SCALING_METHODS = ("standardize", "none")
 
@@ -47,7 +47,8 @@ class DatasetSlice:
     Attributes:
         subset: Subset name.
         n_replicas: Replicas per sample, `R`.
-        params: Parameters of shape `(n, flat_size)`, one row per sample.
+        prior_params: Prior params of shape `(n, flat_size)`, one row per
+            sample, in the layout of `prior.parameters`.
         states: States of shape `(n, R, n_state_vars, *grid.shape)`, a
             memory-mapped view.
         stats: Statistics of shape `(n, R, n_stats)`, or `None` without
@@ -58,7 +59,7 @@ class DatasetSlice:
 
     subset: str
     n_replicas: int
-    params: np.ndarray
+    prior_params: np.ndarray
     states: np.ndarray
     stats: np.ndarray | None
     grid: Grid
@@ -226,31 +227,32 @@ def get_prior_stddev(prior: Prior) -> np.ndarray:
 
 
 def nearest_param_indices(
-    params: np.ndarray, targets: np.ndarray, prior_stddev: np.ndarray
+    prior_params: np.ndarray, targets: np.ndarray, prior_stddev: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return per target the nearest sample and its distance in prior stddevs.
 
     Args:
-        params: Parameters of shape `(n, n_params)`.
+        prior_params: Prior params of shape `(n, n_params)`.
         targets: Targets of shape `(n_targets, n_params)`.
         prior_stddev: Scale per parameter, shape `(n_params,)`.
 
     Returns:
         Indices (`np.intp`, first on ties) and Euclidean distances of
-        `(params - target) / prior_stddev` (float64), one per target.
+        `(prior_params - target) / prior_stddev` (float64), one per target.
 
     Raises:
-        ValueError: If `params` has no rows or the shapes do not match.
+        ValueError: If `prior_params` has no rows or the shapes do not match.
         DuplicateSelectionError: If two targets select the same sample.
     """
-    params = np.asarray(params, dtype=np.float64)
+    prior_params = np.asarray(prior_params, dtype=np.float64)
     targets = np.asarray(targets, dtype=np.float64)
     scale = np.asarray(prior_stddev, dtype=np.float64)
-    if params.ndim != 2 or params.shape[0] == 0:
+    if prior_params.ndim != 2 or prior_params.shape[0] == 0:
         raise ValueError(
-            f"params must have shape (n, n_params) with n > 0, got {params.shape}"
+            f"prior_params must have shape (n, n_params) with n > 0, "
+            f"got {prior_params.shape}"
         )
-    n_params = params.shape[1]
+    n_params = prior_params.shape[1]
     if targets.ndim != 2 or targets.shape[1] != n_params:
         raise ValueError(
             f"targets have shape {targets.shape}, expected (n_targets, {n_params})"
@@ -260,7 +262,7 @@ def nearest_param_indices(
             f"prior_stddev has shape {scale.shape}, expected ({n_params},)"
         )
     # compute the scaled distance of every sample to every target
-    diff = (params[np.newaxis, :, :] - targets[:, np.newaxis, :]) / scale
+    diff = (prior_params[np.newaxis, :, :] - targets[:, np.newaxis, :]) / scale
     dist = np.sqrt(np.sum(diff**2, axis=2))
     idx = np.argmin(dist, axis=1)
     distance = dist.min(axis=1)
@@ -291,13 +293,13 @@ def nearest_param_index_set(data: DatasetSlice, targets: np.ndarray) -> IndexSet
     """
     targets = np.asarray(targets, dtype=np.float64)
     idx, dist = nearest_param_indices(
-        data.params, targets, get_prior_stddev(data.prior)
+        data.prior_params, targets, get_prior_stddev(data.prior)
     )
     return IndexSet(
         samples=idx,
         info={
             "targets": targets.tolist(),
-            "selected_param": data.params[idx].tolist(),
+            "selected_param": data.prior_params[idx].tolist(),
             "distance": dist.tolist(),
         },
     )

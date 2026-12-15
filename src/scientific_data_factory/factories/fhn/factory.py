@@ -13,9 +13,9 @@ from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.fhn.selectors import select_indices
 from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.grid import time_grid
-from scientific_data_factory.prior import LoadedParams, TruncatedGaussianPrior
-from scientific_data_factory.variable import Variable
+from scientific_data_factory.grids import time_grid
+from scientific_data_factory.priors import LoadedPriorParams, TruncatedGaussianPrior
+from scientific_data_factory.variables import Variable
 
 SPEC = FactorySpec(
     name="fhn",
@@ -33,7 +33,7 @@ SPEC = FactorySpec(
 SG_SPEC = dataclasses.replace(
     SPEC,
     name="fhnsg",
-    prior=LoadedParams(
+    prior=LoadedPriorParams(
         parameters=(Variable("alpha"), Variable("beta")),
         param_files={
             "test": Path("params/sg_2d_l20_n210.npy"),  # TODO: placeholder path

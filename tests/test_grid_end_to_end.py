@@ -32,7 +32,7 @@ from scientific_data_factory.mcmc import mcmc_paths
 from scientific_data_factory.naming import MCMC_DATATYPES
 from scientific_data_factory.sidecar import read_sidecar
 
-TAG = "g008de997"  # TOY_GRID.tag(), pinned in test_grid.py
+TAG = "g008de997"  # TOY_GRID.tag(), pinned in test_grids.py
 W_TAG = "gc7ff744f"  # tag of the index grid of the parameter w
 SPLITS = {"test": 4, "train": 6}
 W_TRUE = np.array([[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]])
@@ -40,7 +40,7 @@ W_TRUE = np.array([[0.5, -0.2, 0.3], [0.0, 0.1, -0.4]])
 # an inline copy, so that edits to other configs cannot move the gate
 MCMC_CONFIG = """\
 [observation]
-true_sampled_params = { a = 1.1, w = { file = "w.npy" } }
+true_prior_params = { a = 1.1, w = { file = "w.npy" } }
 state_names = ["u"]
 stride = { x = 2 }
 noise = "gaussian"
@@ -61,7 +61,7 @@ FROZEN_FILE_NAMES = sorted(
             f"toy_{split}_N{n}_{datatype}{suffix}.{ext}"
             for split, n in SPLITS.items()
             for datatype, suffix in (
-                ("params", ""),
+                ("prior_params", ""),
                 ("states", f"_{TAG}"),
                 ("stats", f"_{TAG}"),
             )
@@ -121,8 +121,8 @@ def test_file_names(ship_run: ShipRun) -> None:
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_params_columns_and_summary(ship_run: ShipRun, split: str, n: int) -> None:
     """Check the flat params and one column entry and summary entry per variable."""
-    sampled_params, sidecar = load(ship_run, f"toy_{split}_N{n}_params.npy")
-    assert sampled_params.shape == (n, 7)
+    prior_params, sidecar = load(ship_run, f"toy_{split}_N{n}_prior_params.npy")
+    assert prior_params.shape == (n, 7)
     assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
     assert [column_shape(c) for c in sidecar["columns"]] == [(), (2, 3)]
     summary = sidecar["summary"]
@@ -130,19 +130,19 @@ def test_params_columns_and_summary(ship_run: ShipRun, split: str, n: int) -> No
         assert len(summary[key]) == 2, key
     # w pools its six elements
     np.testing.assert_allclose(
-        summary["mean"][1], sampled_params[:, 1:].mean(), rtol=1e-6
+        summary["mean"][1], prior_params[:, 1:].mean(), rtol=1e-6
     )
 
 
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> None:
     """Check states `(rows, 1, 20)` that reshape exactly to the model output."""
-    sampled_params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
+    prior_params, _ = load(ship_run, f"toy_{split}_N{n}_prior_params.npy")
     states, sidecar = load(ship_run, f"toy_{split}_N{n}_states_{TAG}.npy")
     assert states.shape == (n, 1, 20)
     assert sidecar["columns"] == [v.record() for v in TOY_SPEC.model.states]
     assert column_shape(sidecar["columns"][0]) == (4, 5)
-    params = TOY_SPEC.complete_params(sampled_params)
+    params = TOY_SPEC.map_to_model_params(prior_params)
     for i in range(n):
         expected = ToyModel().simulate(params[i], np.random.default_rng())
         np.testing.assert_array_equal(
@@ -153,13 +153,13 @@ def test_states_are_the_model_output(ship_run: ShipRun, split: str, n: int) -> N
 @pytest.mark.parametrize(("split", "n"), list(SPLITS.items()))
 def test_stats_see_the_grid(ship_run: ShipRun, split: str, n: int) -> None:
     """Check that the statistics got shaped states: their slope along q equals a."""
-    sampled_params, _ = load(ship_run, f"toy_{split}_N{n}_params.npy")
+    prior_params, _ = load(ship_run, f"toy_{split}_N{n}_prior_params.npy")
     stats, sidecar = load(ship_run, f"toy_{split}_N{n}_stats_{TAG}.npy")
     assert stats.shape == (n, 2)
     assert sidecar["columns"] == [
         {"name": name, "grid": {"axes": []}} for name in ToyStatistics().names
     ]
-    np.testing.assert_allclose(stats[:, 1], sampled_params[:, 0], rtol=1e-5)
+    np.testing.assert_allclose(stats[:, 1], prior_params[:, 0], rtol=1e-5)
 
 
 def test_axis_files_hold_the_points(ship_run: ShipRun) -> None:
@@ -176,8 +176,10 @@ def test_record_scales_per_variable(ship_run: ShipRun) -> None:
     """Check one add and mult per variable for params and per state for states."""
     record = json.loads((ship_run.directory / f"toy_record_{TAG}.json").read_text())
     scales = record["scales"]
-    assert scales["params"]["columns"] == ["a", "w"]
-    assert len(scales["params"]["add"]) == len(scales["params"]["mult"]) == 2
+    assert scales["prior_params"]["columns"] == ["a", "w"]
+    assert (
+        len(scales["prior_params"]["add"]) == len(scales["prior_params"]["mult"]) == 2
+    )
     assert scales["states"]["columns"] == ["u"]
     assert len(scales["states"]["add"]) == len(scales["states"]["mult"]) == 1
     assert record["config"]["components"]["model"]["grid"] == TOY_GRID.record()
@@ -190,7 +192,7 @@ def test_record_scales_per_variable(ship_run: ShipRun) -> None:
 
 
 def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
-    """Check the MCMC axis files, observation, chain, and true_sampled_params from a file."""
+    """Check the MCMC axis files, observation, chain, and true_prior_params from a file."""
     paths = ship_run.mcmc
     assert list(paths) == ["q", "x", *MCMC_DATATYPES]
     observed = TOY_GRID.subgrid({"x": 2})
@@ -210,7 +212,7 @@ def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
     assert sidecar["columns"] == [v.record() for v in TOY_SPEC.prior.parameters]
     recorded = sidecar["config"]["observation"]
     assert recorded["strides"] == {"x": 2}
-    assert recorded["true_sampled_params"] == {
+    assert recorded["true_prior_params"] == {
         "a": 1.1,
         "w": {"file": str(ship_run.w_path), "sha256": sha256_file(ship_run.w_path)},
     }
