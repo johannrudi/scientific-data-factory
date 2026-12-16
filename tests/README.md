@@ -473,9 +473,10 @@ Code under test: `variable_maps/elementwise.py` (`Exp`, `Abs`, `Affine`) and `va
 | `test_rbf_normalized_unit_weights_give_unit_field` | With `normalize`, unit weights give a unit field. |
 | `test_rbf_normalize_rejects_vanishing_kernels` | With `normalize`, a Wendland support that misses an output point raises. |
 | `test_rbf_field_follows_the_axis_order` | The field over `(x, t)` is the transpose of the field over `(t, x)`. |
+| `test_rbf_pairs_center_axes_with_output_axes_by_output_axes` | Centers with other axis names, even paired with an output grid of another axis order, give the field of the paired axes. |
 | `test_rbf_field_batches_rows` | A batch of weights gives the stacked fields. |
 | `test_rbf_design_is_cached_and_read_only` | The design matrix is computed once and is read-only. |
-| `test_rbf_rejects` | Other output axes, centers without axes, a `length_scale <= 0`, and an unknown kernel raise. |
+| `test_rbf_rejects` | An output grid or `output_axes` that do not pair one output axis per center axis, centers without axes, a `length_scale <= 0`, and an unknown kernel raise. |
 | `test_rbf_interior_variance_matches_constant` | The interior variance of the field of Gaussian weights equals `stddev**2 eps**d C / prod(h)` for `gaussian` and `wendland` in 1D to 3D and `imq` in 1D. |
 | `test_rbf_interior_kernel_sum_matches_constant` | The interior sum of the kernels, the mean field of unit mean weights, equals `eps**d M / prod(h)` for `gaussian` and `wendland` in 1D to 3D. |
 | `test_rbf_gaussian_covariance_is_squared_exponential` | The Gaussian kernel gives a squared-exponential field covariance inside the lattice box. |

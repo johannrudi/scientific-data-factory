@@ -48,6 +48,9 @@ from scientific_data_factory.variables import (
 SCALED_DATATYPES = ("prior_params", "states", "stats")
 DTYPES = ("float32", "float64")
 
+# TODO: consider to move "prior_to_model_maps" and "accept" to the states stage
+# TODO: consider calling stages: parameters, states, statistics, finalize
+
 # spec fields per stage, cumulative: each stage adds the fields it uses
 # (`prior_to_model_maps` is in the params stage, since `accept` reads its result)
 _PARAMS_FIELDS = (

@@ -169,6 +169,7 @@ package "variable_maps" {
   class RBFExpansion <<dc>> {
     + input : Variable
     + output : Variable
+    + output_axes : tuple[str, ...]
     + kernel : str
     + length_scale : float
     + normalize : bool

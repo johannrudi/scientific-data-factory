@@ -247,6 +247,7 @@ PRIOR_TO_MODEL_MAPS = (
     RBFExpansion(
         Variable("weights", RBF_CENTERS),
         Variable("modulation", STIMULUS_GRID),
+        output_axes=STIMULUS_GRID.axis_names,
         kernel="gaussian",
         length_scale=1.0 / (RBF_N_CENTERS - 1),
         normalize=True,

@@ -54,6 +54,7 @@ def expansion(
         The expansion.
     """
     centers = lattice_grid(*lattice)
+    kwargs.setdefault("output_axes", lattice[0])
     return RBFExpansion(Variable("w", centers), Variable("s", grid), **kwargs)
 
 
@@ -232,6 +233,7 @@ def test_rbf_normalize_rejects_vanishing_kernels() -> None:
     m = RBFExpansion(
         Variable("w", at((0.0, 1.0))),
         Variable("s", at((0.0, 5.0))),
+        output_axes=("x",),
         kernel="wendland",
         normalize=True,
     )
@@ -252,6 +254,32 @@ def test_rbf_field_follows_the_axis_order() -> None:
     field_xt = xt.apply({"w": w_tx.T})["s"]
     assert field_xt.shape == (4, 3)
     np.testing.assert_allclose(field_xt, tx.apply({"w": w_tx})["s"].T, rtol=1e-12)
+
+
+def test_rbf_pairs_center_axes_with_output_axes_by_output_axes() -> None:
+    """Check that renamed or reordered center axes give the field of the paired axes."""
+    t, x = (0.0, 1.0, 2.0), (0.0, 0.5, 1.0, 1.5)
+    lower, upper, n = (-1.0, -0.5), (3.0, 2.0), (3, 4)
+    reference = expansion((("t", "x"), lower, upper, n), at(t, x, axes=("t", "x")))
+    weights = np.random.default_rng(0).normal(size=(3, 4))
+    field = reference.apply({"w": weights})["s"]
+
+    # centers named differently, paired with (t, x)
+    renamed = expansion(
+        (("rbft", "rbfx"), lower, upper, n),
+        at(t, x, axes=("t", "x")),
+        output_axes=("t", "x"),
+    )
+    np.testing.assert_array_equal(renamed.design, reference.design)
+    np.testing.assert_allclose(renamed.apply({"w": weights})["s"], field, rtol=1e-12)
+
+    # output grid in the order (x, t), the centers paired as (t, x)
+    swapped = expansion(
+        (("rbft", "rbfx"), lower, upper, n),
+        at(x, t, axes=("x", "t")),
+        output_axes=("t", "x"),
+    )
+    np.testing.assert_allclose(swapped.apply({"w": weights})["s"], field.T, rtol=1e-12)
 
 
 def test_rbf_field_batches_rows() -> None:
@@ -280,16 +308,20 @@ def test_rbf_design_is_cached_and_read_only() -> None:
         {"output": Variable("s", at((0.0,), axes=("y",)))},
         {"output": Variable("s", at((0.0,), (0.0,), axes=("x", "y")))},
         {"output": Variable("s")},
+        {"output_axes": ("y",)},
+        {"output_axes": ("x", "x")},
+        {"output_axes": ()},
         {"input": Variable("w")},
         {"length_scale": 0.0},
         {"kernel": "matern"},
     ],
 )
 def test_rbf_rejects(kwargs: dict[str, Any]) -> None:
-    """Check that other output axes, centers without axes, and bad kernels raise."""
+    """Check that bad output axes, centers without axes, and bad kernels raise."""
     base: dict[str, Any] = {
         "input": Variable("w", at((0.0, 1.0))),
         "output": Variable("s", at((0.5,))),
+        "output_axes": ("x",),
     }
     with pytest.raises(ValueError):
         RBFExpansion(**{**base, **kwargs})

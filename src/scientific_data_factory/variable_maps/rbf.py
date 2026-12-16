@@ -62,7 +62,12 @@ class RBFExpansion(VariableMap):
     Attributes:
         input: Weights, one per center, on the grid of the centers; its axes
             share one length unit.
-        output: Field, on a grid with the axes of the centers, in their order.
+        output: Field, on a grid with as many axes as the centers.
+        output_axes: Axis of the output grid that pairs with each axis of the
+            centers, in the order of the center axes. The names of the center
+            axes and the output axes may differ, e.g. so that the coordinate
+            files of the centers do not share the names of the output's.
+            Paired axes must share one length unit.
         kernel: Radial profile, one of `RBF_KERNELS`.
         length_scale: Shape parameter in the unit of the axes; the support
             radius for `wendland`.
@@ -72,6 +77,7 @@ class RBFExpansion(VariableMap):
 
     input: Variable
     output: Variable
+    output_axes: tuple[str, ...]
     kernel: str = "gaussian"
     length_scale: float = 1.0
     normalize: bool = False
@@ -80,16 +86,20 @@ class RBFExpansion(VariableMap):
         """Validate the grids and the settings of the kernel.
 
         Raises:
-            ValueError: If the input grid has no axis, the output grid has
-                other axis names, `length_scale` is not positive, or `kernel`
-                is not in `RBF_KERNELS`.
+            ValueError: If the input grid has no axis, `output_axes` does not
+                name each axis of the output grid once, one per axis of the
+                centers, `length_scale` is not positive, or `kernel` is not in
+                `RBF_KERNELS`.
         """
         if not self.input.grid.axes:
             raise ValueError("the grid of the centers needs at least one axis")
-        if self.output.grid.axis_names != self.input.grid.axis_names:
+        if len(self.output_axes) != len(self.input.grid.axes) or sorted(
+            self.output_axes
+        ) != sorted(self.output.grid.axis_names):
             raise ValueError(
-                f"the output grid needs the axes {self.input.grid.axis_names} of the "
-                f"centers, got {self.output.grid.axis_names}"
+                f"output_axes must name each of the axes {self.output.grid.axis_names} "
+                f"of the output grid once, one per axis {self.input.grid.axis_names} "
+                f"of the centers, got {self.output_axes}"
             )
         if not self.length_scale > 0:
             raise ValueError(f"length_scale must be positive, got {self.length_scale}")
@@ -115,12 +125,16 @@ class RBFExpansion(VariableMap):
         Shape `(n_points, n_centers)`, with entries `phi(||x_i - c_j|| /
         length_scale)`, the rows and columns in C order of the grids.
         """
-        axis_names = self.input.grid.axis_names
+        center_axes = self.input.grid.axis_names
+        output_axes = self.output.grid.axis_names
+        # points of the output grid in its C order, with the columns paired to
+        # the center axes
+        pairing = [output_axes.index(name) for name in self.output_axes]
         r = cdist(
-            coordinates(self.output.grid, axis_names),
-            coordinates(self.input.grid, axis_names),
+            coordinates(self.output.grid, output_axes)[:, pairing],
+            coordinates(self.input.grid, center_axes),
         )
-        design = rbf_profile(self.kernel, r / self.length_scale, len(axis_names))
+        design = rbf_profile(self.kernel, r / self.length_scale, len(center_axes))
         if self.normalize:
             kernel_sum = design.sum(axis=1, keepdims=True)
             if not np.all(kernel_sum > 0):

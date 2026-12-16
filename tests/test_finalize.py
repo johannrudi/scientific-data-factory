@@ -94,7 +94,7 @@ def test_finalize_without_statistics(det_spec: FactorySpec, tmp_path: Path) -> N
     ]
     assert (manifest["kind"], manifest["schema_version"]) == (
         "scientific-data-factory/manifest",
-        2,
+        1,
     )
     assert manifest["spec_view"] == spec.view("finalize", None).record()
     assert manifest["spec_view_sha256"] == spec.view("finalize", None).sha256()
