@@ -2,7 +2,7 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Noise models of manufactured observations and their log-likelihoods."""
+"""Noise models of observations: noise draws and their log-likelihoods."""
 
 from abc import abstractmethod
 from dataclasses import dataclass
@@ -21,16 +21,13 @@ class Noise(Component):
     order; `sigma` is `(n_obs_vars,)`.
     """
 
-    @abstractmethod
-    def sigma(self, clean: np.ndarray) -> np.ndarray:
-        """Return the noise standard deviation per observed variable.
+    def check_grid(self, grid: Grid) -> None:
+        """Check that the noise model applies to an observed grid; any grid by default.
 
         Args:
-            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
-
-        Returns:
-            Float64 standard deviations, shape `(n_obs_vars,)`.
+            grid: Observed grid.
         """
+        del grid  # unused
 
     @abstractmethod
     def sample(
@@ -69,56 +66,8 @@ class Noise(Component):
 
 
 @dataclass(frozen=True)
-class _RelativeNoise(Noise):
-    """Shared noise level and standard deviation of the noise models.
-
-    Attributes:
-        noise_level: Noise standard deviation relative to the standard deviation
-            of the clean observation over the observed points, per variable.
-    """
-
-    noise_level: float = 0.05
-
-    def __post_init__(self) -> None:
-        """Validate the noise level.
-
-        Raises:
-            ValueError: If `noise_level <= 0`.
-        """
-        if not self.noise_level > 0:
-            raise ValueError(f"noise_level must be positive, got {self.noise_level}")
-
-    def sigma(self, clean: np.ndarray) -> np.ndarray:
-        """Return `noise_level * clean.std(axis=1)`.
-
-        Args:
-            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
-
-        Returns:
-            Float64 standard deviations, shape `(n_obs_vars,)`.
-
-        Raises:
-            ValueError: If a variable is constant over the observed points, so
-                its std is 0.
-        """
-        sigma = self.noise_level * np.asarray(clean, dtype=np.float64).std(axis=1)
-        zero = np.flatnonzero(sigma == 0)
-        if zero.size:
-            raise ValueError(
-                f"observed variables {zero.tolist()} are constant over the observed "
-                "points; their noise standard deviation would be 0"
-            )
-        return sigma
-
-
-@dataclass(frozen=True)
-class GaussianNoise(_RelativeNoise):
-    """I.i.d. Gaussian noise with known standard deviation per variable.
-
-    Attributes:
-        noise_level: Noise standard deviation relative to the standard deviation
-            of the clean observation over the observed points, per variable.
-    """
+class GaussianNoise(Noise):
+    """I.i.d. Gaussian noise with known standard deviation per variable."""
 
     def sample(
         self,
@@ -159,51 +108,33 @@ class GaussianNoise(_RelativeNoise):
 
 
 @dataclass(frozen=True)
-class AR1Noise(_RelativeNoise):
+class AR1Noise(Noise):
     """AR(1) correlated Gaussian noise, stationary with marginal std sigma_k per variable.
 
     The noise is correlated along the single axis of the observed grid.
 
     Attributes:
-        noise_level: Marginal noise standard deviation relative to the standard
-            deviation of the clean observation over the observed points, per
-            variable.
         rho: Correlation coefficient of neighbouring points.
     """
 
     rho: float = 0.7
 
     def __post_init__(self) -> None:
-        """Validate the noise level and the correlation coefficient.
+        """Validate the correlation coefficient.
 
         Raises:
-            ValueError: If `noise_level <= 0` or `abs(rho) >= 1`.
+            ValueError: If `abs(rho) >= 1`.
         """
-        super().__post_init__()
         if not abs(self.rho) < 1:
             raise ValueError(f"rho must satisfy abs(rho) < 1, got {self.rho}")
 
-    def sample(
-        self,
-        clean: np.ndarray,
-        sigma: np.ndarray,
-        grid: Grid,
-        rng: np.random.Generator,
-    ) -> np.ndarray:
-        """Return `clean` plus stationary AR(1) noise with marginal std `sigma`.
+    def check_grid(self, grid: Grid) -> None:
+        """Check that the observed grid is one axis of at least 2 evenly spaced points.
 
-        The series `e_0 ~ N(0, 1)`, `e_i = rho * e_{i-1} + N(0, 1 - rho**2)`
-        has unit marginal variance and is scaled by `sigma` per variable.
         `rho` applies per observed point, so the points must be evenly spaced.
 
         Args:
-            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
-            sigma: Marginal standard deviation per variable, shape `(n_obs_vars,)`.
-            grid: Observed grid with one axis of evenly spaced points.
-            rng: Random number generator of the noise.
-
-        Returns:
-            Noisy observation, shape `(n_obs_vars, n_obs_points)`.
+            grid: Observed grid.
 
         Raises:
             ValueError: If the grid has more than one axis, fewer than two
@@ -224,8 +155,34 @@ class AR1Noise(_RelativeNoise):
                 f"AR(1) noise needs evenly spaced points; the spacing of axis "
                 f"{name!r} varies from {spacing.min():g} to {spacing.max():g}"
             )
+
+    def sample(
+        self,
+        clean: np.ndarray,
+        sigma: np.ndarray,
+        grid: Grid,
+        rng: np.random.Generator,
+    ) -> np.ndarray:
+        """Return `clean` plus stationary AR(1) noise with marginal std `sigma`.
+
+        The series `e_0 ~ N(0, 1)`, `e_i = rho * e_{i-1} + N(0, 1 - rho**2)`
+        has unit marginal variance and is scaled by `sigma` per variable.
+
+        Args:
+            clean: Noise-free observation, shape `(n_obs_vars, n_obs_points)`.
+            sigma: Marginal standard deviation per variable, shape `(n_obs_vars,)`.
+            grid: Observed grid with one axis of evenly spaced points.
+            rng: Random number generator of the noise.
+
+        Returns:
+            Noisy observation, shape `(n_obs_vars, n_obs_points)`.
+
+        Raises:
+            ValueError: If `check_grid` rejects the grid.
+        """
+        self.check_grid(grid)
         # draw the innovations before the first value, as the ar1 factory does
-        n_vars, n_points = clean.shape[0], len(points)
+        n_vars, n_points = clean.shape[0], grid.n_points
         innovations = rng.normal(0.0, np.sqrt(1.0 - self.rho**2), (n_vars, n_points))
         series = np.empty((n_vars, n_points))
         series[:, 0] = rng.normal(0.0, 1.0, n_vars)

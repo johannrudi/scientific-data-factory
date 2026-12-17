@@ -19,7 +19,7 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 - after changing code, also run one small `data-factory` run of the affected factory, from the repository root with a scratch `--save-dir`:
   - one split, no finalize: `uv run --no-sync data-factory <factory> all --splits check=10 --save-dir <tmp dir>`
   - every split, with finalize: `uv run --no-sync data-factory <factory> all --splits train=20,test=20 --save-dir <tmp dir>`
-  - mcmc, with a config written from `TINY_MCMC_CONFIG` in `tests/helpers.py`: `uv run --no-sync data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>`
+  - manufacture and mcmc, with a config written from `TINY_MCMC_CONFIG` in `tests/helpers.py` (its `observation_file` in the tmp dir): `uv run --no-sync data-factory fhn manufacture --config <tmp config>`, then `uv run --no-sync data-factory fhn mcmc --config <tmp config> --run-name check --save-dir <tmp dir>`
   - config and paths only: `uv run --no-sync data-factory <factory> all --dry-run`
 - delete the scratch dir, and any scratch under `./generated_data/`, when done
 - on a dirty tree, pass `--allow-dirty` (or set `DATA_FACTORY_ALLOW_DIRTY=1`) for that one command; never set it in a profile
@@ -68,12 +68,13 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 - models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class; `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape
 - specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`)
 - run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results; only the main process writes files
-- assign a new `FactorySpec` field to the first stage in `factory.STAGE_FIELDS` that reads it, and to every later stage; a test fails until the finalize stage holds every field
+- assign a new `FactorySpec` field to the first stage in `factory.STAGE_FIELDS` that reads it, and to every later stage, or to `factory.POSTERIOR_FIELDS` if only manufacture and mcmc read it; a test fails until finalize and `POSTERIOR_FIELDS` together hold every field
 
 ### Output files
 
-- write arrays only through the stages or `mcmc.execute_mcmc`, using an `ArrayStore` (`NpyStore`); write metadata as JSON through `sidecar.write_sidecar` or `sidecar.write_json`, never from the store
+- write arrays only through the stages, `manufacture.execute_manufacture`, or `mcmc.execute_mcmc`, using an `ArrayStore` (`NpyStore`); write metadata as JSON through `sidecar.write_sidecar` or `sidecar.write_json`, never from the store
 - keep the array shapes, dtypes, and flat C-order layout documented in the README ("Outputs"); change them only on request
+- **never** change `sidecar.SCHEMA_VERSION` or `finalize.MANIFEST_SCHEMA_VERSION` without the user's explicit permission, even when the sidecar or manifest contents change; ask first
 
 <!-- </only-project> -->
 

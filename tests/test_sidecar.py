@@ -124,10 +124,10 @@ def test_round_trip(tmp_path: Path) -> None:
         t0=0.0,
         software={"git_commit": None},
     ).finish(duration_s=0.5, seed=seed, inputs=[{"file": "f", "sha256": "s"}])
-    view = SpecView(stage="params", split="test", fields={"seed": 0, "n_samples": 2})
+    view = SpecView(scope="params", split="test", fields={"seed": 0, "n_samples": 2})
     expected = {
         "kind": "scientific-data-factory/artifact",
-        "schema_version": 2,
+        "schema_version": 1,
         "artifact": {
             "file": "x_dt0.2.npy",
             "sha256": sha256_file(path),
@@ -147,7 +147,7 @@ def test_round_trip(tmp_path: Path) -> None:
             "inputs": [{"file": "f", "sha256": "s"}],
         },
         "spec_view": {
-            "stage": "params",
+            "scope": "params",
             "split": "test",
             "fields": {"seed": 0, "n_samples": 2},
         },
@@ -160,7 +160,7 @@ def test_round_trip(tmp_path: Path) -> None:
     assert list(data) == list(expected)
     assert list(data["activity"]) == list(expected["activity"])
     assert not list(tmp_path.glob("*.tmp"))
-    save_json(sidecar_path(path), {**data, "schema_version": 1})
+    save_json(sidecar_path(path), {**data, "schema_version": 2})
     with pytest.raises(ProvenanceError, match="schema_version"):
         read_sidecar(path)
 
@@ -296,7 +296,7 @@ def test_axis_sidecar_has_only_grid(toy_spec: FactorySpec, tmp_path: Path) -> No
     )
     data = read_sidecar(paths["timesteps"])
     assert data["spec_view"] == {
-        "stage": None,
+        "scope": None,
         "split": None,
         "fields": {
             "grid": {

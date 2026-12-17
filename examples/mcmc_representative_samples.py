@@ -5,14 +5,15 @@
 """Prepare and collect MCMC runs at the representative points of a data set subset.
 
 The script works for any factory whose data set has a manifest with a
-`representative` index set for the subset. The factory is read from the
-manifest of the data set (the `name` of its spec view), so it always matches
-the data.
-The base config must have exactly one single-line `true_prior_params = { ... }`,
-whose names are the parameter names of the data set; its values are replaced
-per point.
+`representative` index set for the subset and whose spec has an
+`AdditiveNoiseLikelihood`. The factory is read from the manifest of the data
+set (the `name` of its spec view), so it always matches the data.
+The base config must have the config blocks `[manufacture]` and `[mcmc]`,
+exactly one single-line `true_prior_params = { ... }`, whose names are the
+parameter names of the data set, and exactly one single-line
+`observation_file = "..."` in `[spec]`; both are replaced per point.
 
-The sampling itself runs outside this script, through
+The manufacturing and the sampling run outside this script, through
 `examples/mcmc_representative_samples_run.sh`, which calls this script
 before and after the runs.
 
@@ -21,16 +22,21 @@ Prepare (default):
 - read the representative points from the manifest of the data set
   (`index_sets[subset]["representative"]["rows"]`) and the params file of the
   split that holds the subset
-- check that the base config has one `true_prior_params` line, that it is a valid
-  config of the factory (as `data-factory <factory> mcmc` reads it), and that
-  the factory's prior has the parameter names of the data set
+- check that the base config has one `true_prior_params` line and one
+  `observation_file` line, that it is a valid config of the factory with both
+  config blocks (as `data-factory <factory> manufacture` and `mcmc` read it),
+  and that the factory's prior has the parameter names of the data set
 - write one config per point to `<save-dir>/<factory>/configs/{run_prefix}{row}.toml`,
-  the base TOML with only the `true_prior_params` line replaced; the config's stem is
-  the run name, so every run's sidecar records the `true_prior_params` that it used
+  the base TOML with the `true_prior_params` line replaced and the
+  `observation_file` set to
+  `<save-dir>/<factory>/observations/{run_prefix}{row}_observation.npy`;
+  the config's stem is the run name, so the sidecars of every run record the
+  config that it used
 - write the list of the config paths, one per line, to
   `<save-dir>/<factory>/configs/{run_prefix}_list.txt`
 - write the index `{factory}_mcmc_{run_prefix}_index.json` in
-  `<save-dir>/<factory>/`, which lists every point with its run and config
+  `<save-dir>/<factory>/`, which lists every point with its run, config, and
+  observation file
 
 Collect (`--collect`):
 
@@ -42,15 +48,14 @@ Collect (`--collect`):
 - write a plain text table of all runs to
   `{factory}_mcmc_{run_prefix}_summary.txt` in `<save-dir>/<factory>/`
 
-Print (`--print factory` or `--print n_processes`):
+Print (`--print factory`):
 
-- print the factory of the data set, or `sampler.n_processes` of the base
-  config (1 if absent), for the shell script
+- print the factory of the data set, for the shell script
 
 Run from the root directory:
 
     uv run --no-sync python examples/mcmc_representative_samples.py \\
-        --base-config examples/mcmc_fhn_config.toml \\
+        --base-config examples/fhn_mcmc_config.toml \\
         --data-dir generated_data/fhn \\
         --save-dir runs
     uv run --no-sync python examples/mcmc_representative_samples.py \\
@@ -61,24 +66,24 @@ Run from the root directory:
 import argparse
 import json
 import re
-import tomllib
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from scientific_data_factory.config import load_config, require_block
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.mcmc import RHAT_WARN, load_mcmc_config
+from scientific_data_factory.mcmc import RHAT_WARN
 
 TRUE_PRIOR_PARAMS_LINE = re.compile(r"^true_prior_params\s*=.*$", re.MULTILINE)
+OBSERVATION_FILE_LINE = re.compile(r"^observation_file\s*=.*$", re.MULTILINE)
 
 # arguments required per mode, by their attribute names
 REQUIRED_ARGS = {
     "prepare": ("base_config", "data_dir", "save_dir"),
     "collect": ("data_dir", "save_dir"),
     "factory": ("data_dir",),
-    "n_processes": ("base_config",),
 }
 
 
@@ -86,8 +91,8 @@ def parse_args() -> argparse.Namespace:
     """Parse the command-line arguments.
 
     Returns:
-        The parsed arguments, with `mode` set to `prepare`, `collect`,
-        `factory`, or `n_processes`.
+        The parsed arguments, with `mode` set to `prepare`, `collect`, or
+        `factory`.
     """
     parser = argparse.ArgumentParser(
         description="Prepare or collect MCMC runs at the representative points "
@@ -96,15 +101,14 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--base-config",
         type=Path,
-        help="base TOML config; its true_prior_params line is replaced per point "
-        "(required to prepare and for --print n_processes)",
+        help="base TOML config; its true_prior_params and observation_file lines "
+        "are replaced per point (required to prepare)",
     )
     parser.add_argument(
         "--data-dir",
         type=Path,
         help="directory of the generated data set, holding its manifest; the "
-        "factory is read from the manifest (required except for "
-        "--print n_processes)",
+        "factory is read from the manifest",
     )
     parser.add_argument(
         "--save-dir",
@@ -129,9 +133,8 @@ def parse_args() -> argparse.Namespace:
     )
     mode.add_argument(
         "--print",
-        choices=("factory", "n_processes"),
-        help="print the factory of the data set or sampler.n_processes of the "
-        "base config, instead of preparing",
+        choices=("factory",),
+        help="print the factory of the data set, instead of preparing",
     )
     args = parser.parse_args()
     args.mode = args.print or ("collect" if args.collect else "prepare")
@@ -164,19 +167,6 @@ def read_manifest(data_dir: Path) -> dict[str, Any]:
             f"expected one *_manifest_*.json in {data_dir}, found {len(manifests)}"
         )
     return json.loads(manifests[0].read_text())
-
-
-def read_n_processes(base_config: Path) -> int:
-    """Read the number of sampler processes of a config.
-
-    Args:
-        base_config: Path of the TOML config.
-
-    Returns:
-        `sampler.n_processes`, or 1 if absent, as `data-factory mcmc` does.
-    """
-    data = tomllib.loads(base_config.read_text())
-    return int(data.get("sampler", {}).get("n_processes", 1))
 
 
 def read_representative_points(
@@ -237,6 +227,32 @@ def format_true_prior_params(names: list[str], prior_params: np.ndarray) -> str:
     return f"true_prior_params = {{ {entries} }}"
 
 
+def format_observation_file(path: Path) -> str:
+    """Format a path as the TOML `observation_file` line.
+
+    Args:
+        path: Path of the observation.
+
+    Returns:
+        The line `observation_file = "<path>"`.
+    """
+    # a json string of a path is a valid toml basic string
+    return f"observation_file = {json.dumps(str(path))}"
+
+
+def observation_path(run_dir: Path, run_name: str) -> Path:
+    """Return the observation file of a run, as the shell script expects it.
+
+    Args:
+        run_dir: Directory of the runs, `<save-dir>/<factory>`.
+        run_name: Run name.
+
+    Returns:
+        `<run_dir>/observations/<run_name>_observation.npy`.
+    """
+    return run_dir / "observations" / f"{run_name}_observation.npy"
+
+
 def check_base_config(
     base_config: Path, base_text: str, spec: FactorySpec, names: list[str]
 ) -> None:
@@ -245,23 +261,30 @@ def check_base_config(
     Args:
         base_config: Path of the base config.
         base_text: Content of the base config file.
-        spec: Factory spec of the data set, as `data-factory <factory> mcmc`
-            uses it.
+        spec: Factory spec of the data set, as `data-factory <factory>
+            manufacture` and `mcmc` use it.
         names: Parameter names of the data set.
 
     Raises:
-        ValueError: If the base has not exactly one `true_prior_params` line,
-            `load_mcmc_config` rejects it, or the prior's parameters differ from
-            the parameter names of the data set.
+        ValueError: If the base has not exactly one `true_prior_params` line
+            and one `observation_file` line, `load_config` rejects it, a
+            config block is missing, or the prior's parameters differ from the
+            parameter names of the data set.
     """
-    n = len(TRUE_PRIOR_PARAMS_LINE.findall(base_text))
-    if n != 1:
-        raise ValueError(
-            f"{base_config}: needs exactly one single-line true_prior_params, found {n}"
-        )
+    for pattern, key in (
+        (TRUE_PRIOR_PARAMS_LINE, "true_prior_params"),
+        (OBSERVATION_FILE_LINE, "observation_file"),
+    ):
+        n = len(pattern.findall(base_text))
+        if n != 1:
+            raise ValueError(
+                f"{base_config}: needs exactly one single-line {key}, found {n}"
+            )
 
     # check the whole config as every run does, true_prior_params names included
-    load_mcmc_config(base_config, spec)
+    config = load_config(base_config, spec)
+    require_block(config, "manufacture")
+    require_block(config, "mcmc")
 
     # check that the data set was generated with the prior of the spec
     prior_names = list(spec.prior.variable_layout.names)
@@ -272,19 +295,23 @@ def check_base_config(
         )
 
 
-def write_point_config(base_text: str, line: str, path: Path) -> None:
-    """Write the config of one point, the base text with a new true_prior_params line.
+def write_point_config(
+    base_text: str, params_line: str, observation_line: str, path: Path
+) -> None:
+    """Write the config of one point, the base text with its two lines replaced.
 
     Args:
         base_text: Content of the base config file, checked by
             `check_base_config`.
-        line: The `true_prior_params` line of the point.
+        params_line: The `true_prior_params` line of the point.
+        observation_line: The `observation_file` line of the point.
         path: Path of the config file to write.
 
     Raises:
         FileExistsError: If the file exists with other content.
     """
-    text = TRUE_PRIOR_PARAMS_LINE.sub(line, base_text, count=1)
+    text = TRUE_PRIOR_PARAMS_LINE.sub(params_line, base_text, count=1)
+    text = OBSERVATION_FILE_LINE.sub(observation_line, text, count=1)
     # keep an existing config, which earlier outputs may record
     if path.exists():
         if path.read_text() != text:
@@ -331,8 +358,12 @@ def prepare(
     for row, point_params in zip(rows, prior_params):
         run_name = f"{args.run_prefix}{row}"
         config = config_dir / f"{run_name}.toml"
+        observation = observation_path(run_dir, run_name)
         write_point_config(
-            base_text, format_true_prior_params(names, point_params), config
+            base_text,
+            format_true_prior_params(names, point_params),
+            format_observation_file(observation),
+            config,
         )
         points.append(
             {
@@ -340,6 +371,7 @@ def prepare(
                 "true_prior_params": dict(zip(names, (float(v) for v in point_params))),
                 "run_name": run_name,
                 "config": str(config),
+                "observation_file": str(observation),
             }
         )
     list_path = config_dir / f"{args.run_prefix}_list.txt"
@@ -531,18 +563,13 @@ def collect(
 
 
 def main() -> int:
-    """Prepare or collect the runs, or print a setting for the shell script.
+    """Prepare or collect the runs, or print the factory for the shell script.
 
     Returns:
         Exit status: 0 on success.
     """
     # parse command line arguments
     args = parse_args()
-
-    # print processes and exit
-    if args.mode == "n_processes":
-        print(read_n_processes(args.base_config))
-        return 0
 
     # print factory name and exit
     manifest = read_manifest(args.data_dir)

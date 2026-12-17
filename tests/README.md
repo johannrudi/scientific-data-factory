@@ -14,7 +14,7 @@ Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
-`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, prior_params, subset)` builds a `DatasetSlice` with the given prior params rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory, the model on `TOY_GRID`, a `Grid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_posterior.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` MCMC config (`true_prior_params` `alpha = 0.7, beta = 0.8`, `x` with stride 10, AR(1) noise, `[settings]` with `nt = 200, dt = 0.2`, emcee with 4 walkers and 20 steps), and `write_mcmc_config(directory, text, name)` writes a config file, for `test_mcmc.py` and `test_cli.py`. `shaped(name, *shape)` builds a variable on index axes `i0`, `i1`, ..., and `with_nt(spec, nt)` gives a spec whose model has `nt` time points. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
+`helpers.py` holds plain functions that test modules import with `from helpers import ...`. `dataset_slice(prior, prior_params, subset)` builds a `DatasetSlice` with the given prior params rows and zero states, for tests of selectors and of the selection helpers in `subsets.py`. `GaussianTarget` is an analytic 2-D Gaussian posterior (mean `(1, -2)`, standard deviations `(0.5, 2)`, correlation 0.8) with a wide box prior and the members of `samplers.base.Target`, a module-level frozen dataclass so it pickles into process pools, for the sampler tests. `ToyModel`, `ToyStatistics`, and `TOY_SPEC` are a deterministic model without solver tolerances, its statistics (the mean of `u` and the slope along `q`, which equals `a`), and its factory, the model on `TOY_GRID`, a `Grid` with the irregular axes `q` (4 points) and `x` (5 points), with a `GaussianPrior` over the scalar `a` and the array `w` of shape `(2, 3)`, for `test_likelihoods.py`, `test_manufacture.py`, `test_mcmc.py`, and `test_grid_end_to_end.py`; they are module-level, so spawned pool workers import them. `TOY_SPEC` has no likelihood; tests that need one replace it. `TINY_MCMC_CONFIG` is the text of a tiny `fhn` config (`[spec]` with `nt = 200, dt = 0.2` and the placeholder `OBSERVATION_FILE`, `[manufacture]` with `true_prior_params` `alpha = 0.7, beta = 0.8` and noise level 0.05, `[mcmc]` with emcee, 4 walkers, and 20 steps), and `write_mcmc_config(directory, text, name, observation)` writes a config file whose observation file is `observation` in `directory`, for `test_config.py`, `test_manufacture.py`, `test_mcmc.py`, and `test_cli.py`. `with_observation(spec, directory, true_prior_params)` manufactures and saves an observation and returns the spec that reads it, with the likelihood's `sigma` set to the manufactured one. `shaped(name, *shape)` builds a variable on index axes `i0`, `i1`, ..., and `with_nt(spec, nt)` gives a spec whose model has `nt` time points. `fail_if_called` raises `AssertionError`; those two files patch it over `run_sampler` or `confirm_clean_tree` to show that a step is not reached.
 
 `conftest.py` defines three small factories that run in milliseconds, so tests can go through the CLI without the real models:
 
@@ -85,6 +85,20 @@ Code under test: `components.py` (`Component`, `check_frozen`, `record_fields`, 
 | `test_registered_models_have_the_capabilities` | Every registered model is a `Recorder` and `Settable`, and no `Tagger`: the file name tags come from the spec's views. |
 | `test_noise_and_sampler_configs_subclass_their_interface` | `GaussianNoise` and `AR1Noise` are `Noise`s, and the three sampler configs are `SamplerConfig`s. |
 
+### `test_config.py`
+
+Code under test: `config.py` (`load_config`, `require_block`, `ConfigFile`, `ManufactureConfig`, `McmcConfig`), on `fhn` with the tiny config of `helpers.py`, and on the toy spec of `helpers.py` with a scalar `a` and an array `w` of shape `(2, 3)`.
+
+| Test | Checks that |
+|---|---|
+| `test_load_config_reads_every_block` | The tiny config gives the `[spec]` settings, the `[manufacture]` and `[mcmc]` configs, `true_prior_params` in the prior's order, the path, the sha256, and the content, and `record()` gives the file reference. |
+| `test_blocks_are_optional_until_a_command_needs_them` | A config of `[spec]` only loads, and `require_block` names a missing block and the file. |
+| `test_manufacture_spec_settings_apply_after_spec` | `[manufacture.spec]` holds its own settings and leaves those of `[spec]`. |
+| `test_load_config_rejects_bad_keys` | An old or unknown block, an unknown or missing key, a negative seed, a zero noise level, a missing `[mcmc.sampler]`, `n_temps` with emcee, other `true_prior_params` names, a NaN, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, steps not a multiple of `steps_per_sweep`, and an unknown, mistyped, or rejected setting in `[spec]` or `[manufacture.spec]` raise `ValueError` naming the file and the dotted key. |
+| `test_missing_sampler_block_is_named` | `[mcmc]` without `[mcmc.sampler]` names the missing block. |
+| `test_load_toy_config_true_prior_params_inline_and_file` | An inline nested array and a `.npy` file give the same flat `true_prior_params`; the file is recorded with its path and sha256. |
+| `test_load_toy_config_rejects` | A short row, an integer in an array, an array for a scalar, a missing file, a file of the wrong shape, an extra key next to `file`, and a setting the toy spec does not have raise `ValueError` naming the file and the dotted key. |
+
 ### `test_grids.py`
 
 Code under test: `grids.py` (`Axis`, `Grid`, `time_grid`, `time_settings`, `uniform_axis`, `index_grid`, `lattice_grid`), on a grid with the irregular axes `q` (4 points) and `x` (5 points).
@@ -125,30 +139,58 @@ Code under test: `io.py` (`NpyStore`, `writing`, `ArrayInfo`, `sha256_file`), wi
 | `test_info_raises_before_close_and_after_abort` | `writer.info` raises inside the block and after an aborted write. |
 | `test_failing_hash_leaves_nothing` | A hash failing inside close leaves neither file nor temporary file. |
 
-### `test_mcmc.py`
+### `test_likelihoods.py`
 
-Code under test: `mcmc.py` (`load_mcmc_config`, `prepare_mcmc`, `mcmc_paths`, `print_mcmc_config`, `execute_mcmc`), on `fhn` with the tiny config of `helpers.py`, and on the toy spec of `helpers.py` with a scalar `a`, an array `w` of shape `(2, 3)`, and two axes; tests that do not need a real run replace `run_sampler`.
+Code under test: `likelihoods.py` (`ObservationOperator`, `AdditiveNoiseLikelihood`, `observation_axis_path`) and the likelihood checks of `FactorySpec`, on an `fhn` spec with `nt = 200`, the toy spec of `helpers.py` on two axes, `fhnsg`, and `ar1`.
 
 | Test | Checks that |
 |---|---|
-| `test_load_config_orders_true_prior_params_by_prior_names` | `true_prior_params` follows the prior names, not the order in the file, and the other fields are read. |
-| `test_load_config_rejects_bad_keys` | An unknown or missing key, a negative observation or sampler seed, `rho` with gaussian noise, `n_temps` with emcee, other `true_prior_params` names, a wrong type, a stride table with an unknown axis or a float stride, a NaN in `true_prior_params`, an integer for a float (suggesting `1.0`), a boolean for an integer, too few emcee walkers, and steps not a multiple of `steps_per_sweep` raise `ValueError` naming the file and the dotted key. |
-| `test_prepare_raises_usage_errors` | `ar1` and `fhnsg` raise `TypeError`, an unknown state name, a stride leaving one point, and `true_prior_params` outside the support `ValueError`, and a missing package `ImportError`, all before any sampling. |
-| `test_run_writes_four_arrays_with_sidecars` | The observed `timesteps` file and the three MCMC files have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the software in the activity, the `states` view without a split and its hash, the seeds, the config file's sha256, and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
-| `test_sidecar_records_sampler_name` | For emcee, reddemcee, and pints, every sidecar's `config.sampler` holds the package name and all keys of the sampler config, defaults included; the sampler is a stand-in. |
+| `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the time axis, and rejects empty or duplicate names, a stride below 1, and an axis listed twice. |
+| `test_observation_operator_strides_per_axis` | On two axes the observed grid copies the points bit for bit, `observe` flattens the grid points, and an unknown axis raises. |
+| `test_observed_grid_rejects` | A stride leaving one point and an unknown state name raise `ValueError`, the latter naming the known names. |
+| `test_additive_noise_likelihood_rejects` | `sigma` keys other than the observed names, a zero or infinite `sigma`, and an observation file that is no `.npy` path raise `ValueError`. |
+| `test_observation_file_is_the_only_setting` | `observation_file` is the likelihood's one setting, and the spec exposes and applies it. |
+| `test_data_files_are_the_observation_and_its_axes` | `data_files` gives the observation file and `<stem>_<axis>.npy` next to it. |
+| `test_log_likelihood_reads_the_observation` | `check_data` accepts a manufactured observation, and the log-likelihood is the noise model's on the observed output and the float64 data. |
+| `test_check_data_rejects_mismatched_files` | Another number of points, other axis points, an observation of the wrong shape, and a missing file are rejected. |
+| `test_spec_checks_the_model_output` | The spec rejects an unknown observed state, and AR(1) noise on two axes, naming the factory; Gaussian noise on two axes is accepted. |
+| `test_spec_rejects_loaded_prior_and_stochastic_model` | `fhnsg` has no likelihood, and a likelihood on `fhnsg` or `ar1` raises `TypeError` naming `log_density` or `stochastic`. |
+
+### `test_manufacture.py`
+
+Code under test: `manufacture.py` (`manufacture_observation`, `relative_sigma`, `prepare_manufacture`, `manufacture_paths`, `print_manufacture_config`, `execute_manufacture`), on an `fhn` spec with `nt = 200`, the tiny config of `helpers.py`, and the toy spec of `helpers.py` with a Gaussian likelihood on two axes.
+
+| Test | Checks that |
+|---|---|
+| `test_observation_is_reproducible` | The same seed gives identical data and another seed different data. |
+| `test_observation_has_relative_sigma_on_the_observed_grid` | The data are float64 on the observed grid, and `sigma` is the noise level times the std of the clean observed output. |
+| `test_relative_sigma_rejects_a_constant_variable` | `sigma` is float64, and a constant variable raises naming its index. |
+| `test_tolerances_are_the_model_settings` | The model's `rtol` and `atol` settings change the data within the solver error. |
+| `test_observation_on_a_grid_of_two_axes` | A model without tolerances on two axes gives an observation on the `(4, 3)` subgrid with the relative `sigma`. |
+| `test_outside_support_raises_before_any_solve` | `true_prior_params` outside the support raises `ValueError` without solving. |
+| `test_requires_an_additive_noise_likelihood` | A spec without a likelihood raises `ValueError` and another likelihood type `TypeError`. |
+| `test_manufacture_writes_observation_and_axis_files` | `[manufacture.spec]` applies on top of `[spec]`, the dry run writes nothing, and the run writes the float64 observation `(1, 1, 20)` with the posterior view, the seed, and `manufacture` (config, `true_prior_params`, `noise_level`, `sigma`) in its sidecar, and the axis file with the axis view; the mcmc spec's `check_data` accepts them. |
+| `test_manufacture_refuses_to_overwrite` | An existing sidecar raises `FileExistsError` naming it, and nothing is written. |
+| `test_manufacture_records_true_prior_params_files` | A toy run writes the `q` and `x` axis files bit for bit and records `true_prior_params.w` as file and sha256, also as the activity's input. |
+
+### `test_mcmc.py`
+
+Code under test: `mcmc.py` (`prepare_mcmc`, `mcmc_paths`, `print_mcmc_config`, `execute_mcmc`), on `fhn` with the tiny config of `helpers.py`, its observation manufactured first, and on the toy spec of `helpers.py` with a scalar `a`, an array `w` of shape `(2, 3)`, and two axes; tests that do not need a real run replace `run_sampler`.
+
+| Test | Checks that |
+|---|---|
+| `test_prepare_reads_and_checks_the_data` | A prepared run has the data files with their resolved paths and sha256 as inputs, the `[spec]` settings in its spec, and the observation loaded. |
+| `test_manufacture_settings_do_not_apply_to_mcmc` | `[manufacture.spec]` leaves the spec of the mcmc run unchanged. |
+| `test_prepare_raises_usage_errors` | A spec without a likelihood, observation data on another grid, and a config without `[mcmc]` raise `ValueError`, a missing observation `FileNotFoundError`, and a missing package `ImportError`, all before any sampling. |
+| `test_run_writes_two_arrays_with_sidecars` | `logpost` and `chain` have the shapes, dtypes, and columns of the plan, the `mcmc` stage, the data files with sha256 as inputs, the seed, the software, the posterior view and its hash, `mcmc` (config file, sha256, content, run name, sampler, `n_steps`), and diagnostics in the chain's sidecar; `logpost`'s `count_nan` matches its non-finite entries. |
+| `test_sidecar_records_sampler_name` | For emcee, reddemcee, and pints, every sidecar's `mcmc.sampler` holds the package name and all keys of the sampler config, defaults included; the sampler is a stand-in. |
 | `test_run_is_reproducible` | Another run name with the same config gives arrays with identical sha256. |
-| `test_observation_file_reloads_bit_for_bit` | The stored observation and time points equal the prepared observation exactly. |
 | `test_run_refuses_to_overwrite` | An existing run raises `FileExistsError` naming every existing file. |
-| `test_dry_run_writes_nothing` | Preparing and printing a dry run prints the paths and writes nothing. |
+| `test_dry_run_writes_nothing` | Preparing and printing a dry run prints the likelihood, the data files as inputs, and the paths, and writes nothing. |
 | `test_invalid_sidecar_content_writes_nothing` | A NaN in the sampler's info raises `ValueError` before any file is written. |
-| `test_settings_apply_to_the_spec` | The `[settings]` table makes the spec of the run: the hash of the `params` view stays and that of the `states` view follows them. |
-| `test_load_config_rejects_settings` | An unknown key, a float for `nt`, an integer for `dt`, and `nt = 0` in `[settings]` raise `ValueError` naming the dotted key. |
 | `test_run_with_frozen_walker_writes_sidecar` | A constant chain is written, counted in `n_frozen_chains`, and warned about, and `-inf` log posterior entries of one chain are counted in that chain's `count_nan` only; a config file rewritten during sampling leaves the recorded sha256 and content those of the original. |
-| `test_stride_table_equals_integer` | `stride = { timesteps = 10 }` gives the same config as `stride = 10`. |
-| `test_load_toy_config_true_prior_params_inline_and_file` | An inline nested array and a `.npy` file give the same flat `true_prior_params`; the file is recorded with its resolved path and sha256, and the stride table becomes `(("x", 2),)`. |
-| `test_load_toy_config_rejects` | A short row, an integer in an array, an array for a scalar, a missing file, a file of the wrong shape, an extra key next to `file`, an integer stride on two axes, and a `[settings]` table on a rectilinear grid raise `ValueError` naming the file and the dotted key. |
-| `test_toy_run_writes_axis_files_and_array_prior_params` | A toy run with emcee writes the `q` and `x` files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` of shape `[4, 3]`, a chain with last axis 7 and per-element diagnostics, the strides, `null` tolerances, and `true_prior_params.w` as file and sha256, and prints one diagnostics line per variable. |
-| `test_print_toy_config_shows_array_shape` | The printout shows a scalar by value, an array variable by shape, the strides, and the observed grid. |
+| `test_toy_run_on_two_axes_writes_array_prior_params` | A toy run from a config built in code reads three data files, writes a chain with last axis 7 and per-element diagnostics, records a config without a file, and prints one diagnostics line per variable. |
+| `test_chain_does_not_depend_on_n_processes` | Two processes write the chain of one process. |
 
 ### `test_models.py`
 
@@ -156,7 +198,7 @@ Code under test: `models.py` (`Model`, `TimeModel`: the declarations `parameters
 
 | Test | Checks that |
 |---|---|
-| `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the deterministic models keep them, and `AR1` and the setting models override them. |
+| `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the toy model keeps them, the `fhn` and `lorenz63` models declare `rtol` and `atol`, and `AR1` and the setting models override them. |
 | `test_grid_is_required_and_owned` | A model needs its keyword-only `grid`, and its states are variables on it. |
 | `test_time_model_rejects_other_grids` | A `TimeModel` rejects a grid not made by `time_grid`. |
 | `test_declarations_of_the_factory_models` | The factory models and the toy model declare the expected parameters and states. |
@@ -176,8 +218,8 @@ Code under test: `naming.py` (`file_name`, `check_axis_name`, `mcmc_file_name`).
 | `test_file_name` | `file_name` builds the documented names of the per-split arrays, an axis file, and the manifest, each ending in the first 8 hex digits of the view hash. |
 | `test_file_name_rejects` | `file_name` rejects a bad name, a datatype that is neither a datatype nor an axis name, a bad tag token, a hash that is no sha256, and a bad extension. |
 | `test_reserved_axis_names_cover_every_datatype` | The reserved axis names are the datatypes (including `manifest`), `mcmc`, and the MCMC datatypes. |
-| `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype, an axis name, and an extension. |
-| `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, datatype, axis name, or extension. |
+| `test_mcmc_file_name` | `mcmc_file_name` builds the MCMC name for every datatype and an extension. |
+| `test_mcmc_file_name_rejects_bad_tokens` | `mcmc_file_name` rejects a bad name, run name, or extension, and a datatype that is no MCMC datatype, such as `observation` or an axis name. |
 
 ### `test_noise.py`
 
@@ -187,12 +229,11 @@ Code under test: `noise.py` (`GaussianNoise`, `AR1Noise`).
 |---|---|
 | `test_ar1_log_likelihood_matches_multivariate_normal` | AR(1) log-likelihood differences equal the multivariate normal ones with covariance `sigma_k**2 * rho**abs(i-j)` (ship gate). |
 | `test_gaussian_log_likelihood_matches_scipy` | Gaussian log-likelihood differences equal the `scipy.stats.norm` ones. |
-| `test_sigma_is_level_times_std` | `sigma` is the noise level times the std over time, as float64, and a constant variable raises. |
 | `test_sample_is_seeded` | The same rng gives the same noisy sample and another seed differs. |
 | `test_ar1_sample_on_any_single_axis` | AR(1) noise on a one-axis grid named `x` equals that on a time grid with the same points. |
-| `test_ar1_sample_rejects_grid` | AR(1) noise rejects a grid with two axes, with one point, or with unevenly spaced points. |
+| `test_ar1_check_grid_rejects_grid` | `check_grid` of AR(1) noise, and its `sample`, reject a grid with two axes, with one point, or with unevenly spaced points; Gaussian noise accepts two axes. |
 | `test_ar1_sample_has_target_std_and_correlation` | A long AR(1) series has its std within 5 % of `sigma` and its lag-1 correlation within 0.05 of `rho`. |
-| `test_invalid_settings_raise` | A non-positive noise level or `abs(rho) >= 1` raises `ValueError`. |
+| `test_invalid_rho_raises` | `abs(rho) >= 1` raises `ValueError`. |
 
 ### `test_ode.py`
 
@@ -217,23 +258,17 @@ Code under test: `pool.py` (`process_pool`); the pool tests spawn two worker pro
 
 ### `test_posterior.py`
 
-Code under test: `posterior.py` (`ObservationOperator`, `Observation`, `manufacture_observation`, `LogPosterior`), on an `fhn` spec with `nt = 200, dt = 0.2`, a short `lorenz63` spec, and the toy spec of `helpers.py` on two axes.
+Code under test: `posterior.py` (`LogPosterior`), on an `fhn` spec with `nt = 200, dt = 0.2` and a short `lorenz63` spec, each with a Gaussian likelihood of one observed state and an observation saved by `with_observation`.
 
 | Test | Checks that |
 |---|---|
 | `test_log_posterior_peaks_near_true_prior_params` | The maximum on a 5x5 grid of step 0.02 around `true_prior_params` is within one grid step, and the grid is not flat. |
+| `test_log_posterior_is_prior_plus_likelihood` | The log posterior is the sum of the log prior and the log-likelihood. |
 | `test_minus_inf_outside_support` | Points outside the box (`fhn`, `lorenz63`) or rejected by `accept` (`lorenz63`) give `-inf`. |
 | `test_simulation_error_gives_minus_inf` | A model raising `SimulationError` gives `-inf`, and a point outside the box gives `-inf` without evaluating the model. |
 | `test_pickles_into_pool` | A process pool gives exactly the serial log posterior values. |
-| `test_observation_is_reproducible` | The same seed gives identical data and another seed different data. |
-| `test_observation_records_settings` | The observation records its settings, and they reproduce `data` and `sigma`. |
-| `test_log_posterior_rejects_other_operator_or_noise` | Another stride or noise model than the observation's raises `ValueError`. |
-| `test_observation_operator_selects_and_strides` | The operator selects the named rows in order, strides the time axis, and rejects a stride below 1 and an axis listed twice. |
-| `test_observation_operator_strides_per_axis` | On two axes the subgrid copies the points bit for bit, `apply` flattens the grid points, and an unknown axis raises. |
-| `test_observation_on_grid_without_tolerances` | A model without `rtol` and `atol` on two axes gives an observation with `None` tolerances, `n_prior_params` and `parameters` of the array prior, a finite log posterior, and AR(1) noise raises. |
-| `test_unknown_state_name_raises` | An unknown state name raises naming it and the known names. |
-| `test_operator_errors_raise_before_any_solve` | A stride leaving one point and an unknown state name raise `ValueError` before any solve. |
-| `test_rejects_loaded_prior_and_stochastic_model` | The `fhnsg` and `ar1` specs raise `TypeError`. |
+| `test_missing_observation_raises_on_first_use` | The log posterior builds without its observation file and raises `FileNotFoundError` at its first value. |
+| `test_requires_a_likelihood` | A spec without a likelihood raises `ValueError` naming the factory. |
 | `test_initial_points_in_support` | Initial points of `lorenz63` lie in the box and pass `accept`. |
 | `test_initial_points_are_reproducible` | Initial points are seeded and differ from the observation noise stream. |
 
@@ -355,9 +390,10 @@ Code under test: `factory.py` (`FactorySpec.record`, `FactorySpec.view`, `SpecVi
 | `test_unstable_callables_raise` | Callables without a stable name raise naming the field. |
 | `test_view_hash_stable_and_sensitive` | The view hashes are stable, distinct per stage, and change with a prior value. |
 | `test_non_finite_value_raises` | A NaN in the spec raises naming the field path. |
-| `test_view_fields_and_tags` | A per-split view holds the fields of its stage plus `n_samples`, its tags are split, `N`, and `R` above 1, the finalize view holds the whole record without tags, and the axis view holds only the grid. |
+| `test_view_fields_and_tags` | A per-split view holds the fields of its stage plus `n_samples` and records its `scope`, its tags are split, `N`, and `R` above 1, the finalize view holds the record of the stage fields without tags, the posterior view holds `POSTERIOR_FIELDS` with the likelihood, and the axis view holds only the grid. |
 | `test_view_rejects` | An unknown stage, a split for finalize, and a split not in the spec raise. |
-| `test_stage_fields_cover_the_spec` | The finalize view covers every spec field, and each stage's fields extend the previous stage's. |
+| `test_stage_and_posterior_fields_cover_the_spec` | The finalize and posterior fields together cover every spec field, the posterior fields have no duplicates, and each stage's fields extend the previous stage's. |
+| `test_likelihood_changes_only_the_posterior_view` | A likelihood setting changes the hash of the posterior view and of no stage view. |
 | `test_split_views_follow_their_own_split` | Another size of another split changes only the finalize view; seed, the split's size, and dtype change every view; `nt` keeps the params view. |
 | `test_splits_setting_parses_and_formats` | `parse_splits` reads `name=n` entries and rejects bad or repeated ones, and `format_splits` joins them. |
 | `test_sidecar_view_follows_settings` | `--n-vars` and `--n-replicas` give the view of the spec with the settings, in the sidecar and in the file name. |
@@ -561,15 +597,17 @@ Code under test: `cli.py` (argument parsing, stage dispatch, exit codes, the dir
 | `test_finalize_rejects_split` | `finalize` with `--split` exits with 2. |
 | `test_manifest_lists_the_params_of_loaded_files` | The manifest lists the params files with their sha256, and their sidecars name the loaded files in the activity's inputs. |
 | `test_finalize_rejects_changed_sidecar_seed` | An edited seed in a states sidecar's view makes `finalize` raise naming `fields.seed`. |
-| `test_factory_lists_mcmc` | A factory lists the stages and `mcmc`. |
-| `test_mcmc_command_end_to_end` | The tiny config runs through `cli.main` and writes the four arrays with their sidecars. |
+| `test_factory_lists_commands` | A factory lists the stages, `manufacture`, and `mcmc`. |
+| `test_manufacture_then_mcmc_end_to_end` | The tiny config manufactures the observation and its axis file with sidecars next to the config, then samples in 2 processes and writes the two arrays with their sidecars. |
+| `test_mcmc_without_observation_exits_2` | `mcmc` without the observation file exits with 2, naming the file and the `manufacture` command. |
+| `test_n_processes_below_one_exits_2` | `--n-processes 0` exits with 2. |
 | `test_mcmc_default_run_name_from_config_stem` | The run name defaults to the config file's stem. |
 | `test_mcmc_invalid_run_name_exits_2` | An invalid `--run-name` or config stem exits with 2, the stem case suggesting `--run-name`. |
-| `test_mcmc_rejects_ar1_and_fhnsg` | `ar1` and `fhnsg` exit with 2, also with `--dry-run`. |
-| `test_mcmc_config_error_exits_2` | A config error exits with 2 naming the dotted key, and a missing config file exits with 2 naming the path. |
-| `test_mcmc_usage_error_comes_before_dirty_tree_check` | `true_prior_params` outside the support exits with 2 before the dirty-tree check. |
-| `test_mcmc_dry_run_validates_and_writes_nothing` | `--dry-run` prints the paths, samples nothing, skips the dirty-tree check, and writes nothing. |
-| `test_mcmc_runtime_error_is_not_exit_2` | An existing run raises `FileExistsError` instead of exiting with 2. |
+| `test_commands_reject_specs_without_likelihood` | `manufacture` and `mcmc` of `ar1` and `fhnsg` exit with 2 naming the missing likelihood, also with `--dry-run`, and write nothing. |
+| `test_config_error_exits_2` | A config error exits with 2 naming the dotted key for both commands, an unknown or missing block exits with 2 naming it, and a missing config file exits with 2 naming the path. |
+| `test_usage_error_comes_before_dirty_tree_check` | `true_prior_params` outside the support exits with 2 before the dirty-tree check. |
+| `test_dry_runs_write_nothing` | `--dry-run` of `manufacture` prints the observation paths and writes nothing, and that of `mcmc` prints the run paths, samples nothing, and writes nothing; both skip the dirty-tree check. |
+| `test_runtime_error_is_not_exit_2` | An existing observation or run raises `FileExistsError` instead of exiting with 2. |
 
 ### `test_seeding.py`
 
@@ -595,7 +633,7 @@ Code under test: `generate_states` in `stages.py`, run serially for `fhn`, `lore
 
 ### `test_outputs_baseline.py`
 
-Code under test: `generate_params`, `generate_states`, and `generate_stats` in `stages.py` for `ar1` (2 replicas), `fhn`, and `lorenz63` (split `test`, 4 samples, seed 0, 100 time points), and `load_mcmc_config`, `prepare_mcmc`, and `mcmc_paths` in `mcmc.py` for an `fhn` config with `x` at stride 3 of `Nt = 200, dt = 0.2`. The frozen values were generated before plan 2026.005 (grids and shaped variables) and guard that the time series factories keep their values; the frozen file names follow plan 2026.012 and change with any recorded spec field. `uv run python tests/test_outputs_baseline.py` prints them for pasting. Stride 3 makes the observed time points carry last-bit rounding, so a recomputed grid would fail the test.
+Code under test: `generate_params`, `generate_states`, and `generate_stats` in `stages.py` for `ar1` (2 replicas), `fhn`, and `lorenz63` (split `test`, 4 samples, seed 0, 100 time points), and `load_config`, `prepare_manufacture`, `execute_manufacture`, `prepare_mcmc`, and `mcmc_paths` for an `fhn` config with `x` at stride 3 of `nt = 200, dt = 0.2`, manufactured with `rtol = 1e-8, atol = 1e-10` and sampled with the manufactured `sigma`. The frozen values were generated before plan 2026.005 (grids and shaped variables) and guard that the time series factories keep their values; the frozen file names follow plan 2026.012, were regenerated for the view key `scope` of plan 2026.013, and change with any recorded spec field. `uv run python tests/test_outputs_baseline.py` prints them for pasting. Stride 3 makes the observed time points carry last-bit rounding, so a recomputed grid would fail the test.
 
 | Test | Checks that |
 |---|---|
@@ -628,17 +666,17 @@ Code under test: the whole pipeline of the `fhn` factory through `cli.main` (`st
 
 ### `test_grid_end_to_end.py`
 
-Code under test: the whole pipeline and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `finalize.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, and an emcee run with `stride = { x = 2 }` and `true_prior_params.w` from a `.npy` file (ship gate). The files are written once by a module fixture.
+Code under test: the whole pipeline, `manufacture`, and `mcmc` through `cli.run` (`stages.py`, `sidecar.py`, `finalize.py`, `manufacture.py`, `posterior.py`, `mcmc.py`) on the toy factory of `helpers.py` with a Gaussian likelihood of `u` at stride 2 along `x`: a `RectilinearGrid` with the irregular axes `q` (4 points) and `x` (5 points), a scalar `a` and an array `w` of shape `(2, 3)`, `states` in 2 processes, an observation with `true_prior_params.w` from a `.npy` file, and an emcee run (ship gate). The files are written once by a module fixture.
 
 | Test | Checks that |
 |---|---|
-| `test_file_names` | The factory directory holds exactly the expected names: `prior_params`, `states`, and `stats` of both splits, each with its view hash, the shared axis files with the hash of their grid's view, the manifest, and the MCMC axis files and arrays. |
+| `test_file_names` | The factory directory holds exactly the expected names: `prior_params`, `states`, and `stats` of both splits, each with its view hash (unchanged by the likelihood), the shared axis files with the hash of their grid's view, the manifest, and the MCMC arrays. |
 | `test_params_columns_and_summary` | `params` is `(rows, 7)` with the column entries `a` `[]` and `w` `[2, 3]` and one summary entry per variable; the mean of `w` pools its six elements. |
 | `test_states_are_the_model_output` | `states` is `(rows, 1, 20)` with the column entry `u` `[4, 5]`, and each row reshaped to `(1, 4, 5)` equals the model output exactly. |
 | `test_stats_see_the_grid` | `stats` is `(rows, 2)` with scalar column entries, and the slope along `q` equals `a`, so the statistics got shaped states and the grid. |
 | `test_axis_files_hold_the_points` | Each axis file holds the grid points bit for bit as float64, with no columns and the grid's view in its sidecar. |
 | `test_manifest_scales_per_variable` | The manifest scales have one `add` and `mult` per variable for `params` and per state for `states`, the grid in its view, and one `axes` entry per axis. |
-| `test_mcmc_files_on_the_subgrid` | The MCMC run writes the axis files of the `(4, 3)` subgrid bit for bit, an observation `(1, 1, 12)` with the column `u` `[4, 3]`, a chain `(20, 14, 7)` with the column entries of the prior, the strides, and `true_prior_params.w` as file and sha256. |
+| `test_observation_and_mcmc_files_on_the_subgrid` | `manufacture` writes the axis files of the `(4, 3)` subgrid bit for bit and an observation `(1, 1, 12)` with the column `u` `[4, 3]` and `true_prior_params.w` as file and sha256; the MCMC run writes a chain `(20, 14, 7)` with the column entries of the prior, the three data files as inputs, and the likelihood's strides in its view. |
 
 ## Test documentation
 

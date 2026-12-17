@@ -73,15 +73,14 @@ def test_reserved_axis_names_cover_every_datatype() -> None:
         "stats",
         "manifest",
         "mcmc",
-        "observation",
         "logpost",
         "chain",
     }
 
 
 def test_mcmc_file_name() -> None:
-    """Check the MCMC file name for every datatype, an axis, and an extension."""
-    for datatype in (*MCMC_DATATYPES, "timesteps", "x"):
+    """Check the MCMC file name for every datatype and an extension."""
+    for datatype in MCMC_DATATYPES:
         expected = f"fhn_mcmc_run1_{datatype}.npy"
         assert mcmc_file_name("fhn", "run1", datatype) == expected
     assert mcmc_file_name("fhn", "run1", "chain", ext="json") == (
@@ -96,8 +95,8 @@ def test_mcmc_file_name() -> None:
         {"name": "fhn", "run_name": "run_1", "datatype": "chain"},
         {"name": "fhn", "run_name": "run1", "datatype": "chain", "ext": "np_y"},
         {"name": "fhn", "run_name": "run1", "datatype": "states"},
-        {"name": "fhn", "run_name": "run1", "datatype": "1x"},
-        {"name": "fhn", "run_name": "run1", "datatype": "time_steps"},
+        {"name": "fhn", "run_name": "run1", "datatype": "observation"},
+        {"name": "fhn", "run_name": "run1", "datatype": "timesteps"},
     ],
 )
 def test_mcmc_file_name_rejects_bad_tokens(kwargs: dict[str, str]) -> None:

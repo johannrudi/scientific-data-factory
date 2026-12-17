@@ -145,10 +145,11 @@ def git_state_differs(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
 
 
 def confirm_clean_tree(stage: str, allow_dirty: bool) -> None:
-    """Warn on a dirty tree and, for `all` and `mcmc`, ask for confirmation.
+    """Warn on a dirty tree and, for `all`, `manufacture`, and `mcmc`, ask for confirmation.
 
     Args:
-        stage: Stage or command name; only `all` and `mcmc` ask.
+        stage: Stage or command name; only `all`, `manufacture`, and `mcmc`
+            ask.
         allow_dirty: Skip the question; the warning still prints. The variable
             `DATA_FACTORY_ALLOW_DIRTY=1` has the same effect.
 
@@ -164,7 +165,7 @@ def confirm_clean_tree(stage: str, allow_dirty: bool) -> None:
         file=sys.stderr,
     )
     if (
-        stage not in ("all", "mcmc")
+        stage not in ("all", "manufacture", "mcmc")
         or allow_dirty
         or os.environ.get("DATA_FACTORY_ALLOW_DIRTY") == "1"
     ):

@@ -13,6 +13,11 @@ import numpy as np
 
 from scientific_data_factory.factory import FactorySpec
 from scientific_data_factory.grids import Axis, Grid, time_grid, uniform_axis
+from scientific_data_factory.likelihoods import (
+    AdditiveNoiseLikelihood,
+    observation_axis_path,
+)
+from scientific_data_factory.manufacture import manufacture_observation
 from scientific_data_factory.models import Model
 from scientific_data_factory.priors import GaussianPrior, Prior
 from scientific_data_factory.seeding import POSTERIOR_STAGE, rng_for
@@ -245,25 +250,26 @@ TOY_SPEC = FactorySpec(
     splits={"test": 4, "train": 6},
 )
 
-# tiny fhn MCMC run: 10 observed points, 4 emcee walkers, 20 steps
-TINY_MCMC_CONFIG = """\
-[observation]
-true_prior_params = { alpha = 0.7, beta = 0.8 }
-state_names = ["x"]
-stride = 10
-noise = "ar1"
-noise_level = 0.05
-rho = 0.7
-seed = 0
-
-[settings]
+# Tiny fhn manufacture and MCMC run: 20 observed points of the fhn likelihood,
+# 4 emcee walkers, 20 steps; `write_mcmc_config` fills in OBSERVATION_FILE
+OBSERVATION_FILE = "{observation_file}"
+TINY_MCMC_CONFIG = f"""\
+[spec]
 nt = 200
 dt = 0.2
+observation_file = "{OBSERVATION_FILE}"
 
-[sampler]
-name = "emcee"
+[manufacture]
+true_prior_params = {{ alpha = 0.7, beta = 0.8 }}
+noise_level = 0.05
+seed = 0
+
+[mcmc]
 n_steps = 20
 seed = 1
+
+[mcmc.sampler]
+name = "emcee"
 n_walkers = 4
 move = "de"
 """
@@ -282,6 +288,44 @@ def with_nt(spec: FactorySpec, nt: int) -> FactorySpec:
     return dataclasses.replace(spec, model=spec.model.with_settings({"nt": nt}))
 
 
+def with_observation(
+    spec: FactorySpec,
+    directory: Path,
+    true_prior_params: np.ndarray,
+    noise_level: float = 0.05,
+    seed: int = 0,
+) -> FactorySpec:
+    """Manufacture and save an observation, and return the spec that reads it.
+
+    Args:
+        spec: Factory spec with an `AdditiveNoiseLikelihood`.
+        directory: Directory of `observation.npy` and its axis files.
+        true_prior_params: True prior params of the observation.
+        noise_level: Noise std relative to the std of each clean variable.
+        seed: Seed of the noise.
+
+    Returns:
+        The spec with `observation_file` in `directory` and the likelihood's
+        `sigma` set to the manufactured one.
+    """
+    path = directory / "observation.npy"
+    spec = spec.with_settings({"observation_file": str(path)})
+    obs = manufacture_observation(
+        spec, np.asarray(true_prior_params), noise_level, seed
+    )
+    np.save(path, obs.data[None])
+    for axis in obs.grid.axis_names:
+        np.save(observation_axis_path(path, axis), obs.grid.points(axis))
+    likelihood = spec.likelihood
+    assert isinstance(likelihood, AdditiveNoiseLikelihood), (
+        f"expected an AdditiveNoiseLikelihood, got {likelihood}"
+    )
+    sigma = dict(zip(likelihood.operator.state_names, obs.sigma.tolist(), strict=True))
+    return dataclasses.replace(
+        spec, likelihood=dataclasses.replace(likelihood, sigma=sigma)
+    )
+
+
 def fail_if_called(*args: Any, **kwargs: Any) -> NoReturn:
     """Fail if called, so a test shows that a step was not reached.
 
@@ -296,20 +340,25 @@ def fail_if_called(*args: Any, **kwargs: Any) -> NoReturn:
 
 
 def write_mcmc_config(
-    directory: Path, text: str = TINY_MCMC_CONFIG, name: str = "tiny.toml"
+    directory: Path,
+    text: str = TINY_MCMC_CONFIG,
+    name: str = "tiny.toml",
+    observation: str = "fhn_observation.npy",
 ) -> Path:
-    """Write an MCMC config file.
+    """Write a manufacture and MCMC config file.
 
     Args:
         directory: Directory of the file.
-        text: Content of the file.
+        text: Content of the file; `OBSERVATION_FILE` becomes
+            `<directory>/<observation>`.
         name: File name.
+        observation: File name of the observation.
 
     Returns:
         The path of the file.
     """
     path = directory / name
-    path.write_text(text)
+    path.write_text(text.replace(OBSERVATION_FILE, str(directory / observation)))
     return path
 
 

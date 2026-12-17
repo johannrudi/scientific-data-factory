@@ -19,6 +19,7 @@ Run from the root directory:
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from typing import ClassVar
 
 import numpy as np
 
@@ -73,14 +74,15 @@ class FitzhughNagumoVariableStimulus(TimeModel):
     Attributes:
         stimulus_grid: Grid of the stimulus, one axis `tau` on `[0, 1]`.
         initial_condition: Initial state `(x, y)`.
-        rtol: Relative tolerance of the ODE solver, default `1e-6`.
-        atol: Absolute tolerance of the ODE solver, default `1e-9`.
+        rtol: Relative tolerance of the ODE solver, default `1e-6`; a setting.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting.
     """
 
     stimulus_grid: Grid = field(default=STIMULUS_GRID)
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
     atol: float = 1e-9
+    setting_fields: ClassVar[tuple[str, ...]] = ("rtol", "atol")
 
     def __post_init__(self) -> None:
         """Validate the grids and the solver tolerances.

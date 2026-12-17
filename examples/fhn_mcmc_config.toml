@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Manufactured observation and MCMC sampling using the FHN spec, on the
+# command line; for the Python API without a config file, see
+# `examples/fhn_run_mcmc.py`.
+#
+# Run from the root directory, first manufacture the observation, then sample:
+#   uv run data-factory fhn manufacture --config examples/fhn_mcmc_config.toml
+#   uv run data-factory fhn mcmc --config examples/fhn_mcmc_config.toml --run-name fhnreddemcee --save-dir runs --n-processes 8
+#
+# The likelihood of the spec observes every 10th point of x with AR(1) noise
+# (rho = 0.7) and sigma = {"x": 0.14}; manufacture records the sigma it used
+# in the observation's sidecar.
+
+[spec]
+nt = 1000
+dt = 0.2
+observation_file = "runs/fhn/fhn_observation.npy"
+
+[manufacture]
+true_prior_params = { alpha = 0.4, beta = 0.4 }
+noise_level = 0.1                        # noise std relative to the std of each clean observed variable
+seed = 0
+
+[manufacture.spec]                       # tight tolerances for the clean trajectory
+rtol = 1e-8
+atol = 1e-10
+
+[mcmc]
+n_steps = 10000
+seed = 1
+
+[mcmc.sampler]
+name = "reddemcee" # "emcee", "reddemcee", "pints"
+n_walkers = 16
+n_temps = 4        # parallel tempering (reddemcee only)
+#move = "de"        # "de" (emcee only)

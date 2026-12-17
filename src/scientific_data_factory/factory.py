@@ -2,17 +2,20 @@
 #
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Specification of a data factory: prior, maps, model, statistics, and run values.
+"""Specification of a data factory: prior, maps, model, statistics, likelihood, and run values.
 
 The interface of each component lives in the module of its family (`priors`,
-`variables`, `models`, `statistics`). The spec relates the prior and the
-model: `prior_to_model_maps` defines how variables of the prior map to model
-parameters; and `map_to_model_params` executes the map, turning `prior_params`
-into the full `model_params`; it fills the other parameters (i.e., not mapped
-from the prior) with the model's defaults.
+`variables`, `models`, `statistics`, `likelihoods`). The spec relates the
+prior and the model: `prior_to_model_maps` defines how variables of the prior
+map to model parameters; and `map_to_model_params` executes the map, turning
+`prior_params` into the full `model_params`; it fills the other parameters
+(i.e., not mapped from the prior) with the model's defaults. An optional
+likelihood makes the spec's posterior available to `manufacture` and `mcmc`.
 
 A `SpecView` is the part of the spec's record that one file depends on; its
 record goes into the file's sidecar, its hash and tags into the file name.
+The stages build their views from `STAGE_FIELDS`, `manufacture` and `mcmc`
+from `POSTERIOR_FIELDS`.
 """
 
 import dataclasses
@@ -33,9 +36,10 @@ from scientific_data_factory.components import (
     record_fields,
 )
 from scientific_data_factory.grids import Grid
+from scientific_data_factory.likelihoods import Likelihood
 from scientific_data_factory.models import Model
 from scientific_data_factory.naming import check_identifier
-from scientific_data_factory.priors import LoadedPriorParams, Prior
+from scientific_data_factory.priors import DensityPrior, LoadedPriorParams, Prior
 from scientific_data_factory.statistics import Statistics
 from scientific_data_factory.subsets import SCALING_METHODS, IndexSelector
 from scientific_data_factory.variables import (
@@ -76,6 +80,18 @@ STAGE_FIELDS: dict[str, tuple[str, ...]] = {
         "index_selector",
     ),
 }
+
+# spec fields of the posterior: `manufacture` and `mcmc` evaluate the chain
+# from prior params to the log-likelihood, which reads these fields
+POSTERIOR_FIELDS = (
+    "name",
+    "prior",
+    "prior_to_model_maps",
+    "accept",
+    "model",
+    "likelihood",
+)
+POSTERIOR_SCOPE = "posterior"
 
 # spec fields that are settings of the spec itself, next to those of its members
 _SPEC_SETTINGS = ("splits", "seed", "n_replicas", "dtype")
@@ -132,13 +148,14 @@ class SpecView:
     tags into the file name, so name, sidecar, and input checks agree.
 
     Attributes:
-        stage: Stage whose fields the view holds; `None` for an axis file.
+        scope: Stage whose fields the view holds, `POSTERIOR_SCOPE` for the
+            files of `manufacture` and `mcmc`, or `None` for an axis file.
         split: Split of a per-split file; `None` for a file of every split.
         fields: Recorded spec fields; a per-split view adds `n_samples` of its
             split in place of `splits`, an axis view holds only `grid`.
     """
 
-    stage: str | None
+    scope: str | None
     split: str | None
     fields: Mapping[str, Any]
 
@@ -150,9 +167,9 @@ class SpecView:
         """Return the view as JSON data, the `spec_view` of a sidecar.
 
         Returns:
-            Dict with `stage`, `split`, and `fields`.
+            Dict with `scope`, `split`, and `fields`.
         """
-        return {"stage": self.stage, "split": self.split, "fields": dict(self.fields)}
+        return {"scope": self.scope, "split": self.split, "fields": dict(self.fields)}
 
     def sha256(self) -> str:
         """Return the sha256 of the record, the `spec_view_sha256` of a sidecar.
@@ -197,9 +214,9 @@ def axis_view(grid: Grid) -> SpecView:
         grid: Grid of the axes.
 
     Returns:
-        The view without stage and split, with the field `grid`.
+        The view without scope and split, with the field `grid`.
     """
-    return SpecView(stage=None, split=None, fields={"grid": grid.record()})
+    return SpecView(scope=None, split=None, fields={"grid": grid.record()})
 
 
 @dataclass(frozen=True)
@@ -218,6 +235,10 @@ class FactorySpec:
             names. Any sequence is converted to a tuple.
         model: Forward model that takes model params and simulates states.
         statistics: Optional summary statistics.
+        likelihood: Optional likelihood of data given the model output;
+            `manufacture` and `mcmc` need one, the stages ignore it. With a
+            likelihood, the prior must have a log density and the model must
+            be deterministic.
         accept: Optional filter mapping `model_params` of shape
             `(n, flat_size)` to a boolean mask of the rows to keep; it sees
             the model's defaults of the parameters the maps do not produce.
@@ -243,6 +264,7 @@ class FactorySpec:
     prior_to_model_maps: tuple[VariableMap, ...] = field(default=(), kw_only=True)
     model: Model
     statistics: Statistics | None = None
+    likelihood: Likelihood | None = None
     accept: Callable[[np.ndarray], np.ndarray] | None = None
     splits: Mapping[str, int] = field(
         default_factory=lambda: {"test": 2000, "train": 20000}
@@ -272,6 +294,7 @@ class FactorySpec:
         object.__setattr__(self, "prior_to_model_maps", tuple(self.prior_to_model_maps))
         self._check_components()
         self._check_prior_to_model_maps()
+        self._check_likelihood()
         self.settings()
         if self.accept is not None and isinstance(self.prior, LoadedPriorParams):
             raise ValueError(
@@ -337,6 +360,8 @@ class FactorySpec:
         components.append(("model", self.model, Model))
         if self.statistics is not None:
             components.append(("statistics", self.statistics, Statistics))
+        if self.likelihood is not None:
+            components.append(("likelihood", self.likelihood, Likelihood))
         for what, value, interface in components:
             if not isinstance(value, interface):
                 raise TypeError(
@@ -383,6 +408,31 @@ class FactorySpec:
                     f"model parameter has the grid "
                     f"({model_parameters[v.name].grid.describe()})"
                 )
+
+    def _check_likelihood(self) -> None:
+        """Check that a likelihood has a prior density, a deterministic model, and fits it.
+
+        Raises:
+            TypeError: If the spec has a likelihood and the prior has no log
+                density or the model is stochastic.
+            ValueError: If `likelihood.check_model_output` rejects the model.
+        """
+        if self.likelihood is None:
+            return
+        if not isinstance(self.prior, DensityPrior):
+            raise TypeError(
+                f"factory {self.name!r}: prior {type(self.prior).__name__} has no "
+                "log_density, a likelihood needs a prior density"
+            )
+        if type(self.model).stochastic:
+            raise TypeError(
+                f"factory {self.name!r}: model {type(self.model).__name__} is "
+                "stochastic; a likelihood needs a deterministic model"
+            )
+        try:
+            self.likelihood.check_model_output(self.model)
+        except ValueError as err:
+            raise ValueError(f"factory {self.name!r}: likelihood: {err}") from err
 
     @cached_property
     def _default_values(self) -> dict[str, np.ndarray]:
@@ -481,7 +531,18 @@ class FactorySpec:
         fields = {name: record[name] for name in STAGE_FIELDS[stage]}
         if split is not None:
             fields["n_samples"] = self.splits[split]
-        return SpecView(stage=stage, split=split, fields=fields)
+        return SpecView(scope=stage, split=split, fields=fields)
+
+    def posterior_view(self) -> SpecView:
+        """Return the view of the files of `manufacture` and `mcmc`.
+
+        Returns:
+            The fields `POSTERIOR_FIELDS` of `record()`, with the scope
+            `POSTERIOR_SCOPE` and no split.
+        """
+        record = self.record()
+        fields = {name: record[name] for name in POSTERIOR_FIELDS}
+        return SpecView(scope=POSTERIOR_SCOPE, split=None, fields=fields)
 
     # --------------------------------------
     # FactorySpec: Settable interface
@@ -515,7 +576,8 @@ class FactorySpec:
         """Return the components that can have settings, in spec order.
 
         Returns:
-            The prior, the maps, the model, and the statistics (if any).
+            The prior, the maps, the model, the statistics, and the
+            likelihood, each if any.
         """
         components: list[Component] = [
             self.prior,
@@ -524,6 +586,8 @@ class FactorySpec:
         ]
         if self.statistics is not None:
             components.append(self.statistics)
+        if self.likelihood is not None:
+            components.append(self.likelihood)
         return components
 
     def settings(self) -> dict[str, Setting]:
@@ -583,6 +647,8 @@ class FactorySpec:
         }
         if self.statistics is not None:
             changes["statistics"] = self._with_own_settings(self.statistics, values)
+        if self.likelihood is not None:
+            changes["likelihood"] = self._with_own_settings(self.likelihood, values)
         return dataclasses.replace(self, **changes)
 
     @staticmethod

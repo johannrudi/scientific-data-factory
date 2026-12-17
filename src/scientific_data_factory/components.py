@@ -12,7 +12,7 @@ A component is a part of a spec that the spec chooses (e.g., `Model`,
 - recorded: `record()` gives the JSON data that the spec views, their hashes,
   equality checks, and the sidecars read;
 - settable: the fields named in `setting_fields` are settings, which the
-  command line and an mcmc config change.
+  command line and a config file change.
 
 The capabilities are Protocols named after their method: `Recorder`,
 `Tagger`, and `Settable`. Components implement `Recorder` and `Settable`;
@@ -66,7 +66,7 @@ class Setting:
 
 @runtime_checkable
 class Settable(Protocol):
-    """Value whose settings the command line or an mcmc config can change."""
+    """Value whose settings the command line or a config file can change."""
 
     def settings(self) -> Mapping[str, Setting]:
         """Return the settings by name."""
@@ -211,7 +211,7 @@ class Component(ABC):
 
     Attributes:
         setting_fields: Fields that are settings: command-line flags and keys
-            of the `[settings]` table of an mcmc config.
+            of the `[spec]` and `[manufacture.spec]` config blocks.
     """
 
     setting_fields: ClassVar[tuple[str, ...]] = ()

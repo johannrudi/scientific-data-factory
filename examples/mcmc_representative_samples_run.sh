@@ -6,19 +6,20 @@
 # MCMC sampling at every representative point of a subset of a generated data
 # set, with several independent runs at the same time.
 #
-# The script works for any factory: the factory comes from the manifest of the
-# data set, and the base config is the config of that factory, with one
-# single-line true_prior_params whose values are replaced per point.
+# The script works for any factory with an AdditiveNoiseLikelihood: the
+# factory comes from the manifest of the data set, and the base config is the
+# config of that factory, with one single-line true_prior_params and one
+# single-line observation_file, both replaced per point.
 #
-# - read the factory from the data set and sampler.n_processes from the base
-#   config, both through mcmc_representative_samples.py
+# - read the factory from the data set through mcmc_representative_samples.py
 # - prepare the runs with mcmc_representative_samples.py: one config per
 #   point, the list of configs, and the index
-# - check every point with a dry run, in parallel; if any point is rejected,
-#   no sampling starts
-# - sample the points, N_CONCURRENT_RUNS = n_cpus / n_processes at a time, where
-#   n_processes is sampler.n_processes of the base config; a point whose chain
-#   sidecar exists is skipped, so a rerun resumes where the last one stopped
+# - check every point with a dry run of manufacture, in parallel; if any point
+#   is rejected, nothing is written
+# - run the points, N_CONCURRENT_RUNS = n_cpus / n_processes at a time: each
+#   point manufactures its observation, unless the file exists, then samples;
+#   a point whose chain sidecar exists is skipped, so a rerun resumes where
+#   the last one stopped
 # - every run writes <save-dir>/<factory>/logs/<run>.log, and <run>.status with
 #   its exit code when it ends
 # - collect the runs into the index and the summary
@@ -31,10 +32,11 @@
 # Usage:
 #
 #   bash examples/mcmc_representative_samples_run.sh \
-#       --base-config examples/mcmc_fhn_config.toml \
+#       --base-config examples/fhn_mcmc_config.toml \
 #       --data-dir generated_data/fhn \
 #       --save-dir runs \
-#       [--subset test] [--run-prefix rep] [--n-cpus N] [--allow-dirty]
+#       [--subset test] [--run-prefix rep] [--n-processes 1] [--n-cpus N] \
+#       [--allow-dirty]
 
 set -euo pipefail
 
@@ -51,6 +53,7 @@ usage() {
 # parse the options
 SUBSET=test
 RUN_PREFIX=rep
+N_PROCESSES=1
 N_CPUS=$(nproc)
 ALLOW_DIRTY=false
 BASE_CONFIG=
@@ -63,6 +66,7 @@ while (( $# > 0 )); do
     --save-dir)    SAVE_DIR=${2:?"$1 needs a value"}; shift 2 ;;
     --subset)      SUBSET=${2:?"$1 needs a value"}; shift 2 ;;
     --run-prefix)  RUN_PREFIX=${2:?"$1 needs a value"}; shift 2 ;;
+    --n-processes) N_PROCESSES=${2:?"$1 needs a value"}; shift 2 ;;
     --n-cpus)      N_CPUS=${2:?"$1 needs a value"}; shift 2 ;;
     --allow-dirty) ALLOW_DIRTY=true; shift ;;
     -h|--help)     usage; exit 0 ;;
@@ -83,36 +87,35 @@ py() {
   uv run --no-sync --project "$REPO_ROOT" python "$@"
 }
 
-# read the factory of the data set and the processes of one run
+# read the factory of the data set
 FACTORY=$(py "$PY_SCRIPT" --data-dir "$DATA_DIR" --print factory)
-N_PROCESSES=$(py "$PY_SCRIPT" --base-config "$BASE_CONFIG" --print n_processes)
 RUN_DIR=$SAVE_DIR/$FACTORY
 LOG_DIR=$RUN_DIR/logs
 CONFIG_LIST=$RUN_DIR/configs/${RUN_PREFIX}_list.txt
 
-# mcmc runs one data-factory mcmc command of FACTORY with the config file and
-# SAVE_DIR. It adds --allow-dirty if ALLOW_DIRTY is true, and passes the flags
-# on to the command.
+# factory_command runs one data-factory command of FACTORY with the config
+# file. It adds --allow-dirty if ALLOW_DIRTY is true, and passes the flags on
+# to the command.
 #
-# Usage: mcmc <config> [flags]
-mcmc() {
+# Usage: factory_command <manufacture|mcmc> <config> [flags]
+factory_command() {
   local flags=()
   if [[ $ALLOW_DIRTY == true ]]; then
     flags+=(--allow-dirty)
   fi
-  uv run --no-sync --project "$REPO_ROOT" data-factory "$FACTORY" mcmc \
-    --config "$1" --save-dir "$SAVE_DIR" "${flags[@]}" "${@:2}"
+  uv run --no-sync --project "$REPO_ROOT" data-factory "$FACTORY" "$1" \
+    --config "$2" "${flags[@]}" "${@:3}"
 }
 
-# dry_run_one checks the point of the config file with a dry run, which writes
-# its output to LOG_DIR/<run>.dryrun.log. It returns 1 if the point is
-# rejected.
+# dry_run_one checks the point of the config file with a dry run of
+# manufacture, which writes its output to LOG_DIR/<run>.dryrun.log. It returns
+# 1 if the point is rejected.
 #
 # Usage: dry_run_one <config>
 dry_run_one() {
   local name
   name=$(basename "$1" .toml)
-  if mcmc "$1" --dry-run > "$LOG_DIR/$name.dryrun.log" 2>&1; then
+  if factory_command manufacture "$1" --dry-run > "$LOG_DIR/$name.dryrun.log" 2>&1; then
     echo "dry run $name: ok"
   else
     echo "dry run $name: rejected, see $LOG_DIR/$name.dryrun.log"
@@ -120,10 +123,10 @@ dry_run_one() {
   fi
 }
 
-# sample_one samples the point of the config file, unless the chain sidecar of
-# its run exists. It writes the output of the run to LOG_DIR/<run>.log and the
-# exit code to LOG_DIR/<run>.status when the run ends. It returns 1 if the run
-# fails.
+# sample_one manufactures the observation of the config file's point, unless
+# its file exists, then samples, unless the chain sidecar of its run exists.
+# It writes the output of the run to LOG_DIR/<run>.log and the exit code to
+# LOG_DIR/<run>.status when the run ends. It returns 1 if the run fails.
 #
 # Usage: sample_one <config>
 sample_one() {
@@ -137,7 +140,13 @@ sample_one() {
   # until it ends
   rm -f "$LOG_DIR/$name.status"
   echo "start $name"
-  mcmc "$1" > "$LOG_DIR/$name.log" 2>&1 || status=$?
+  {
+    # the observation path follows observation_path of mcmc_representative_samples.py
+    if [[ ! -e $RUN_DIR/observations/${name}_observation.npy ]]; then
+      factory_command manufacture "$1"
+    fi
+    factory_command mcmc "$1" --save-dir "$SAVE_DIR" --n-processes "$N_PROCESSES"
+  } > "$LOG_DIR/$name.log" 2>&1 || status=$?
   echo "$status" > "$LOG_DIR/$name.status"
   echo "end $name: exit $status"
   # return 1, not the exit code, since xargs stops on an exit code of 255
@@ -145,13 +154,13 @@ sample_one() {
 }
 
 # export the functions and their variables to the shells that xargs starts
-export REPO_ROOT FACTORY SAVE_DIR ALLOW_DIRTY RUN_DIR LOG_DIR
-export -f mcmc dry_run_one sample_one
+export REPO_ROOT FACTORY SAVE_DIR ALLOW_DIRTY RUN_DIR LOG_DIR N_PROCESSES
+export -f factory_command dry_run_one sample_one
 
 # fit the runs into the cpus, from the processes of one run
 N_CONCURRENT_RUNS=$(( N_CPUS / N_PROCESSES ))
 if (( N_CONCURRENT_RUNS < 1 )); then
-  echo "n_processes = $N_PROCESSES of $BASE_CONFIG exceeds --n-cpus $N_CPUS" >&2
+  echo "--n-processes $N_PROCESSES exceeds --n-cpus $N_CPUS" >&2
   exit 2
 fi
 echo "$N_CPUS cpus, $N_PROCESSES processes per run: $N_CONCURRENT_RUNS concurrent runs"

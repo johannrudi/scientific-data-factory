@@ -6,6 +6,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -20,8 +21,8 @@ class Lorenz63(TimeModel):
 
     Attributes:
         initial_condition: Initial state `(x, y, z)`.
-        rtol: Relative tolerance of the ODE solver, default `1e-6`.
-        atol: Absolute tolerance of the ODE solver, default `1e-9`. The
+        rtol: Relative tolerance of the ODE solver, default `1e-6`; a setting.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting. The
             defaults keep the solver error below a tenth of a 5 % noise level
             across the prior over the predictability horizon (checked for
             `t < 5` in the tolerance check of plan 2026.002 M2); see the
@@ -31,6 +32,7 @@ class Lorenz63(TimeModel):
     initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
     rtol: float = 1e-6
     atol: float = 1e-9
+    setting_fields: ClassVar[tuple[str, ...]] = ("rtol", "atol")
 
     def __post_init__(self) -> None:
         """Validate the grid and the solver tolerances.

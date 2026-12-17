@@ -12,6 +12,7 @@ factories keep their file names and values. The states values are frozen in
 time points, the observation, and the log posterior of a short MCMC config.
 """
 
+import dataclasses
 import sys
 import tempfile
 from contextlib import redirect_stdout
@@ -22,16 +23,21 @@ import numpy as np
 import pytest
 import scipy
 
-from helpers import with_nt
+from helpers import OBSERVATION_FILE, with_nt, write_mcmc_config
+from scientific_data_factory.config import load_config
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.fhn.factory import SPEC as FHN_SPEC
 from scientific_data_factory.factory import FactorySpec
-from scientific_data_factory.mcmc import (
-    McmcRun,
-    load_mcmc_config,
-    mcmc_paths,
-    prepare_mcmc,
+from scientific_data_factory.likelihoods import (
+    AdditiveNoiseLikelihood,
+    ObservationOperator,
 )
+from scientific_data_factory.manufacture import (
+    Observation,
+    execute_manufacture,
+    prepare_manufacture,
+)
+from scientific_data_factory.mcmc import McmcRun, mcmc_paths, prepare_mcmc
 from scientific_data_factory.stages import (
     ExecOptions,
     generate_params,
@@ -51,24 +57,36 @@ OBS_INDICES = (0, 10, 33, 50, 66)
 RUN_NAME = "check"
 # use stride 3, so that recomputing the observed points from dt * stride
 # changes their last bits, while stride 10 gives the same 2.0 * k
-MCMC_CONFIG = """\
-[observation]
-true_prior_params = { alpha = 0.7, beta = 0.8 }
-state_names = ["x"]
-stride = 3
-noise = "ar1"
-noise_level = 0.05
-rho = 0.7
-seed = 0
-
-[settings]
+FHN_LIKELIHOOD = FHN_SPEC.likelihood
+assert isinstance(FHN_LIKELIHOOD, AdditiveNoiseLikelihood), (
+    f"expected an AdditiveNoiseLikelihood, got {FHN_LIKELIHOOD}"
+)
+BASELINE_LIKELIHOOD = dataclasses.replace(
+    FHN_LIKELIHOOD, operator=ObservationOperator(("x",), (("timesteps", 3),))
+)
+BASELINE_SPEC = dataclasses.replace(FHN_SPEC, likelihood=BASELINE_LIKELIHOOD)
+# the tolerances of the observation before plan 2026.013
+MCMC_CONFIG = f"""\
+[spec]
 nt = 200
 dt = 0.2
+observation_file = "{OBSERVATION_FILE}"
 
-[sampler]
-name = "emcee"
+[manufacture]
+true_prior_params = {{ alpha = 0.7, beta = 0.8 }}
+noise_level = 0.05
+seed = 0
+
+[manufacture.spec]
+rtol = 1e-8
+atol = 1e-10
+
+[mcmc]
 n_steps = 20
 seed = 1
+
+[mcmc.sampler]
+name = "emcee"
 n_walkers = 4
 move = "de"
 """
@@ -78,33 +96,34 @@ LOGPOST_SAMPLED_PARAMS = ((0.7, 0.8), (0.5, 0.6))
 # `uv run python tests/test_outputs_baseline.py` on the code before plan 2026.005;
 # float32 values are frozen as their float64 conversion
 # the file names follow plan 2026.012: the split's tags and the view hash, so a
-# change of a recorded spec field, or of its module path, changes them
+# change of a recorded spec field, or of its module path, changes them; the
+# hashes were regenerated for the view key `scope` of plan 2026.013
 FROZEN_FILE_NAMES: dict[str, list[str]] = {
     "ar1": [
-        "ar1_test_N4_R2_prior_params_4abc5eaf.json",
-        "ar1_test_N4_R2_prior_params_4abc5eaf.npy",
-        "ar1_test_N4_R2_states_c5a68c87.json",
-        "ar1_test_N4_R2_states_c5a68c87.npy",
-        "ar1_timesteps_329ba109.json",
-        "ar1_timesteps_329ba109.npy",
+        "ar1_test_N4_R2_prior_params_ad87f9f8.json",
+        "ar1_test_N4_R2_prior_params_ad87f9f8.npy",
+        "ar1_test_N4_R2_states_209bbef4.json",
+        "ar1_test_N4_R2_states_209bbef4.npy",
+        "ar1_timesteps_40407dce.json",
+        "ar1_timesteps_40407dce.npy",
     ],
     "fhn": [
-        "fhn_test_N4_prior_params_cedcffd1.json",
-        "fhn_test_N4_prior_params_cedcffd1.npy",
-        "fhn_test_N4_states_69bdd52a.json",
-        "fhn_test_N4_states_69bdd52a.npy",
-        "fhn_test_N4_stats_f3e29f71.json",
-        "fhn_test_N4_stats_f3e29f71.npy",
-        "fhn_timesteps_329ba109.json",
-        "fhn_timesteps_329ba109.npy",
+        "fhn_test_N4_prior_params_d4251f2c.json",
+        "fhn_test_N4_prior_params_d4251f2c.npy",
+        "fhn_test_N4_states_b316d1ac.json",
+        "fhn_test_N4_states_b316d1ac.npy",
+        "fhn_test_N4_stats_3f47122e.json",
+        "fhn_test_N4_stats_3f47122e.npy",
+        "fhn_timesteps_40407dce.json",
+        "fhn_timesteps_40407dce.npy",
     ],
     "lorenz63": [
-        "lorenz63_test_N4_prior_params_d35aed49.json",
-        "lorenz63_test_N4_prior_params_d35aed49.npy",
-        "lorenz63_test_N4_states_ed29d3d5.json",
-        "lorenz63_test_N4_states_ed29d3d5.npy",
-        "lorenz63_timesteps_b7a19a79.json",
-        "lorenz63_timesteps_b7a19a79.npy",
+        "lorenz63_test_N4_prior_params_8638dabe.json",
+        "lorenz63_test_N4_prior_params_8638dabe.npy",
+        "lorenz63_test_N4_states_a67cfabf.json",
+        "lorenz63_test_N4_states_a67cfabf.npy",
+        "lorenz63_timesteps_a37e6f55.json",
+        "lorenz63_timesteps_a37e6f55.npy",
     ],
 }
 FROZEN_PARAMS: dict[str, dict[int, list[float]]] = {
@@ -131,8 +150,6 @@ FROZEN_STATS: dict[int, list[float]] = {
     3: [101.01010131835938, 3.0999999046325684],
 }
 FROZEN_MCMC_FILE_NAMES: list[str] = [
-    "fhn_mcmc_check_timesteps.npy",
-    "fhn_mcmc_check_observation.npy",
     "fhn_mcmc_check_logpost.npy",
     "fhn_mcmc_check_chain.npy",
 ]
@@ -275,18 +292,34 @@ def load_timesteps(paths: StagePaths, name: str) -> np.ndarray:
     return np.load(path)
 
 
-def prepare_fhn_mcmc(directory: Path) -> McmcRun:
-    """Write the baseline MCMC config and prepare its `fhn` run.
+class BaselineMcmc(NamedTuple):
+    """The manufactured observation and the prepared run of the baseline config."""
+
+    observation: Observation
+    run: McmcRun
+
+
+def prepare_fhn_mcmc(directory: Path) -> BaselineMcmc:
+    """Write the baseline config, manufacture its observation, and prepare its run.
+
+    The likelihood's `sigma` is the manufactured one, as before plan 2026.013.
 
     Args:
-        directory: Directory of the config file.
+        directory: Directory of the config file and the observation.
 
     Returns:
-        The prepared run with its observation and log posterior.
+        The observation and the prepared run with its log posterior.
     """
-    path = directory / "baseline.toml"
-    path.write_text(MCMC_CONFIG)
-    return prepare_mcmc(FHN_SPEC, load_mcmc_config(path, FHN_SPEC))
+    path = write_mcmc_config(directory, MCMC_CONFIG, "baseline.toml")
+    config = load_config(path, BASELINE_SPEC)
+    manufacture_run = prepare_manufacture(BASELINE_SPEC, config)
+    execute_manufacture(manufacture_run)
+    observation = manufacture_run.observation
+    likelihood = dataclasses.replace(
+        BASELINE_LIKELIHOOD, sigma={"x": float(observation.sigma[0])}
+    )
+    spec = dataclasses.replace(BASELINE_SPEC, likelihood=likelihood)
+    return BaselineMcmc(observation, prepare_mcmc(spec, config))
 
 
 def log_posteriors(run: McmcRun) -> list[float]:
@@ -309,8 +342,8 @@ def stage_paths(tmp_path_factory: pytest.TempPathFactory) -> dict[str, StagePath
 
 
 @pytest.fixture(scope="module")
-def mcmc_run(tmp_path_factory: pytest.TempPathFactory) -> McmcRun:
-    """Prepare the baseline `fhn` MCMC run once."""
+def mcmc_run(tmp_path_factory: pytest.TempPathFactory) -> BaselineMcmc:
+    """Manufacture and prepare the baseline `fhn` MCMC run once."""
     return prepare_fhn_mcmc(tmp_path_factory.mktemp("mcmc"))
 
 
@@ -366,14 +399,14 @@ def test_mcmc_file_names_match_frozen(tmp_path: Path) -> None:
     assert [p.name for p in paths.values()] == FROZEN_MCMC_FILE_NAMES
 
 
-def test_observed_timesteps_match_frozen(mcmc_run: McmcRun) -> None:
+def test_observed_timesteps_match_frozen(mcmc_run: BaselineMcmc) -> None:
     """Check that the observed time points equal the frozen values bit for bit."""
     timesteps = mcmc_run.observation.grid.points("timesteps")
     assert timesteps.dtype == np.float64
     assert timesteps.tolist() == FROZEN_OBS_TIMESTEPS
 
 
-def test_observation_matches_frozen(mcmc_run: McmcRun) -> None:
+def test_observation_matches_frozen(mcmc_run: BaselineMcmc) -> None:
     """Check that five values of the observation equal the frozen values."""
     data = mcmc_run.observation.data
     assert data.shape == (1, len(FROZEN_OBS_TIMESTEPS))
@@ -384,12 +417,13 @@ def test_observation_matches_frozen(mcmc_run: McmcRun) -> None:
         )
 
 
-def test_log_posterior_matches_frozen(mcmc_run: McmcRun) -> None:
+def test_log_posterior_matches_frozen(mcmc_run: BaselineMcmc) -> None:
     """Check that the log posterior at two points equals the frozen values."""
     assert len(FROZEN_LOGPOST) == len(LOGPOST_SAMPLED_PARAMS)
     # the posterior simulates on the model's whole grid since plan 2026.009, so
     # the solver ends at another time; the model's rtol=1e-6 bounds the change
-    np.testing.assert_allclose(log_posteriors(mcmc_run), FROZEN_LOGPOST, rtol=1e-6)
+    logpost = log_posteriors(mcmc_run.run)
+    np.testing.assert_allclose(logpost, FROZEN_LOGPOST, rtol=1e-6)
 
 
 def floats(values: np.ndarray) -> list[float]:
@@ -409,7 +443,7 @@ def print_frozen() -> None:
     with tempfile.TemporaryDirectory() as tmp, redirect_stdout(sys.stderr):
         root = Path(tmp)
         paths = {name: run_stages(FACTORIES[name], root) for name in N_REPLICAS}
-        run = prepare_fhn_mcmc(root)
+        baseline = prepare_fhn_mcmc(root)
         names = {name: file_names(p.params.parent) for name, p in paths.items()}
         params = {name: np.load(p.params) for name, p in paths.items()}
         timesteps = {name: load_timesteps(p, name) for name, p in paths.items()}
@@ -417,7 +451,7 @@ def print_frozen() -> None:
         assert stats_path is not None
         stats = np.load(stats_path)
         mcmc_names = [p.name for p in mcmc_paths(FHN_SPEC, RUN_NAME, root).values()]
-        logpost = log_posteriors(run)
+        logpost = log_posteriors(baseline.run)
     print(f"# NumPy {np.__version__}, SciPy {scipy.__version__}")
     print("FROZEN_FILE_NAMES: dict[str, list[str]] = {")
     for name, listed in names.items():
@@ -440,11 +474,11 @@ def print_frozen() -> None:
         print(f"    {i}: {floats(stats[i])!r},")
     print("}")
     print(f"FROZEN_MCMC_FILE_NAMES: list[str] = {mcmc_names!r}")
-    observed = run.observation.grid.points("timesteps")
+    observed = baseline.observation.grid.points("timesteps")
     print(f"FROZEN_OBS_TIMESTEPS: list[float] = {floats(observed)!r}")
     print("FROZEN_OBS_VALUES: dict[int, list[float]] = {")
     for t in OBS_INDICES:
-        print(f"    {t}: {floats(run.observation.data[:, t])!r},")
+        print(f"    {t}: {floats(baseline.observation.data[:, t])!r},")
     print("}")
     print(f"FROZEN_LOGPOST: list[float] = {logpost!r}")
 

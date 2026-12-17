@@ -26,7 +26,7 @@ from scientific_data_factory.io import ArrayInfo, sha256_file
 from scientific_data_factory.provenance import git_state_differs, software_info
 
 ARTIFACT_KIND = "scientific-data-factory/artifact"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 1
 
 
 class ProvenanceError(ValueError):
@@ -248,11 +248,11 @@ def _view_differences(recorded: Any, expected: Mapping[str, Any]) -> list[str]:
         expected: Record of the expected view.
 
     Returns:
-        `stage`, `split`, and `fields.<name>` per differing entry.
+        `scope`, `split`, and `fields.<name>` per differing entry.
     """
     if not isinstance(recorded, Mapping):
         return ["spec_view"]
-    keys = [k for k in ("stage", "split") if recorded.get(k, _MISSING) != expected[k]]
+    keys = [k for k in ("scope", "split") if recorded.get(k, _MISSING) != expected[k]]
     fields = recorded.get("fields")
     fields = fields if isinstance(fields, Mapping) else {}
     for name in [

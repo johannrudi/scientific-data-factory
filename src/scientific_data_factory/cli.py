@@ -7,16 +7,18 @@
 Usage::
 
     data-factory                              # lists factories
-    data-factory <factory>                    # lists stages
+    data-factory <factory>                    # lists stages and commands
     data-factory <factory> <stage> [options]  # stage: params | states | stats | finalize | all
+    data-factory <factory> manufacture --config <file> [options]
     data-factory <factory> mcmc --config <file> [options]
 
 `all` runs `params`, `states`, and `stats` per split, then `finalize`
 once if it ran every split of the spec and the splits have a `train` split.
 Every setting of the spec is a flag, e.g. `--splits train=200,test=50`;
-`--split` selects one split of the spec and changes no data. `mcmc` samples
-the posterior of the factory's parameters given an observation manufactured
-from a config file.
+`--split` selects one split of the spec and changes no data. `manufacture`
+writes a synthetic observation to the likelihood's `observation_file`, and
+`mcmc` samples the posterior of the factory's prior params given the data
+of its likelihood; both read the same config file.
 """
 
 import argparse
@@ -38,12 +40,13 @@ from scientific_data_factory.stages import (
 )
 
 STAGES = ("params", "states", "stats", "finalize", "all")
-COMMANDS = (*STAGES, "mcmc")
+COMMANDS = (*STAGES, "manufacture", "mcmc")
 
 USAGE = """\
 data-factory                              # lists factories
-data-factory <factory>                    # lists stages
+data-factory <factory>                    # lists stages and commands
 data-factory <factory> <stage> [options]  # stage: params | states | stats | finalize | all
+data-factory <factory> manufacture --config <file> [options]
 data-factory <factory> mcmc --config <file> [options]"""
 
 
@@ -195,45 +198,54 @@ def _apply_cli_overrides(spec: FactorySpec, args: argparse.Namespace) -> Factory
     return spec
 
 
-def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
-    """Build the argument parser of the `mcmc` command of a factory.
+def _build_config_parser(spec: FactorySpec, command: str) -> argparse.ArgumentParser:
+    """Build the argument parser of the `manufacture` or `mcmc` command of a factory.
+
+    The settings come from the config file, so the parser has no setting flags.
 
     Args:
         spec: Factory spec.
+        command: `manufacture` or `mcmc`.
 
     Returns:
         The parser.
     """
     parser = argparse.ArgumentParser(
-        prog=f"data-factory {spec.name} mcmc",
+        prog=f"data-factory {spec.name} {command}",
         formatter_class=_SpecDefaultsFormatter,
         allow_abbrev=False,
     )
-    # TODO: the name table should not be used; use "config" throughout
-    # TODO: the block name "settings" is generic and does not mean anything
     parser.add_argument(
         "--config",
         type=Path,
         required=True,
-        help="TOML file with the observation, settings, and sampler tables",
+        help=f"TOML config file with the config blocks [spec] and [{command}]",
     )
-    parser.add_argument(
-        "--run-name",
-        default=None,
-        help="name of the run in the file names; default: the config file's stem",
-    )
-    parser.add_argument(
-        "--save-dir",
-        type=Path,
-        default=Path("generated_data"),
-        help="directory that receives the generated files",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="validate the config with one solve, print the config and paths, "
-        "sample and write nothing",
-    )
+    if command == "mcmc":
+        parser.add_argument(
+            "--run-name",
+            default=None,
+            help="name of the run in the file names; default: the config file's stem",
+        )
+        parser.add_argument(
+            "--save-dir",
+            type=Path,
+            default=Path("generated_data"),
+            help="directory that receives the generated files",
+        )
+        parser.add_argument(
+            "--n-processes",
+            type=int,
+            default=1,
+            help="processes of the sampler; the chain is the same for every value",
+        )
+    dry_run_help = {
+        "manufacture": "manufacture the observation with one solve, print the config "
+        "and paths, write nothing",
+        "mcmc": "check the config and the data, print the config and paths, sample "
+        "and write nothing",
+    }
+    parser.add_argument("--dry-run", action="store_true", help=dry_run_help[command])
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
@@ -242,16 +254,17 @@ def _build_mcmc_parser(spec: FactorySpec) -> argparse.ArgumentParser:
     return parser
 
 
-def _mcmc_command(spec: FactorySpec, argv: list[str]) -> int:
-    """Run the `mcmc` command of one factory.
+def _config_command(spec: FactorySpec, command: str, argv: list[str]) -> int:
+    """Run the `manufacture` or `mcmc` command of one factory.
 
-    Usage errors (the run name, the config file, and every check of
-    `prepare_mcmc`) exit with status 2 before the dirty-tree check; errors
-    of the sampling and writing propagate.
+    Usage errors (the flags, the config file, and every check of the
+    preparation) exit with status 2 before the dirty-tree check; errors of
+    the sampling and writing propagate.
 
     Args:
         spec: Factory spec.
-        argv: Command line arguments after `mcmc`.
+        command: `manufacture` or `mcmc`.
+        argv: Command line arguments after the command.
 
     Returns:
         The exit status, `0` on success.
@@ -261,51 +274,77 @@ def _mcmc_command(spec: FactorySpec, argv: list[str]) -> int:
             `--allow-dirty` if the run is not confirmed.
         FileExistsError: If an output file of the run exists.
     """
-    # import lazily, since mcmc imports noise, which imports the factories
+    # import lazily, so the stages need no sampler module
+    from scientific_data_factory.config import load_config
+    from scientific_data_factory.manufacture import (
+        execute_manufacture,
+        manufacture_paths,
+        prepare_manufacture,
+        print_manufacture_config,
+    )
     from scientific_data_factory.mcmc import (
         execute_mcmc,
-        load_mcmc_config,
         mcmc_paths,
         prepare_mcmc,
         print_mcmc_config,
     )
 
     # parse the flags and check the run name
-    parser = _build_mcmc_parser(spec)
+    parser = _build_config_parser(spec, command)
     args = parser.parse_args(argv)
-    from_stem = args.run_name is None
-    run_name: str = args.config.stem if from_stem else args.run_name
-    try:
-        check_identifier(run_name, "run name")
-    except ValueError as exc:
-        parser.error(f"{exc}; pass --run-name" if from_stem else str(exc))
+    run_name = ""
+    if command == "mcmc":
+        from_stem = args.run_name is None
+        run_name = args.config.stem if from_stem else args.run_name
+        try:
+            check_identifier(run_name, "run name")
+        except ValueError as exc:
+            parser.error(f"{exc}; pass --run-name" if from_stem else str(exc))
+        if args.n_processes < 1:
+            parser.error(f"--n-processes must be at least 1, got {args.n_processes}")
 
-    # load and check the config with one solve
+    # load and check the config
     try:
-        config = load_mcmc_config(args.config, spec)
+        config = load_config(args.config, spec)
     except OSError as exc:
         parser.error(f"cannot read config file {args.config}: {exc.strerror or exc}")
     except (ValueError, TypeError) as exc:
         parser.error(str(exc))
+
+    # prepare the run: manufacture solves once, mcmc reads the data
+    usage_errors = (ValueError, TypeError, ImportError, SimulationError, OSError)
+    if command == "manufacture":
+        try:
+            manufacture_run = prepare_manufacture(spec, config)
+        except usage_errors as exc:
+            parser.error(str(exc))
+        paths = manufacture_paths(manufacture_run.spec)
+        print_manufacture_config(manufacture_run, paths, args.dry_run)
+        if args.dry_run:
+            return 0
+        confirm_clean_tree(command, args.allow_dirty)
+        execute_manufacture(manufacture_run)
+        return 0
     try:
         mcmc_run = prepare_mcmc(spec, config)
-    except (ValueError, TypeError, ImportError, SimulationError) as exc:
+    except FileNotFoundError as exc:
+        parser.error(f"{exc}; write the data first, e.g. with the manufacture command")
+    except usage_errors as exc:
         parser.error(str(exc))
-
     paths = mcmc_paths(mcmc_run.spec, run_name, args.save_dir)
     print_mcmc_config(mcmc_run, paths, args.dry_run)
     if args.dry_run:
         return 0
-    confirm_clean_tree("mcmc", args.allow_dirty)
-    execute_mcmc(mcmc_run, run_name, args.save_dir, config_path=args.config)
+    confirm_clean_tree(command, args.allow_dirty)
+    execute_mcmc(mcmc_run, run_name, args.save_dir, n_processes=args.n_processes)
     return 0
 
 
 def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
     """Run a stage of one factory from command line arguments.
 
-    Without arguments, prints the stages and `mcmc`, one per line. The
-    command `mcmc` runs `_mcmc_command`.
+    Without arguments, prints the stages, `manufacture`, and `mcmc`, one per
+    line. The commands `manufacture` and `mcmc` run `_config_command`.
 
     Args:
         spec: Factory spec.
@@ -317,8 +356,9 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         through `argparse`; errors from the stages propagate.
 
     Raises:
-        SystemExit: On a user error, or if `all` or `mcmc` runs on a dirty
-            git tree without `--allow-dirty` and the run is not confirmed.
+        SystemExit: On a user error, or if `all`, `manufacture`, or `mcmc`
+            runs on a dirty git tree without `--allow-dirty` and the run is
+            not confirmed.
     """
     # build and parse arguments
     argv = sys.argv[1:] if argv is None else argv
@@ -326,8 +366,8 @@ def run(spec: FactorySpec, argv: list[str] | None = None) -> int:
         for command in COMMANDS:
             print(command)
         return 0
-    if argv[0] == "mcmc":
-        return _mcmc_command(spec, argv[1:])
+    if argv[0] in ("manufacture", "mcmc"):
+        return _config_command(spec, argv[0], argv[1:])
     parser = _build_argument_parser(spec)
     args = parser.parse_args(argv)
 

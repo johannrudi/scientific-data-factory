@@ -103,8 +103,9 @@ TIME_GRID = time_grid(2000, 0.2)
 def test_class_level_defaults() -> None:
     """Check the ClassVar defaults and that a subclass overrides them."""
     assert (Model.setting_fields, Model.stochastic) == ((), False)
-    for cls in (FitzhughNagumo, Lorenz63, ToyModel):
-        assert (cls.setting_fields, cls.stochastic) == ((), False)
+    assert (ToyModel.setting_fields, ToyModel.stochastic) == ((), False)
+    for cls in (FitzhughNagumo, Lorenz63):
+        assert (cls.setting_fields, cls.stochastic) == (("rtol", "atol"), False)
     assert (AR1.setting_fields, AR1.stochastic) == (("n_vars",), True)
 
 

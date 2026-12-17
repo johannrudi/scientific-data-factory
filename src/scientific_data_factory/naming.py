@@ -10,14 +10,14 @@ the first `HASH_LENGTH` hex digits of the sha256, so a name points to its
 sidecar. The datatype is one of `DATATYPES` or, for the coordinate file of a
 grid axis, the axis name.
 The names of MCMC runs follow `{name}_mcmc_{run_name}_{datatype}.{ext}`, where
-`datatype` is one of `MCMC_DATATYPES` or an axis name.
+`datatype` is one of `MCMC_DATATYPES`.
 Every token is validated, so `_` stays a safe separator.
 """
 
 import re
 
 DATATYPES = ("prior_params", "states", "stats", "manifest")
-MCMC_DATATYPES = ("observation", "logpost", "chain")
+MCMC_DATATYPES = ("logpost", "chain")
 RESERVED_AXIS_NAMES = (*DATATYPES, "mcmc", *MCMC_DATATYPES)
 HASH_LENGTH = 8
 
@@ -125,8 +125,7 @@ def mcmc_file_name(name: str, run_name: str, datatype: str, ext: str = "npy") ->
     Args:
         name: Factory name.
         run_name: Name of the MCMC run.
-        datatype: One of `MCMC_DATATYPES`, or an axis name for the coordinate
-            file of an observed axis.
+        datatype: One of `MCMC_DATATYPES`.
         ext: File extension without the dot.
 
     Returns:
@@ -134,18 +133,13 @@ def mcmc_file_name(name: str, run_name: str, datatype: str, ext: str = "npy") ->
 
     Raises:
         ValueError: If `name`, `run_name`, or `ext` is not a valid name
-            token, or `datatype` is neither one of `MCMC_DATATYPES` nor a
-            valid axis name.
+            token, or `datatype` is not one of `MCMC_DATATYPES`.
     """
     check_identifier(name, "name")
     check_identifier(run_name, "run name")
     if datatype not in MCMC_DATATYPES:
-        try:
-            check_axis_name(datatype)
-        except ValueError as exc:
-            raise ValueError(
-                f"invalid datatype {datatype!r}: must be one of {MCMC_DATATYPES} "
-                "or an axis name"
-            ) from exc
+        raise ValueError(
+            f"invalid datatype {datatype!r}: must be one of {MCMC_DATATYPES}"
+        )
     check_identifier(ext, "extension")
     return f"{name}_mcmc_{run_name}_{datatype}.{ext}"

@@ -4,13 +4,15 @@
 
 """Ship gate: a factory on a two-axis grid with an array parameter, end to end.
 
-The toy factory of `helpers.py` runs through `cli.run` with every stage
-(`params`, `states` in 2 processes, `stats`, `finalize`) and an
-`mcmc` run with emcee. The tests check the conversion between shaped
-variables and flat files: the shapes, the column entries, the axis files, the
-manifest scales, and the MCMC files on the observed subgrid.
+The toy factory of `helpers.py`, with a likelihood, runs through `cli.run`
+with every stage (`params`, `states` in 2 processes, `stats`, `finalize`), a
+`manufacture` run, and an `mcmc` run with emcee. The tests check the
+conversion between shaped variables and flat files: the shapes, the column
+entries, the axis files, the manifest scales, and the observation and MCMC
+files on the observed subgrid.
 """
 
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -31,8 +33,13 @@ from scientific_data_factory import cli
 from scientific_data_factory.factory import axis_view
 from scientific_data_factory.finalize import manifest_path
 from scientific_data_factory.io import sha256_file
+from scientific_data_factory.likelihoods import (
+    AdditiveNoiseLikelihood,
+    ObservationOperator,
+)
 from scientific_data_factory.mcmc import mcmc_paths
 from scientific_data_factory.naming import MCMC_DATATYPES
+from scientific_data_factory.noise import GaussianNoise
 from scientific_data_factory.sidecar import read_sidecar
 from scientific_data_factory.stages import (
     ExecOptions,
@@ -68,20 +75,35 @@ def file_name(datatype: str, split: str) -> str:
     return PATHS[datatype](TOY_SPEC, split, NAME_OPTIONS).name
 
 
-# an inline copy, so that edits to other configs cannot move the gate
+# The toy spec with u observed at every second x; a likelihood changes no file
+# name of the stages
+SPEC = dataclasses.replace(
+    TOY_SPEC,
+    likelihood=AdditiveNoiseLikelihood(
+        operator=ObservationOperator(("u",), (("x", 2),)),
+        noise=GaussianNoise(),
+        sigma={"u": 0.1},
+        observation_file="observation.npy",
+    ),
+)
+
+# an inline copy, so that edits to other configs cannot move the gate;
+# `write_mcmc_config` fills in the observation file
 MCMC_CONFIG = """\
-[observation]
+[spec]
+observation_file = "{observation_file}"
+
+[manufacture]
 true_prior_params = { a = 1.1, w = { file = "w.npy" } }
-state_names = ["u"]
-stride = { x = 2 }
-noise = "gaussian"
 noise_level = 0.05
 seed = 0
 
-[sampler]
-name = "emcee"
+[mcmc]
 n_steps = 20
 seed = 1
+
+[mcmc.sampler]
+name = "emcee"
 n_walkers = 14
 move = "de"
 """
@@ -103,7 +125,7 @@ FILE_NAMES = sorted(
         manifest_path(TOY_SPEC, NAME_OPTIONS).name,
         *(
             f"toy_mcmc_check_{datatype}.{ext}"
-            for datatype in ("q", "x", *MCMC_DATATYPES)
+            for datatype in MCMC_DATATYPES
             for ext in ("npy", "json")
         ),
     ]
@@ -111,26 +133,29 @@ FILE_NAMES = sorted(
 
 
 class ShipRun(NamedTuple):
-    """The written files of the pipeline and the MCMC run."""
+    """The written files of the pipeline, the observation, and the MCMC run."""
 
     directory: Path
+    root: Path
     w_path: Path
     mcmc: dict[str, Path]
 
 
 @pytest.fixture(scope="module")
 def ship_run(tmp_path_factory: pytest.TempPathFactory) -> ShipRun:
-    """Run every stage and an MCMC run of the toy factory through `cli.run`."""
+    """Run every stage, manufacture, and an MCMC run of the toy factory through `cli.run`."""
     root = tmp_path_factory.mktemp("ship")
     save_dir = root / "out"
     argv = ["all", "--save-dir", str(save_dir), "--n-processes", "2", "--allow-dirty"]
-    assert cli.run(TOY_SPEC, argv) == 0
+    assert cli.run(SPEC, argv) == 0
     w_path = root / "w.npy"
     np.save(w_path, W_TRUE)
-    config = write_mcmc_config(root, MCMC_CONFIG, "check.toml")
+    config = write_mcmc_config(root, MCMC_CONFIG, "check.toml", "toy_observation.npy")
+    argv = ["manufacture", "--config", str(config), "--allow-dirty"]
+    assert cli.run(SPEC, argv) == 0
     argv = ["mcmc", "--config", str(config), "--save-dir", str(save_dir)]
-    assert cli.run(TOY_SPEC, [*argv, "--allow-dirty"]) == 0
-    return ShipRun(save_dir / "toy", w_path, mcmc_paths(TOY_SPEC, "check", save_dir))
+    assert cli.run(SPEC, [*argv, "--allow-dirty"]) == 0
+    return ShipRun(save_dir / "toy", root, w_path, mcmc_paths(SPEC, "check", save_dir))
 
 
 def load(run: ShipRun, name: str) -> tuple[np.ndarray, dict[str, Any]]:
@@ -225,30 +250,37 @@ def test_manifest_scales_per_variable(ship_run: ShipRun) -> None:
     ]
 
 
-def test_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
-    """Check the MCMC axis files, observation, chain, and true_prior_params from a file."""
-    paths = ship_run.mcmc
-    assert list(paths) == ["q", "x", *MCMC_DATATYPES]
+def test_observation_and_mcmc_files_on_the_subgrid(ship_run: ShipRun) -> None:
+    """Check the observation, its axis files, the chain, and true_prior_params from a file."""
     observed = TOY_GRID.subgrid({"x": 2})
     assert observed.shape == (4, 3)
+    observation_path = ship_run.root / "toy_observation.npy"
     for axis in ("q", "x"):
-        points = np.load(paths[axis])
+        points = np.load(observation_path.with_name(f"toy_observation_{axis}.npy"))
         assert points.tobytes() == observed.points(axis).tobytes()
-    observation = np.load(paths["observation"])
+    observation = np.load(observation_path)
     assert observation.shape == (1, 1, 12)
-    columns = read_sidecar(paths["observation"])["artifact"]["columns"]
+    sidecar = read_sidecar(observation_path)
+    columns = sidecar["artifact"]["columns"]
     assert [c["name"] for c in columns] == ["u"]
     assert columns[0]["grid"] == observed.record()
     assert column_shape(columns[0]) == (4, 3)
+    w_entry = {"file": str(ship_run.w_path), "sha256": sha256_file(ship_run.w_path)}
+    assert sidecar["manufacture"]["true_prior_params"] == {"a": 1.1, "w": w_entry}
+
+    # the chain and its references to the data
+    paths = ship_run.mcmc
+    assert list(paths) == list(MCMC_DATATYPES)
     chain = np.load(paths["chain"])
     assert chain.shape == (20, 14, 7)
     sidecar = read_sidecar(paths["chain"])
     assert sidecar["artifact"]["columns"] == [
         v.record() for v in TOY_SPEC.prior.parameters
     ]
-    recorded = sidecar["config"]["observation"]
-    assert recorded["strides"] == {"x": 2}
-    assert recorded["true_prior_params"] == {
-        "a": 1.1,
-        "w": {"file": str(ship_run.w_path), "sha256": sha256_file(ship_run.w_path)},
-    }
+    assert [Path(e["file"]).name for e in sidecar["activity"]["inputs"]] == [
+        "toy_observation.npy",
+        "toy_observation_q.npy",
+        "toy_observation_x.npy",
+    ]
+    operator = sidecar["spec_view"]["fields"]["likelihood"]["operator"]
+    assert (operator["state_names"], operator["strides"]) == (["u"], [["x", 2]])

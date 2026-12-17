@@ -6,6 +6,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import ClassVar
 
 import numpy as np
 
@@ -23,13 +24,14 @@ class FitzhughNagumo(TimeModel):
 
     Attributes:
         initial_condition: Initial state `(x, y)`.
-        rtol: Relative tolerance of the ODE solver, default `1e-6`.
-        atol: Absolute tolerance of the ODE solver, default `1e-9`.
+        rtol: Relative tolerance of the ODE solver, default `1e-6`; a setting.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting.
     """
 
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
     atol: float = 1e-9
+    setting_fields: ClassVar[tuple[str, ...]] = ("rtol", "atol")
 
     def __post_init__(self) -> None:
         """Validate the grid and the solver tolerances.

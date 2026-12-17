@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Manufactured observation and MCMC sampling using the Lorenz63 spec.
+#
+# Run from the root directory, first manufacture the observation, then sample:
+#   uv run data-factory lorenz63 manufacture --config examples/lorenz63_mcmc_config.toml
+#   uv run data-factory lorenz63 mcmc --config examples/lorenz63_mcmc_config.toml --run-name lorenz63reddemcee --save-dir runs --n-processes 8
+#
+# The likelihood of the spec observes every 10th point of x, y, and z with
+# AR(1) noise (rho = 0.7) and sigma = {"x": 0.79, "y": 0.87, "z": 0.80};
+# manufacture records the sigma it used in the observation's sidecar.
+
+[spec]
+nt = 2000
+dt = 0.025
+observation_file = "runs/lorenz63/lorenz63_observation.npy"
+
+[manufacture]
+true_prior_params = { sigma = 10.0, rho = 28.0, beta = 2.66666 }
+noise_level = 0.1                        # noise std relative to the std of each clean observed variable
+seed = 0
+
+[manufacture.spec]                       # tight tolerances for the clean trajectory
+rtol = 1e-8
+atol = 1e-10
+
+[mcmc]
+n_steps = 10000
+seed = 1
+
+[mcmc.sampler]
+name = "reddemcee" # "emcee", "reddemcee", "pints"
+n_walkers = 16
+n_temps = 4        # parallel tempering (reddemcee only)
+#move = "de"        # "de" (emcee only)

@@ -20,6 +20,8 @@ from scientific_data_factory import cli
 from scientific_data_factory.factories import FACTORIES
 from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factory import (
+    POSTERIOR_FIELDS,
+    POSTERIOR_SCOPE,
     STAGE_FIELDS,
     FactorySpec,
     axis_view,
@@ -240,12 +242,12 @@ def test_view_fields_and_tags() -> None:
     """Check the fields, the projection of the splits, and the tags of the views."""
     fhn = FACTORIES["fhn"]
     params = fhn.view("params", "train")
-    assert (params.stage, params.split) == ("params", "train")
+    assert (params.scope, params.split) == ("params", "train")
     assert list(params.fields) == [*STAGE_FIELDS["params"], "n_samples"]
     assert params.fields["n_samples"] == fhn.splits["train"]
     assert params.tag() == ("train", f"N{fhn.splits['train']}")
     assert params.record() == {
-        "stage": "params",
+        "scope": "params",
         "split": "train",
         "fields": dict(params.fields),
     }
@@ -253,10 +255,16 @@ def test_view_fields_and_tags() -> None:
     assert replicas.view("states", "test").tag()[-1] == "R3"
     finalize = fhn.view("finalize", None)
     assert finalize.tag() == ()
-    assert finalize.fields == fhn.record()
+    assert finalize.fields == {
+        k: v for k, v in fhn.record().items() if k in STAGE_FIELDS["finalize"]
+    }
+    posterior = fhn.posterior_view()
+    assert (posterior.scope, posterior.split) == (POSTERIOR_SCOPE, None)
+    assert list(posterior.fields) == list(POSTERIOR_FIELDS)
+    assert posterior.fields["likelihood"] == fhn.record()["likelihood"]
     grid = time_grid(5, 0.5)
     assert axis_view(grid).record() == {
-        "stage": None,
+        "scope": None,
         "split": None,
         "fields": {"grid": grid.record()},
     }
@@ -277,12 +285,23 @@ def test_view_rejects(stage: str, split: str | None, match: str) -> None:
         FACTORIES["fhn"].view(stage, split)
 
 
-def test_stage_fields_cover_the_spec() -> None:
-    """Check that finalize holds every spec field and the stages are cumulative."""
-    names = [f.name for f in dataclasses.fields(FactorySpec)]
-    assert sorted(STAGE_FIELDS["finalize"]) == sorted(names)
+def test_stage_and_posterior_fields_cover_the_spec() -> None:
+    """Check that finalize and the posterior fields hold every spec field, and the stages are cumulative."""
+    names = {f.name for f in dataclasses.fields(FactorySpec)}
+    assert set(STAGE_FIELDS["finalize"]) | set(POSTERIOR_FIELDS) == names
+    assert len(set(POSTERIOR_FIELDS)) == len(POSTERIOR_FIELDS)
     for previous, current in pairwise(STAGE_FIELDS.values()):
         assert current[: len(previous)] == previous
+
+
+def test_likelihood_changes_only_the_posterior_view() -> None:
+    """Check that a likelihood setting changes the posterior view and no stage view."""
+    fhn = FACTORIES["fhn"]
+    other = fhn.with_settings({"observation_file": "other.npy"})
+    for stage in ("params", "states", "stats"):
+        assert other.view(stage, "train").sha256() == fhn.view(stage, "train").sha256()
+    assert other.view("finalize", None).sha256() == fhn.view("finalize", None).sha256()
+    assert other.posterior_view().sha256() != fhn.posterior_view().sha256()
 
 
 def test_split_views_follow_their_own_split(toy_spec: FactorySpec) -> None:

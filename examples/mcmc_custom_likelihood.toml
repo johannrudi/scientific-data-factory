@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+# MCMC sampling with the custom likelihood of examples/mcmc_custom_likelihood.py.
+#
+# Run from the root directory:
+#   uv run python examples/mcmc_custom_likelihood.py mcmc --config examples/mcmc_custom_likelihood.toml --run-name banana --save-dir runs
+#
+# The likelihood has no data, so there is no [manufacture] config block.
+
+[spec]
+curvature = 1.0
+width = 0.2
+
+[mcmc]
+n_steps = 2000
+seed = 1
+
+[mcmc.sampler]
+name = "emcee"
+n_walkers = 16
+move = "de"
