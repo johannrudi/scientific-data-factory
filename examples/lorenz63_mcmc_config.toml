@@ -8,12 +8,11 @@
 #   uv run data-factory lorenz63 manufacture --config examples/lorenz63_mcmc_config.toml
 #   uv run data-factory lorenz63 mcmc --config examples/lorenz63_mcmc_config.toml --run-name lorenz63reddemcee --save-dir runs --n-processes 8
 #
-# The likelihood of the spec observes every 10th point of x, y, and z with
-# AR(1) noise (rho = 0.7) and sigma = {"x": 0.79, "y": 0.87, "z": 0.80};
-# manufacture records the sigma it used in the observation's sidecar.
+# The likelihood and the observation window are described in
+# src/scientific_data_factory/factories/lorenz63/README.md.
 
 [spec]
-nt = 2000
+nt = 400                                 # observation window of 10 time units
 dt = 0.025
 observation_file = "runs/lorenz63/lorenz63_observation.npy"
 

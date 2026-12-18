@@ -64,7 +64,7 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 ### Architecture
 
 - a new factory is one spec file, one model file (plus a statistics file if needed), and one registry line in `factories/__init__.py`; no per-factory argparse, file names, sample loops, seeding, or save code
-- models, statistics, priors, grids, noise models, and sampler configs subclass their interface (`Model`, `Statistics`, ...) and are frozen dataclasses; selectors are module-level functions (static methods are fine); no lambdas, nested functions, or functions defined in `factory.py`
+- models, statistics, priors, grids, noise models, and sampler configs subclass their interface (`Model`, `Statistics`, ...) and are frozen dataclasses; selectors are components (e.g. `subsets.RepresentativeShellSelector`) or module-level functions (static methods are fine); no lambdas, nested functions, or functions defined in `factory.py`
 - models and statistics address grid axes by name (`grid.points("timesteps")`), never by grid class; `simulate(param, grid, rng)` takes the full flat parameter vector and returns `(n_state_vars, *grid.shape)`; `compute(state, grid)` gets states of that shape
 - specs hold plain `tuple[Variable, ...]`; wrap them in `VariableLayout` where needed and name it `variable_layout` (`layout` means the sampler result layout in `samplers/base.py`)
 - run multiprocess work only through `pool.process_pool`, with module-level functions and picklable arguments and results; only the main process writes files

@@ -11,7 +11,7 @@ from typing import ClassVar
 import numpy as np
 
 from scientific_data_factory.models import TimeModel
-from scientific_data_factory.variables import Variable
+from scientific_data_factory.variables import Variable, VariableLayout
 
 
 @dataclass(frozen=True)
@@ -19,9 +19,11 @@ class AR1(TimeModel):
     """Auto-correlated noise from an AR(1) process, one series per variable.
 
     Attributes:
+        parameters: Scalar parameters `rho` and `sigma`, a class attribute.
         n_vars: Number of independent state variables.
     """
 
+    parameters: ClassVar[tuple[Variable, ...]] = (Variable("rho"), Variable("sigma"))
     n_vars: int = 1
     setting_fields: ClassVar[tuple[str, ...]] = ("n_vars",)
     stochastic: ClassVar[bool] = True
@@ -35,11 +37,6 @@ class AR1(TimeModel):
         super().__post_init__()
         if self.n_vars < 1:
             raise ValueError(f"n_vars must be at least 1, got {self.n_vars}")
-
-    @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters `rho` and `sigma`."""
-        return (Variable("rho"), Variable("sigma"))
 
     @property
     def defaults(self) -> Mapping[str, float]:
@@ -56,12 +53,14 @@ class AR1(TimeModel):
         """Check `abs(rho) < 1` and `sigma > 0`.
 
         Args:
-            model_params: Full parameter vectors `(rho, sigma)`, shape `(..., 2)`.
+            model_params: Full parameter vectors in the layout of `parameters`,
+                shape `(..., 2)`.
 
         Returns:
             Boolean array of shape `model_params.shape[:-1]`.
         """
-        return (np.abs(model_params[..., 0]) < 1.0) & (model_params[..., 1] > 0.0)
+        values = VariableLayout(AR1.parameters).unflatten(model_params)
+        return (np.abs(values["rho"]) < 1.0) & (values["sigma"] > 0.0)
 
     def simulate(
         self, model_params: np.ndarray, rng: np.random.Generator

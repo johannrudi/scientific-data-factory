@@ -10,7 +10,7 @@ This folder holds the pytest suite of `scientific_data_factory`. Each section be
 
 Keep this README in sync with the tests; `test_readme.py` fails while it is out of date. Run as a script, `uv run python tests/test_readme.py` reports every test file without a section or with more than one, and every test that is missing, listed twice, or listed but gone. A test method of a `Test*` class is listed as `TestClass.test_method`. Code blocks are ignored, and the order of the rows is not checked. `uv run python tests/test_readme.py --list` prints every test with the first line of its docstring, as a starting point for new rows.
 
-Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.py`. Tests of a factory's own code live in `test_<factory>_<module>.py`, for example `test_lorenz63_selectors.py`. Tests that run the whole pipeline live in the files under [Pipeline and command line](#pipeline-and-command-line).
+Unit tests of a module in `src/scientific_data_factory/` live in `test_<module>.py`. Tests of a factory's own code live in `test_<factory>_<module>.py`, for example `test_lorenz63_model.py`. Tests that run the whole pipeline live in the files under [Pipeline and command line](#pipeline-and-command-line).
 
 ## Shared fixtures and helpers: `conftest.py`, `helpers.py`
 
@@ -198,7 +198,7 @@ Code under test: `models.py` (`Model`, `TimeModel`: the declarations `parameters
 
 | Test | Checks that |
 |---|---|
-| `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the toy model keeps them, the `fhn` and `lorenz63` models declare `rtol` and `atol`, and `AR1` and the setting models override them. |
+| `test_class_level_defaults` | `Model` declares `setting_fields = ()` and `stochastic = False`, the toy model keeps them, the `fhn` model declares `rtol` and `atol`, the `lorenz63` and `lorenz96` models `t_spinup`, `rtol`, and `atol`, and `AR1` and the setting models override them. |
 | `test_grid_is_required_and_owned` | A model needs its keyword-only `grid`, and its states are variables on it. |
 | `test_time_model_rejects_other_grids` | A `TimeModel` rejects a grid not made by `time_grid`. |
 | `test_declarations_of_the_factory_models` | The factory models and the toy model declare the expected parameters and states. |
@@ -245,6 +245,8 @@ Code under test: `ode.py` (`solve_ode`, `SimulationError`).
 | `test_finite_rhs_solves` | A finite right-hand side gives the decaying solution. |
 | `test_args_are_passed_to_rhs` | `args` follow `t` and `y` in the right-hand side. |
 | `test_tolerances_are_passed` | A tighter `rtol` brings the solution closer to the exact one. |
+| `test_spinup_starts_before_the_time_points` | The integration starts `t_spinup` before the first time point, and only the time points are returned. |
+| `test_negative_spinup_raises` | A negative `t_spinup` raises `ValueError`. |
 
 ### `test_pool.py`
 
@@ -425,7 +427,7 @@ Code under test: `stages.py` (`generate_params`, `generate_states`, `generate_st
 
 ### `test_subsets.py`
 
-Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stddev`, `nearest_param_indices`, `nearest_param_index_set`, `representative_gaussian_quantile_shell_points`).
+Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stddev`, `nearest_param_indices`, `nearest_param_index_set`, `representative_gaussian_quantile_shell_points`, `RepresentativeShellSelector`).
 
 | Test | Checks that |
 |---|---|
@@ -455,6 +457,12 @@ Code under test: `subsets.py` (`make_subsets`, `compute_scale`, `get_prior_stdde
 | `test_shell_points_accept_truncated_gaussian_prior` | A truncated Gaussian prior gives the same points as a Gaussian. |
 | `test_shell_points_repeat_array_variable` | An array variable gives one dimension per element, the same points as scalars with repeated moments. |
 | `test_shell_points_reject_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
+| `test_shell_selector_picks_rows_at_the_targets` | The selector finds shuffled target rows among distractors exactly, with their info. |
+| `test_shell_selector_ignores_rng` | The selection does not depend on the random number generator. |
+| `test_shell_selector_warns_on_duplicate_selection` | A slice too small for distinct samples warns and selects nothing. |
+| `test_shell_selector_skips_unknown_subset` | A subset without targets gets no index sets. |
+| `test_shell_selector_rejects_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
+| `test_shell_selector_records_its_targets` | The selector's record holds its shell targets, so they enter the spec hash. |
 
 ### `test_summary.py`
 
@@ -543,6 +551,33 @@ Code under test: `factories/lorenz63/model.py` (`Lorenz63`).
 | `test_loose_tolerances_match_frozen_trajectory` | The former loose tolerances (`rtol=1e-3`, `atol=1e-6`) still give the frozen loose values. |
 | `test_tight_tolerances_change_little` | Tight tolerances give a close but not identical trajectory. |
 | `test_nonpositive_tolerance_raises` | A non-positive `rtol` or `atol` raises. |
+| `test_negative_spinup_raises` | A negative `t_spinup` raises. |
+| `test_parameters_valid_checks_coefficients_by_name` | Only `sigma`, `rho`, `beta` must be positive, not the initial state. |
+| `test_initial_state_is_a_parameter` | The trajectory starts at the initial state of the parameters. |
+| `test_spinup_shifts_the_trajectory` | A spin-up of `k` time steps shifts the trajectory by `k` points. |
+
+### `test_lorenz96_model.py`
+
+Code under test: `factories/lorenz96/model.py` (`Lorenz96`, `X_INIT_DEFAULT`).
+
+| Test | Checks that |
+|---|---|
+| `test_rhs_matches_loop` | The vectorized right-hand side equals the loop over the periodic sites. |
+| `test_simulate_starts_at_the_initial_state` | The trajectory has shape `(40, nt)` and starts at `x_init` without spin-up. |
+| `test_equilibrium_stays_put` | The uniform state `x = forcing` is an equilibrium. |
+| `test_spinup_shifts_the_trajectory` | A spin-up of `k` time steps shifts the trajectory by `k` points. |
+| `test_default_initial_state_needs_40_variables` | Other `n_vars` have no default initial state, and `n_vars` below 4 raises. |
+| `test_invalid_settings_raise` | A negative `t_spinup` or a non-positive tolerance raises. |
+
+### `test_lorenz96_factory.py`
+
+Code under test: the spec of `factories/lorenz96/factory.py` (`SPEC`, `LIKELIHOOD`, `INDEX_SELECTOR`).
+
+| Test | Checks that |
+|---|---|
+| `test_prior_maps_to_positive_forcing` | The log-normal prior maps to the forcing and keeps the default initial state. |
+| `test_likelihood_observes_even_sites_at_every_time_point` | The operator observes the 20 even sites without a time stride. |
+| `test_selector_targets_differ_by_quantiles` | Each subset has its number of targets and shares only the prior mean with the others. |
 
 ### `test_fhn_selectors.py`
 
@@ -555,21 +590,16 @@ Code under test: `factories/fhn/selectors.py` (`select_indices`) and its use in 
 | `test_fhn_selector_warns_on_duplicate_selection` | A one-sample slice warns and gets no representative set. |
 | `test_fhn_selector_skips_unknown_subset` | A subset without targets gets no index sets. |
 
-### `test_lorenz63_selectors.py`
+### `test_lorenz63_factory.py`
 
-Code under test: `factories/lorenz63/selectors.py` (`select_indices`, `REPRESENTATIVE_PARAMS_SETTINGS`) and its use in `factories/lorenz63/factory.py`.
+Code under test: the index selector `INDEX_SELECTOR` of `factories/lorenz63/factory.py`.
 
 | Test | Checks that |
 |---|---|
-| `test_selector_wired_into_spec` | `lorenz63` uses its selector, with settings for train, validation, and test. |
-| `test_targets_inside_prior_support` | Every target the selector reports is a distinct, valid parameter inside the truncation bounds. |
-| `test_subsets_share_only_the_mean` | The offsets give each subset its own shell points in the selector's targets. |
-| `test_selector_picks_rows_at_the_targets` | Shuffled target rows among distractors are found exactly, with their info. |
-| `test_selector_ignores_rng` | The selection does not depend on the random number generator. |
+| `test_selector_wired_into_spec` | `lorenz63` uses its selector, with targets for train, validation, and test. |
+| `test_targets_inside_prior_support` | Every target is a distinct, valid parameter inside the truncation bounds. |
+| `test_subsets_share_only_the_mean` | The offsets give each subset its own shell points. |
 | `test_selector_finds_distinct_samples_at_default_sizes` | Every subset gets a representative set from the parameters the `params` stage writes at the default split sizes and seed. |
-| `test_selector_warns_on_duplicate_selection` | A slice too small for distinct samples warns and selects nothing. |
-| `test_selector_skips_unknown_subset` | A subset without settings gets no index sets. |
-| `test_selector_rejects_non_gaussian_prior` | A prior other than the two Gaussians raises `TypeError`. |
 
 ## Pipeline and command line
 

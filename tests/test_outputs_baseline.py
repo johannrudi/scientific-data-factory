@@ -97,7 +97,9 @@ LOGPOST_SAMPLED_PARAMS = ((0.7, 0.8), (0.5, 0.6))
 # float32 values are frozen as their float64 conversion
 # the file names follow plan 2026.012: the split's tags and the view hash, so a
 # change of a recorded spec field, or of its module path, changes them; the
-# hashes were regenerated for the view key `scope` of plan 2026.013
+# hashes were regenerated for the view key `scope` of plan 2026.013, and the
+# lorenz63 states hash for its initial state parameters and `t_spinup` of plan
+# 2026.014
 FROZEN_FILE_NAMES: dict[str, list[str]] = {
     "ar1": [
         "ar1_test_N4_R2_prior_params_ad87f9f8.json",
@@ -120,8 +122,8 @@ FROZEN_FILE_NAMES: dict[str, list[str]] = {
     "lorenz63": [
         "lorenz63_test_N4_prior_params_8638dabe.json",
         "lorenz63_test_N4_prior_params_8638dabe.npy",
-        "lorenz63_test_N4_states_a67cfabf.json",
-        "lorenz63_test_N4_states_a67cfabf.npy",
+        "lorenz63_test_N4_states_4cae7081.json",
+        "lorenz63_test_N4_states_4cae7081.npy",
         "lorenz63_timesteps_a37e6f55.json",
         "lorenz63_timesteps_a37e6f55.npy",
     ],

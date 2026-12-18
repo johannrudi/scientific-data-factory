@@ -43,3 +43,18 @@ def test_tolerances_are_passed() -> None:
     loose = solve_ode(lambda t, y: -y, [1.0], TIMESTEPS, rtol=1e-3, atol=1e-6)
     tight = solve_ode(lambda t, y: -y, [1.0], TIMESTEPS, rtol=1e-10, atol=1e-12)
     assert np.max(np.abs(tight[0] - exact)) < np.max(np.abs(loose[0] - exact))
+
+
+def test_spinup_starts_before_the_time_points() -> None:
+    """Check that the integration starts `t_spinup` before the first time point."""
+    y = solve_ode(
+        lambda t, y: -y, [1.0], TIMESTEPS, rtol=1e-10, atol=1e-12, t_spinup=2.0
+    )
+    assert y.shape == (1, 20)
+    np.testing.assert_allclose(y[0], np.exp(-2.0 - TIMESTEPS), rtol=1e-6)
+
+
+def test_negative_spinup_raises() -> None:
+    """Check that a negative `t_spinup` raises ValueError."""
+    with pytest.raises(ValueError, match="t_spinup"):
+        solve_ode(lambda t, y: -y, [1.0], TIMESTEPS, t_spinup=-1.0)

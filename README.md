@@ -19,15 +19,14 @@ Generate synthetic datasets for dynamical systems and stochastic processes. The 
 
 ## Factories
 
-<!-- TODO: replace table by list -->
+The README in each factory's directory describes its prior, model, statistics, likelihood, and index selector:
 
-| Factory    | Model                                                                                                  | Parameters                                                | Statistics                     |
-| ---------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------- | ------------------------------ |
-| `ar1`      | AR(1) autoregressive time series, `--n-vars` variables (default 1)                                     | `rho`, `sigma` (Gaussian prior)                           | none                           |
-| `fhn`      | FitzHugh-Nagumo neuron spiking model                                                                   | `alpha`, `beta` (truncated Gaussian prior; `gamma` fixed) | `spike_rate`, `spike_duration` |
-| `lorenz63` | Lorenz-63 system                                                                                       | `sigma`, `rho`, `beta` (truncated Gaussian prior)         | none                           |
+- [`ar1`](src/scientific_data_factory/factories/ar1/README.md): AR(1) autoregressive time series
+- [`fhn`, `fhnsg`](src/scientific_data_factory/factories/fhn/README.md): FitzHugh-Nagumo neuron spiking model
+- [`lorenz63`](src/scientific_data_factory/factories/lorenz63/README.md): Lorenz-63 system
+- [`lorenz96`](src/scientific_data_factory/factories/lorenz96/README.md): Lorenz-96 system
 
-Each of `ar1`, `fhn`, and `lorenz63` defines the splits `test` (2000 samples) and `train` (20000 samples); `--splits` replaces them, for example with `--splits check=10`.
+Each factory defines its splits, most of them `test` (2000 samples) and `train` (20000 samples); `--splits` replaces them, for example with `--splits check=10`.
 
 ## Quick start
 
@@ -56,8 +55,8 @@ The `mcmc` command needs the sampler packages. `uv sync` installs them with the 
 data-factory                                  # lists factories
 data-factory <factory>                        # lists stages, manufacture, and mcmc
 data-factory <factory> <stage> [options]      # stage: params | states | stats | finalize | all
-data-factory <factory> manufacture --config <file> [options]   # synthetic observation (fhn, lorenz63)
-data-factory <factory> mcmc --config <file> [options]          # posterior sampling (fhn, lorenz63)
+data-factory <factory> manufacture --config <file> [options]   # synthetic observation (factories with a likelihood)
+data-factory <factory> mcmc --config <file> [options]          # posterior sampling (factories with a likelihood)
 ```
 
 | Option                       | Default                           | Notes                                                                                                                                                |
@@ -72,11 +71,11 @@ data-factory <factory> mcmc --config <file> [options]          # posterior sampl
 | `--dry-run`                  | off                               | prints the config and paths, computes nothing; skips the dirty-tree check; for `manufacture`, solves once and writes nothing; for `mcmc`, checks the config and the data, samples nothing, and writes nothing |
 | `--allow-dirty`              | off                               | run on a dirty git tree without the prompt of `all`, `manufacture`, and `mcmc`; the warning still prints                                                       |
 | `DATA_FACTORY_ALLOW_DIRTY=1` | unset                             | same as `--allow-dirty`; only `1` counts; set it per command (`DATA_FACTORY_ALLOW_DIRTY=1 uv run data-factory …`) or per job, not in a shell profile |
-| settings                     | factory value                     | one flag per setting of the spec (`--splits`, `--seed`, `--n-replicas`, `--dtype` above) and of its components (prior, maps, model, statistics, likelihood): `--nt` and `--dt` (number of time points and time step) for a model on a time grid (all four factories), `--rtol` and `--atol` (solver tolerances) for `fhn`, `fhnsg`, and `lorenz63`, `--n-vars` for `ar1`, `--observation-file` for the likelihood of `fhn` and `lorenz63` |
+| settings                     | factory value                     | one flag per setting of the spec (`--splits`, `--seed`, `--n-replicas`, `--dtype` above) and of its components (prior, maps, model, statistics, likelihood), such as `--nt` and `--dt` (number of time points and time step) for a model on a time grid, and `--observation-file` for a likelihood; `data-factory <factory> --help` lists those of a factory |
 
 Stages run in order, each one loads the output of the previous one. `all` runs `params`, `states`, and `stats` for each split and then `finalize` once, only when it covered every split, so `all --split test` does not run `finalize`. `finalize` reads every split, takes no `--split`, and needs a `train` split for the scales and the validation subset: `all` skips it without one and says so, and `finalize` alone fails naming the splits.
 
-`manufacture` and `mcmc` take their settings from a TOML config file instead of flags, and need a spec with a likelihood: `fhn` and `lorenz63` have an `AdditiveNoiseLikelihood` (AR(1) noise on every 10th time point, with a fixed `sigma` per observed state). The config has the blocks `[spec]` (settings for both commands, such as `nt`, `dt`, and `observation_file`), `[manufacture]` (`true_prior_params`, `noise_level`, `seed`) with an optional `[manufacture.spec]` (settings for `manufacture` only, such as tighter `rtol` and `atol`), and `[mcmc]` (`n_steps`, `seed`) with `[mcmc.sampler]` (`name` and the sampler's keys); see `examples/fhn_mcmc_config.toml`. `examples/fhn_run_mcmc.py` samples the same posterior through the Python API, without a config file. `manufacture` writes the likelihood's `observation_file`, relative to the working directory, and refuses to overwrite it; `mcmc` reads it and fails if it is missing. Matching the likelihood's `sigma` to the `sigma` that `manufacture` records is up to the user. `mcmc` also takes `--run-name` (default: the config file's stem) and `--save-dir`.
+`manufacture` and `mcmc` take their settings from a TOML config file instead of flags, and need a spec with a likelihood, which the factory READMEs describe. The config has the blocks `[spec]` (settings for both commands, such as `nt`, `dt`, and `observation_file`), `[manufacture]` (`true_prior_params`, `noise_level`, `seed`) with an optional `[manufacture.spec]` (settings for `manufacture` only, such as tighter `rtol` and `atol`), and `[mcmc]` (`n_steps`, `seed`) with `[mcmc.sampler]` (`name` and the sampler's keys); see `examples/fhn_mcmc_config.toml`. `examples/fhn_run_mcmc.py` samples the same posterior through the Python API, without a config file. `manufacture` writes the likelihood's `observation_file`, relative to the working directory, and refuses to overwrite it; `mcmc` reads it and fails if it is missing. Matching the likelihood's `sigma` to the `sigma` that `manufacture` records is up to the user. `mcmc` also takes `--run-name` (default: the config file's stem) and `--save-dir`.
 
 On a dirty git tree, single stages print a warning, and `all`, `manufacture`, and `mcmc` print the warning and ask whether to continue; without a terminal, they abort. The dirty state is also recorded in the sidecars and the manifest.
 
@@ -138,8 +137,8 @@ Besides the arrays, each `.npy` has a JSON sidecar, and `finalize` writes one ma
   - `scales`: scaling per datatype (`prior_params`, `states`, `stats`)
   - `index_sets`: index sets per subset
 - Subsets: `train` and `validation` split the samples of the `train` split: `validation` takes the last 20% by default (`validation_fraction` of the factory spec) and `train` the rest, with all replicas of a sample in the same subset; every other split is one subset of its own.
-- Scales: computed from the `train` subset only, per datatype, with `x_scaled = (x + add) * mult`, one `add` and `mult` per parameter, state variable, or statistic, pooled over its elements. Columns without spread have `constant = true` and `mult = 1`.
-- Index sets: per subset, chosen by the factory. `ar1`, `fhn`, and `lorenz63` give `representative`, the samples nearest to target parameters: points on shells of the Gaussian prior for `ar1` and `lorenz63`, a scaled grid in `(alpha, beta)` for `fhn` (see the README in each factory's directory).
+- Scales: computed from the `train` subset only, per datatype, as $\tilde{x} = (x + a)\, m$, with the shift $a$ (`add`) and the factor $m$ (`mult`) one per parameter, state variable, or statistic, pooled over its elements. Columns without spread have `constant = true` and $m = 1$.
+- Index sets: per subset, chosen by the factory's index selector, for example `representative`, the samples nearest to target parameters; see the README in each factory's directory.
 
 Read the files, subsets, scales, and index sets from the manifest:
 

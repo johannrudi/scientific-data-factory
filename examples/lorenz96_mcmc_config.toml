@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+# Manufactured observation and MCMC sampling using the Lorenz96 spec.
+#
+# Run from the root directory, first manufacture the observation, then sample:
+#   uv run data-factory lorenz96 manufacture --config examples/lorenz96_mcmc_config.toml
+#   uv run data-factory lorenz96 mcmc --config examples/lorenz96_mcmc_config.toml --run-name lorenz96emcee --save-dir runs --n-processes 8
+#
+# The likelihood, the observation window, and the spin-up are described in
+# src/scientific_data_factory/factories/lorenz96/README.md.
+
+[spec]
+nt = 100                                 # observation window of 5 time units
+dt = 0.05
+t_spinup = 0.0                           # observations start at the initial state
+observation_file = "runs/lorenz96/lorenz96_observation.npy"
+
+[manufacture]
+true_prior_params = { log_forcing = 2.0794415416798357 }  # forcing 8
+noise_level = 0.1                        # noise std relative to the std of each clean observed variable
+seed = 0
+
+[manufacture.spec]                       # tight tolerances for the clean trajectory
+rtol = 1e-8
+atol = 1e-10
+
+[mcmc]
+n_steps = 5000
+seed = 1
+
+[mcmc.sampler]
+name = "emcee"
+n_walkers = 8

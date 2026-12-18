@@ -23,6 +23,8 @@ from scientific_data_factory.priors import (
 from scientific_data_factory.subsets import (
     DatasetSlice,
     DuplicateSelectionError,
+    RepresentativeShellSelector,
+    ShellTargets,
     Subset,
     compute_scale,
     get_prior_stddev,
@@ -444,3 +446,98 @@ def test_shell_points_reject_non_gaussian_prior() -> None:
     data = make_slice(LoadedPriorParams(AB.variables, {}, stddev={"a": 1.0, "b": 1.0}))
     with pytest.raises(TypeError, match="LoadedPriorParams"):
         representative_gaussian_quantile_shell_points(data, [0.5], 3)
+
+
+SHELL_PRIOR = GaussianPrior(
+    (Variable("a"), Variable("b"), Variable("c")),
+    {"a": 1.0, "b": 2.0, "c": 3.0},
+    {"a": 0.5, "b": 1.0, "c": 1.5},
+)
+SHELL_SELECTOR = RepresentativeShellSelector(
+    targets={
+        "train": ShellTargets((0.25, 0.75), 5),
+        "test": ShellTargets((0.5,), 3, offset=0.1),
+    }
+)
+
+
+def shell_targets(subset: str) -> np.ndarray:
+    """Return the shell points of `SHELL_SELECTOR` for a subset."""
+    shells = SHELL_SELECTOR.targets[subset]
+    return representative_gaussian_quantile_shell_points(
+        make_slice(SHELL_PRIOR), shells.quantiles, shells.n_shell, offset=shells.offset
+    )
+
+
+@pytest.mark.parametrize("subset", ["train", "test"])
+def test_shell_selector_picks_rows_at_the_targets(subset: str) -> None:
+    """Check that shuffled target rows among distractors are found exactly."""
+    targets = shell_targets(subset)
+    rng = np.random.default_rng(1)
+    # place far-away distractors and the shuffled targets in one slice
+    mean = SHELL_PRIOR.variable_layout.broadcast(SHELL_PRIOR.mean)
+    std = SHELL_PRIOR.variable_layout.broadcast(SHELL_PRIOR.stddev)
+    distractors = mean + rng.uniform(5.0, 6.0, size=(20, 3)) * std
+    rows = np.concatenate([distractors, targets[rng.permutation(len(targets))]])
+    perm = rng.permutation(len(rows))
+    params = rows[perm]
+
+    result = SHELL_SELECTOR(
+        dataset_slice(SHELL_PRIOR, params, subset), np.random.default_rng(0)
+    )
+
+    assert list(result) == ["representative"]
+    index_set = result["representative"]
+    assert len(set(index_set.samples.tolist())) == len(targets)
+    assert params[index_set.samples] == pytest.approx(targets)
+    assert np.array(index_set.info["targets"]) == pytest.approx(targets)
+    assert index_set.info["distance"] == pytest.approx([0.0] * len(targets))
+    assert np.all(perm[index_set.samples] >= len(distractors))
+
+
+def test_shell_selector_ignores_rng() -> None:
+    """Check that the selection does not depend on the random number generator."""
+    params = SHELL_PRIOR.sample(500, np.random.default_rng(2), "test")
+    data = dataset_slice(SHELL_PRIOR, params, "test")
+    first = SHELL_SELECTOR(data, np.random.default_rng(0))["representative"]
+    second = SHELL_SELECTOR(data, np.random.default_rng(99))["representative"]
+    assert first.samples.tolist() == second.samples.tolist()
+
+
+def test_shell_selector_warns_on_duplicate_selection(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check that a slice too small for distinct samples warns and selects nothing."""
+    data = dataset_slice(SHELL_PRIOR, [[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]])
+    assert SHELL_SELECTOR(data, np.random.default_rng(0)) == {}
+    err = capsys.readouterr().err
+    assert "warning: subset train:" in err
+    assert "select the same sample" in err
+    assert "no representative index set" in err
+
+
+def test_shell_selector_skips_unknown_subset() -> None:
+    """Check that a subset without targets gets no index sets."""
+    data = dataset_slice(SHELL_PRIOR, [[1.0, 2.0, 3.0]], "extra")
+    assert SHELL_SELECTOR(data, np.random.default_rng(0)) == {}
+
+
+def test_shell_selector_rejects_non_gaussian_prior() -> None:
+    """Check that a prior other than the two Gaussians raises TypeError."""
+    prior = LoadedPriorParams(AB.variables, {}, stddev={"a": 1.0, "b": 1.0})
+    with pytest.raises(TypeError, match="LoadedPriorParams"):
+        SHELL_SELECTOR(dataset_slice(prior, [[0.0, 0.0]]), np.random.default_rng(0))
+
+
+def test_shell_selector_records_its_targets() -> None:
+    """Check that the record holds the targets, so they enter the spec hash."""
+    record = SHELL_SELECTOR.record()
+    assert (
+        record["type"] == "scientific_data_factory.subsets:RepresentativeShellSelector"
+    )
+    assert record["targets"]["test"] == {
+        "type": "scientific_data_factory.subsets:ShellTargets",
+        "quantiles": [0.5],
+        "n_shell": 3,
+        "offset": 0.1,
+    }

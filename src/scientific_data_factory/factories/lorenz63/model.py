@@ -19,43 +19,60 @@ from scientific_data_factory.variables import Variable, VariableLayout
 class Lorenz63(TimeModel):
     """Lorenz-63 system with state `(x, y, z)`.
 
+    The parameters are the coefficients `sigma`, `rho`, `beta` and the initial
+    state `x_init`, `y_init`, `z_init`, the state where the integration starts.
+
     Attributes:
-        initial_condition: Initial state `(x, y, z)`.
+        parameters: Scalar parameters `sigma`, `rho`, `beta`, `x_init`,
+            `y_init`, `z_init`, a class attribute.
+        t_spinup: Time of the spin-up before the first time point, default 0;
+            a setting.
         rtol: Relative tolerance of the ODE solver, default `1e-6`; a setting.
-        atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting. The
-            defaults keep the solver error below a tenth of a 5 % noise level
-            across the prior over the predictability horizon (checked for
-            `t < 5` in the tolerance check of plan 2026.002 M2); see the
-            factory README for longer horizons.
+        atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting.
+            The defaults keep the solver error below a tenth of a 5 % noise level
+            across the prior within the predictability horizon; see the factory
+            README.
     """
 
-    initial_condition: tuple[float, ...] = (0.0, 1.0, 1.0)
+    parameters: ClassVar[tuple[Variable, ...]] = (
+        Variable("sigma"),
+        Variable("rho"),
+        Variable("beta"),
+        Variable("x_init"),
+        Variable("y_init"),
+        Variable("z_init"),
+    )
+    t_spinup: float = 0.0
     rtol: float = 1e-6
     atol: float = 1e-9
-    setting_fields: ClassVar[tuple[str, ...]] = ("rtol", "atol")
+    setting_fields: ClassVar[tuple[str, ...]] = ("t_spinup", "rtol", "atol")
 
     def __post_init__(self) -> None:
-        """Validate the grid and the solver tolerances.
+        """Validate the grid, the spin-up, and the solver tolerances.
 
         Raises:
-            ValueError: If the grid is no time grid or `rtol` or `atol` is
-                not positive.
+            ValueError: If the grid is no time grid, `t_spinup` is negative, or
+                `rtol` or `atol` is not positive.
         """
         super().__post_init__()
+        if not self.t_spinup >= 0:
+            raise ValueError(f"t_spinup must be at least 0, got {self.t_spinup}")
         if not (self.rtol > 0 and self.atol > 0):
             raise ValueError(
                 f"rtol and atol must be positive, got {self.rtol} and {self.atol}"
             )
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters `sigma`, `rho`, `beta`."""
-        return (Variable("sigma"), Variable("rho"), Variable("beta"))
-
-    @property
     def defaults(self) -> Mapping[str, float]:
-        """Default values of `sigma`, `rho`, `beta`."""
-        return {"sigma": 10.0, "rho": 28.0, "beta": 8.0 / 3.0}
+        """Default values: the classical coefficients and the initial state `(0, 1, 1)`."""
+        return {
+            "sigma": 10.0,
+            "rho": 28.0,
+            "beta": 8.0 / 3.0,
+            "x_init": 0.0,
+            "y_init": 1.0,
+            "z_init": 1.0,
+        }
 
     @property
     def states(self) -> tuple[Variable, ...]:
@@ -64,30 +81,38 @@ class Lorenz63(TimeModel):
 
     @staticmethod
     def parameters_valid(model_params: np.ndarray) -> np.ndarray:
-        """Check that all parameters are positive.
+        """Check that the coefficients `sigma`, `rho`, `beta` are positive.
 
         Args:
-            model_params: Full parameter vectors `(sigma, rho, beta)`, shape `(..., 3)`.
+            model_params: Full parameter vectors in the layout of `parameters`,
+                shape `(..., 6)`; the initial state is not checked.
 
         Returns:
             Boolean array of shape `model_params.shape[:-1]`.
         """
-        return np.all(model_params > 0, axis=-1)
+        values = VariableLayout(Lorenz63.parameters).unflatten(model_params)
+        return (values["sigma"] > 0) & (values["rho"] > 0) & (values["beta"] > 0)
 
-    def unpack(self, model_params: np.ndarray) -> tuple[float, float, float]:
+    def unpack(
+        self, model_params: np.ndarray
+    ) -> tuple[float, float, float, np.ndarray]:
         """Split a full parameter vector into the parameters.
 
         Args:
             model_params: Full parameter vector in the layout of `parameters`.
 
         Returns:
-            The scalars `sigma`, `rho`, `beta`.
+            The scalars `sigma`, `rho`, `beta` and the initial state `[x, y, z]`.
         """
         values = VariableLayout(self.parameters).unflatten(model_params)
+        initial_state = np.array(
+            [values["x_init"], values["y_init"], values["z_init"]], dtype=np.float64
+        )
         return (
             float(values["sigma"]),
             float(values["rho"]),
             float(values["beta"]),
+            initial_state,
         )
 
     def rhs(
@@ -121,7 +146,7 @@ class Lorenz63(TimeModel):
         """Solve the ODE for one full parameter vector.
 
         Args:
-            model_params: Full parameter vector `[sigma, rho, beta]`.
+            model_params: Full parameter vector in the layout of `parameters`.
             rng: Random number generator (unused, the model is deterministic).
 
         Returns:
@@ -133,15 +158,16 @@ class Lorenz63(TimeModel):
         del rng  # unused
 
         # extract the parameters from the flat vector
-        sigma, rho, beta = self.unpack(model_params)
+        sigma, rho, beta, initial_state = self.unpack(model_params)
 
-        # solve the ODE on the time grid
+        # solve the ODE from the initial state, over the spin-up and the time grid
         return solve_ode(
             rhs=self.rhs,
             args=(sigma, rho, beta),
-            y0=np.array(self.initial_condition, dtype=np.float64),
+            y0=initial_state,
             timesteps_eval=self.grid.points("timesteps"),
             method="BDF",
+            t_spinup=self.t_spinup,
             rtol=self.rtol,
             atol=self.atol,
         )

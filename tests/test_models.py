@@ -16,6 +16,7 @@ from scientific_data_factory.factories.ar1.model import AR1
 from scientific_data_factory.factories.fhn.model import FitzhughNagumo
 from scientific_data_factory.factories.fhn.statistics import SpikeStatistics
 from scientific_data_factory.factories.lorenz63.model import Lorenz63
+from scientific_data_factory.factories.lorenz96.model import Lorenz96
 from scientific_data_factory.grids import Grid, time_grid
 from scientific_data_factory.models import Model
 from scientific_data_factory.variables import Variable
@@ -104,8 +105,15 @@ def test_class_level_defaults() -> None:
     """Check the ClassVar defaults and that a subclass overrides them."""
     assert (Model.setting_fields, Model.stochastic) == ((), False)
     assert (ToyModel.setting_fields, ToyModel.stochastic) == ((), False)
-    for cls in (FitzhughNagumo, Lorenz63):
-        assert (cls.setting_fields, cls.stochastic) == (("rtol", "atol"), False)
+    assert (FitzhughNagumo.setting_fields, FitzhughNagumo.stochastic) == (
+        ("rtol", "atol"),
+        False,
+    )
+    for cls in (Lorenz63, Lorenz96):
+        assert (cls.setting_fields, cls.stochastic) == (
+            ("t_spinup", "rtol", "atol"),
+            False,
+        )
     assert (AR1.setting_fields, AR1.stochastic) == (("n_vars",), True)
 
 

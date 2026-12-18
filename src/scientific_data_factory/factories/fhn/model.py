@@ -23,11 +23,19 @@ class FitzhughNagumo(TimeModel):
     stimulus `zeta`, in this order.
 
     Attributes:
+        parameters: Scalar parameters `alpha`, `beta`, `gamma`, `stimulus`, a
+            class attribute.
         initial_condition: Initial state `(x, y)`.
         rtol: Relative tolerance of the ODE solver, default `1e-6`; a setting.
         atol: Absolute tolerance of the ODE solver, default `1e-9`; a setting.
     """
 
+    parameters: ClassVar[tuple[Variable, ...]] = (
+        Variable("alpha"),
+        Variable("beta"),
+        Variable("gamma"),
+        Variable("stimulus"),
+    )
     initial_condition: tuple[float, ...] = (0.0, 0.0)
     rtol: float = 1e-6
     atol: float = 1e-9
@@ -47,16 +55,6 @@ class FitzhughNagumo(TimeModel):
             )
 
     @property
-    def parameters(self) -> tuple[Variable, ...]:
-        """Scalar parameters `alpha`, `beta`, `gamma`, `stimulus`."""
-        return (
-            Variable("alpha"),
-            Variable("beta"),
-            Variable("gamma"),
-            Variable("stimulus"),
-        )
-
-    @property
     def defaults(self) -> Mapping[str, float]:
         """Default values of `alpha`, `beta`, `gamma`, `stimulus`."""
         return {"alpha": 0.7, "beta": 0.8, "gamma": 3.0, "stimulus": -0.4}
@@ -71,16 +69,15 @@ class FitzhughNagumo(TimeModel):
         """Check the stability constraints of the equilibrium point.
 
         Args:
-            model_params: Full parameter vectors `(alpha, beta, gamma, stimulus)`,
+            model_params: Full parameter vectors in the layout of `parameters`,
                 shape `(..., 4)`; the stimulus is not checked.
 
         Returns:
             Boolean array of shape `model_params.shape[:-1]`, true where
             `1 - 2/3*beta < alpha < 1`, `0 < beta < 1`, and `beta < gamma**2`.
         """
-        alpha = model_params[..., 0]
-        beta = model_params[..., 1]
-        gamma = model_params[..., 2]
+        values = VariableLayout(FitzhughNagumo.parameters).unflatten(model_params)
+        alpha, beta, gamma = values["alpha"], values["beta"], values["gamma"]
         return (
             (1.0 - 2.0 / 3.0 * beta < alpha)
             & (alpha < 1.0)

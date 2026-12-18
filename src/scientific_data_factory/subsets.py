@@ -4,6 +4,7 @@
 
 """Subsets of the generated splits, their scales, index sets, and shell points."""
 
+import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -11,6 +12,7 @@ from typing import Any, Protocol
 import numpy as np
 from scipy.stats import chi2, norm
 
+from scientific_data_factory.components import Component
 from scientific_data_factory.grids import Grid
 from scientific_data_factory.priors import GaussianPrior, Prior, TruncatedGaussianPrior
 from scientific_data_factory.summary import SummaryAccumulator
@@ -471,3 +473,77 @@ def representative_gaussian_quantile_shell_points(
         start = 1 + k * n_shell
         points[start : start + n_shell] = mean + radius * rotated * std
     return points
+
+
+# --------------------------------------
+# Representative Shell Selector
+# --------------------------------------
+
+
+@dataclass(frozen=True)
+class ShellTargets:
+    """Targets of one subset: the prior mean and points on shells of the Gaussian.
+
+    Attributes:
+        quantiles: Probability mass inside each shell, values in (0, 1).
+        n_shell: Number of points per shell; at most 2 for a prior of one element.
+        offset: Rotation angle in radians added to every shell.
+    """
+
+    quantiles: tuple[float, ...]
+    n_shell: int
+    offset: float = 0.0
+
+
+@dataclass(frozen=True)
+class RepresentativeShellSelector(Component):
+    """Index selector of the samples nearest to points on shells of a Gaussian prior.
+
+    A subset with targets gets one index set, `representative`: per target of
+    `representative_gaussian_quantile_shell_points`, the nearest sample by
+    `nearest_param_index_set`. A subset without targets (e.g. an extra split)
+    gets no index sets. If two targets select the same sample, a warning is
+    printed and the subset gets no `representative` set.
+
+    Attributes:
+        targets: Shell targets by subset name.
+    """
+
+    targets: Mapping[str, ShellTargets]
+
+    def __call__(
+        self, data: DatasetSlice, rng: np.random.Generator
+    ) -> dict[str, IndexSet]:
+        """Pick, per subset, the sample nearest to each target.
+
+        Args:
+            data: Dataset slice of one subset.
+            rng: Random number generator; unused.
+
+        Returns:
+            `{"representative": index set}`, or `{}` for a subset without
+            targets or with a duplicate selection.
+
+        Raises:
+            TypeError: If the prior in `data` is not a `GaussianPrior` or a
+                `TruncatedGaussianPrior`.
+        """
+        del rng  # unused
+        if data.subset not in self.targets:
+            return {}
+
+        # compute the target points on shells of the gaussian prior
+        shells = self.targets[data.subset]
+        points = representative_gaussian_quantile_shell_points(
+            data, shells.quantiles, shells.n_shell, offset=shells.offset
+        )
+
+        # select the samples nearest to the targets
+        try:
+            return {"representative": nearest_param_index_set(data, points)}
+        except DuplicateSelectionError as exc:
+            print(
+                f"warning: subset {data.subset}: {exc}; no representative index set",
+                file=sys.stderr,
+            )
+            return {}

@@ -78,6 +78,41 @@ def test_nonpositive_tolerance_raises() -> None:
         Lorenz63(atol=-1e-6, grid=GRID)
 
 
+def test_negative_spinup_raises() -> None:
+    """Check that a negative t_spinup raises."""
+    with pytest.raises(ValueError, match="t_spinup"):
+        Lorenz63(t_spinup=-1.0, grid=GRID)
+
+
+def test_parameters_valid_checks_coefficients_by_name() -> None:
+    """Check that only sigma, rho, beta must be positive, not the initial state."""
+    rows = np.array(
+        [
+            [10.0, 28.0, 8.0 / 3.0, 0.0, -1.0, 0.0],
+            [10.0, -1.0, 8.0 / 3.0, 0.0, 1.0, 1.0],
+            [10.0, 28.0, 0.0, 0.0, 1.0, 1.0],
+        ]
+    )
+    assert Lorenz63.parameters_valid(rows).tolist() == [True, False, False]
+
+
+def test_initial_state_is_a_parameter() -> None:
+    """Check that the trajectory starts at the initial state of the parameters."""
+    model_params = np.array([10.0, 28.0, 8.0 / 3.0, 1.0, -2.0, 3.0])
+    y = MODEL.simulate(model_params, np.random.default_rng(0))
+    np.testing.assert_allclose(y[:, 0], [1.0, -2.0, 3.0])
+
+
+def test_spinup_shifts_the_trajectory() -> None:
+    """Check that a spin-up of k time steps shifts the trajectory by k points."""
+    k = 10
+    tight = replace(MODEL, rtol=1e-10, atol=1e-12)
+    spun = replace(tight, t_spinup=k * 0.025)
+    y = default_trajectory(tight)
+    y_spun = default_trajectory(spun)
+    np.testing.assert_allclose(y_spun[:, :-k], y[:, k:], rtol=1e-6, atol=1e-6)
+
+
 def print_frozen(name: str, traj: np.ndarray) -> None:
     """Print a frozen-values constant for pasting into this file.
 

@@ -330,6 +330,6 @@ def test_replicas_rejected_for_non_stochastic_model() -> None:
 
 def test_registry_keys_equal_spec_names() -> None:
     """Check that every registry key is the name of its spec."""
-    assert set(FACTORIES) == {"ar1", "fhn", "fhnsg", "lorenz63"}
+    assert set(FACTORIES) == {"ar1", "fhn", "fhnsg", "lorenz63", "lorenz96"}
     for key, spec in FACTORIES.items():
         assert key == spec.name
