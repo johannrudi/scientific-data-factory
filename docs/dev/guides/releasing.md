@@ -18,11 +18,12 @@ A release is four things produced from one commit:
 
 Publishing beyond GitHub, such as an upload to PyPI or an archive on Zenodo, is triggered by the published GitHub release and is set up per repository. Everything before publishing the GitHub release is reversible; what a publishing workflow uploads after it may not be.
 
-!!! note "Before you start"
-
-    Decide which branch releases come off and merge into it before you begin; nothing in the tooling enforces it. You need `gh` authenticated against the repository and permission to push tags. `[tool.uv] required-version` in `pyproject.toml` pins the supported `uv` range, and a `uv` outside it refuses to run.
-
-    Targets that need a missing file, such as `CITATION.cff` for `make citation`, print `SKIPPED` and succeed: that part of the release is not set up in this repository.
+> [!NOTE]
+> **Before you start**
+>
+> Decide which branch releases come off and merge into it before you begin; nothing in the tooling enforces it. You need `gh` authenticated against the repository and permission to push tags. `[tool.uv] required-version` in `pyproject.toml` pins the supported `uv` range, and a `uv` outside it refuses to run.
+>
+> Targets that need a missing file, such as `CITATION.cff` for `make citation`, print `SKIPPED` and succeed: that part of the release is not set up in this repository.
 
 ## Verifying the working tree
 
@@ -116,9 +117,8 @@ Keep that shell open, because the remaining steps refer to `$tag`. The pushed ta
 
 ### Step 7: Create the GitHub release
 
-!!! warning
-
-    Publishing the release starts any publishing workflow of the repository.
+> [!WARNING]
+> Publishing the release starts any publishing workflow of the repository.
 
 ```sh
 make release-body | gh release create "$tag" --verify-tag --notes-file -
