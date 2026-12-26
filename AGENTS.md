@@ -3,7 +3,7 @@
 This codebase changes quickly: learn it from the source, the tests, and the plans in `docs/dev/features/`, not from this file. Favor clarity and simplicity over existing patterns; backward compatibility is not a concern.
 
 <!-- <only-project> -->
-Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars. `tests/README.md` lists the tests; the `*usage.md` docs in `docs/dev/features/` describe mcmc, grids and variables, and the process pool.
+Read `README.md` for the CLI and stages, `docs/guides/outputs.md` for output names, shapes, dtypes, sidecars, and the manifest, and `docs/guides/mcmc.md` for the manufacture and mcmc config. `tests/README.md` lists the tests; the `*usage.md` docs in `docs/dev/features/` describe mcmc, grids and variables, and the process pool.
 <!-- </only-project> -->
 
 ## Commands
@@ -24,7 +24,7 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 - delete the scratch dir, and any scratch under `./generated_data/`, when done
 - on a dirty tree, pass `--allow-dirty` (or set `DATA_FACTORY_ALLOW_DIRTY=1`) for that one command; never set it in a profile
 - after adding, renaming, moving, or deleting a test, update `tests/README.md`; `tests/test_readme.py` checks it
-- when a change touches what `README.md` documents (options, file names, shapes, dtypes, sidecar or record contents), update it in the same change
+- when a change touches what `README.md` or `docs/guides/` documents (options, config keys, file names, shapes, dtypes, sidecar or record contents), update it in the same change
 - run `benchmarks/bench_states.py` only for work on `states` speed (`pool.py`, `generate_states`, a model's `simulate`): `make bench PYTEST_FLAGS=--benchmark-autosave` on the unchanged code, then `make bench PYTEST_FLAGS=--benchmark-compare` on the change, on the same machine
 <!-- </only-project> -->
 
@@ -73,7 +73,7 @@ Read `README.md` for the CLI, stages, output names, shapes, dtypes, and sidecars
 ### Output files
 
 - write arrays only through the stages, `manufacture.execute_manufacture`, or `mcmc.execute_mcmc`, using an `ArrayStore` (`NpyStore`); write metadata as JSON through `sidecar.write_sidecar` or `sidecar.write_json`, never from the store
-- keep the array shapes, dtypes, and flat C-order layout documented in the README ("Outputs"); change them only on request
+- keep the array shapes, dtypes, and flat C-order layout documented in `docs/guides/outputs.md`; change them only on request
 - **never** change `sidecar.SCHEMA_VERSION` or `finalize.MANIFEST_SCHEMA_VERSION` without the user's explicit permission, even when the sidecar or manifest contents change; ask first
 
 <!-- </only-project> -->
