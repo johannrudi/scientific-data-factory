@@ -200,22 +200,17 @@ make build
 
 This project uses the conventions of the [Google Python Style Guide].
 
+---
+
 <!--
-
----
-
 ## Releases
-
-TODO
-
----
-
-## Citing
 
 TODO
 -->
 
----
+## Citing
+
+Citation metadata is provided in [`CITATION.cff`], which GitHub renders under "Cite this repository". Releases are archived on [Zenodo], which mints a DOI for each version.
 
 ## License
 
@@ -231,6 +226,7 @@ Every file carries its copyright and license as an SPDX header, a `.license` fil
 [`fhn`]: https://github.com/johannrudi/scientific-data-factory/blob/main/src/scientific_data_factory/factories/fhn/README.md
 [`lorenz63`]: https://github.com/johannrudi/scientific-data-factory/blob/main/src/scientific_data_factory/factories/lorenz63/README.md
 [`lorenz96`]: https://github.com/johannrudi/scientific-data-factory/blob/main/src/scientific_data_factory/factories/lorenz96/README.md
+[`CITATION.cff`]: https://github.com/johannrudi/scientific-data-factory/blob/main/CITATION.cff
 [GPL-3.0-only]: https://github.com/johannrudi/scientific-data-factory/blob/main/LICENSE
 [`LICENSES/`]: https://github.com/johannrudi/scientific-data-factory/tree/main/LICENSES
 [MCMC guide]: https://github.com/johannrudi/scientific-data-factory/blob/main/docs/guides/mcmc.md
@@ -239,3 +235,4 @@ Every file carries its copyright and license as an SPDX header, a `.license` fil
 [Google Python Style Guide]: https://google.github.io/styleguide/pyguide.html
 [REUSE specification]: https://reuse.software/spec/
 [uv]: https://docs.astral.sh/uv/
+[Zenodo]: https://doi.org/10.5281/zenodo.25689632

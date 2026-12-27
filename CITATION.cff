@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2025-present Johann Rudi <jrudi@vt.edu>
+#
+# SPDX-License-Identifier: GPL-3.0-only
+
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata from this file."
+title: "Scientific Data Factory: Reproducible scientific simulations, from laptop to HPC, and provenance for numerical experiments"
+abstract: "Generate datasets from scientific simulations with reproducibility and provenance metadata. The primary use case that motivated creating this package is generation of training and testing data for machine learning. Packaged simulators create data for inverse problems with dynamical systems and stochastic processes (with the `data-factory` CLI command)."
+type: software
+doi: 10.5281/zenodo.25689632
+authors:
+  - family-names: Rudi
+    given-names: Johann
+    affiliation: Virginia Tech
+    orcid: "https://orcid.org/0000-0002-6563-9265"
+version: "0.1.1"
+date-released: "2026-12-27"
+license: GPL-3.0-only
+repository-code: "https://github.com/johannrudi/scientific-data-factory"
+url: "https://github.com/johannrudi/scientific-data-factory"
+keywords:
+  - data factory
+  - high-performance computing
+  - inverse problems
+  - machine learning
+  - provenance
+  - reproducibility
+  - scientific computing
+  - uncertainty quantification
