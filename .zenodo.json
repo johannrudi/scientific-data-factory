@@ -1,0 +1,45 @@
+{
+  "title": "Scientific Data Factory: Reproducible scientific simulations, from laptop to HPC, and provenance for numerical experiments",
+  "description": "Generate datasets from scientific simulations with reproducibility and provenance metadata. The primary use case that motivated creating this package is generation of training and testing data for machine learning. Packaged simulators create data for inverse problems with dynamical systems and stochastic processes (with the <code>data-factory</code> CLI command).",
+  "upload_type": "software",
+  "license": "GPL-3.0-only",
+  "access_right": "open",
+  "creators": [
+    {
+      "name": "Rudi, Johann",
+      "affiliation": "Virginia Tech",
+      "orcid": "0000-0002-6563-9265"
+    }
+  ],
+  "keywords": [
+    "data factory",
+    "high-performance computing",
+    "inverse problems",
+    "machine learning",
+    "provenance",
+    "reproducibility",
+    "scientific computing",
+    "uncertainty quantification"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.48550/arXiv.2012.06691",
+      "relation": "isDerivedFrom",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.1016/j.csda.2023.107762",
+      "relation": "isDerivedFrom",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    },
+    {
+      "identifier": "10.1137/24M1711480",
+      "relation": "isDerivedFrom",
+      "resource_type": "publication-article",
+      "scheme": "doi"
+    }
+  ],
+  "language": "eng"
+}
