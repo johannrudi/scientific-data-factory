@@ -4,7 +4,7 @@
 
 [project]
 name = "scientific-data-factory"
-version = "0.1.0"
+version = "0.1.1"
 authors = [{ name = "Johann Rudi", email = "jrudi@vt.edu" }]
 description = "Scientific Data Factory: Reproducible scientific simulations, from laptop to HPC, and provenance for numerical experiments"
 readme = "README.md"
